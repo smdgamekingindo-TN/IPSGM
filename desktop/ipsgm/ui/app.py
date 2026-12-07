@@ -480,7 +480,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 result = DatabaseBackupService().create_backup(destination)
                 messagebox.showinfo(
                     "Backup completed",
-                    f"Verified backup saved to:\\n{result}",
+                    f"Verified backup saved to:\n{result}",
                     parent=dialog,
                 )
             except Exception as exc:
@@ -507,8 +507,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 self.refresh_colleges()
                 messagebox.showinfo(
                     "Restore completed",
-                    f"Database restored successfully.\\n\\n"
-                    f"Previous database safety copy:\\n{safety}",
+                    f"Database restored successfully.\n\n"
+                    f"Previous database safety copy:\n{safety}",
                     parent=self,
                 )
             except Exception as exc:
