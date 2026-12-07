@@ -19,7 +19,6 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.spinner import Spinner
 from kivy.uix.checkbox import CheckBox
 from kivy.uix.popup import Popup
-from kivy.uix.filechooser import FileChooserListView
 
 from ipsgm.config import get_database_path
 from ipsgm.database.connection import get_connection
