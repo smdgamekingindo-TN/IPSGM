@@ -44,6 +44,20 @@ class ParticipantImportServiceTests(unittest.TestCase):
         self.assertEqual(students, 2)
         self.assertEqual(batches, 1)
 
+    def test_pin_whitespace_is_normalized_before_insert(self):
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Sheet1",
+            records=[self.record(" 26010 - CM - 001 ", "Student One")],
+        )
+        self.assertEqual(result["inserted"], 1)
+        row = self.connection.execute(
+            "SELECT pin_number FROM students WHERE college_id=?",
+            (self.college_id,),
+        ).fetchone()
+        self.assertEqual(row["pin_number"], "26010-CM-001")
+
     def test_existing_pin_is_skipped_not_overwritten(self):
         self.connection.execute(
             """INSERT INTO students (college_id, pin_number, participant_name)
