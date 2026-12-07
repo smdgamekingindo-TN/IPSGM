@@ -358,13 +358,29 @@ class IPSGMMobileApp(App):
         widgets=[self.line("Create room and allocate beds",42,17),host,number,capacity,
                  participant,level,beds,self.action("SAVE ROOM ALLOCATION",create),status]
         allocations=self.rows(
-            "SELECT r.room_number,c.name AS college, a.allocated_beds,a.occupied_beds,cl.name AS level "
+            "SELECT a.id,r.room_number,c.name AS college,a.allocated_beds,a.occupied_beds,cl.name AS level "
             "FROM room_allocations a JOIN accommodation_rooms r ON r.id=a.room_id "
             "JOIN colleges c ON c.id=a.participant_college_id JOIN competition_levels cl ON cl.id=a.competition_level_id "
             "ORDER BY r.room_number LIMIT 100"
         )
+        allocation_map={f"Room {r['room_number']} • {r['college']} • {r['level']} ({r['occupied_beds']}/{r['allocated_beds']})":r for r in allocations}
+        selected=self.picker(allocation_map,"Choose allocation to update occupancy")
+        occupied=self.field("Occupied beds")
+        def update_occupancy(*_):
+            try:
+                if selected.text not in allocation_map:
+                    raise ValueError("Choose a room allocation.")
+                with get_connection() as db:
+                    RoomAllocationService(db).set_occupancy(
+                        allocation_map[selected.text]["id"],int(occupied.text)
+                    )
+                status.text="Room occupancy updated."
+                self.show_rooms()
+            except Exception as exc: self.report_error(status,exc)
+        widgets.extend([self.line("Update occupancy",42,16),selected,occupied,
+                        self.action("UPDATE OCCUPANCY",update_occupancy)])
         widgets.extend(self.line(f"Room {r['room_number']} • {r['college']} • {r['occupied_beds']}/{r['allocated_beds']} occupied • {r['level']}",56) for r in allocations)
-        self.set_screen("Accommodation",[ *widgets ])
+        self.set_screen("Accommodation",widgets)
 
     def show_staff(self, *_):
         colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
@@ -388,7 +404,31 @@ class IPSGMMobileApp(App):
             except Exception as exc: self.report_error(status,exc)
         widgets=[self.line("Add staff",42,17),college,name,category,gender,designation,
                  self.action("ADD STAFF",add),status]
-        staff=self.rows("SELECT s.full_name,s.staff_category,c.college_code FROM staff_members s JOIN colleges c ON c.id=s.college_id WHERE s.is_active=1 ORDER BY s.full_name LIMIT 100")
+        staff=self.rows("SELECT s.id,s.full_name,s.staff_category,s.gender,c.college_code FROM staff_members s JOIN colleges c ON c.id=s.college_id WHERE s.is_active=1 ORDER BY s.full_name LIMIT 100")
+        staff_map={f"{r['full_name']} • {r['college_code']} • {r['staff_category']}":r for r in staff}
+        staff_picker=self.picker(staff_map,"Select participating faculty")
+        events=self.rows("SELECT id,event_name,gender_category FROM staff_events WHERE is_active=1 ORDER BY event_name")
+        event_map={f"{r['event_name']} • {r['gender_category']}":r['id'] for r in events}
+        event_picker=self.picker(event_map,"Select staff event")
+        level_picker=self.picker(("Regional","State"),"Competition level")
+        def assign_staff(*_):
+            try:
+                person=staff_map.get(staff_picker.text)
+                if not person or person["staff_category"]!="PARTICIPATING_FACULTY":
+                    raise ValueError("Select a participating faculty member.")
+                if event_picker.text not in event_map or level_picker.text not in ("Regional","State"):
+                    raise ValueError("Select staff event and competition level.")
+                with get_connection() as db:
+                    StaffService(db).assign_event(
+                        staff_id=person["id"],staff_event_id=event_map[event_picker.text],
+                        competition_level=level_picker.text
+                    )
+                status.text="Faculty assigned to staff event."
+                self.show_staff()
+            except Exception as exc: self.report_error(status,exc)
+        widgets += [self.line("Assign participating faculty to staff event",44,16),
+                    staff_picker,event_picker,level_picker,
+                    self.action("ASSIGN STAFF EVENT",assign_staff)]
         widgets.extend(self.line(f"{r['full_name']} • {r['staff_category'].replace('_',' ').title()} • {r['college_code']}",52) for r in staff)
         self.set_screen("Staff management",widgets)
 
