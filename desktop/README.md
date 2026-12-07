@@ -99,3 +99,17 @@ Migration `0002_students_events_eligibility.sql` adds:
 `StudentService` maintains imported participant records and persists eligibility decisions. `ParticipantAssignmentService` checks event category compatibility, evaluates event limits using existing plus proposed assignments, blocks assignments that are definitely ineligible, and generates chest numbers. Outcomes marked `NEEDS_REVIEW` remain visible for operator review rather than being silently treated as ineligible.
 
 Student and event management windows are now connected to these services. Student editing/deactivation and the import-history overview are implemented. Participant-to-event assignment management, official event catalogue seeding, event-choice import, institution limits and chest-number generation are implemented. Faculty/staff records and staff-game assignments are available. The fee calculator applies ₹400 Regional / ₹600 State once per assigned student per level, ₹500 per participating-faculty event per level, and the institution contribution of ₹50 per enrolled student with a ₹750 minimum. It separates the host-paid ₹500/day officiating umpire/referee honorarium from college dues. Host rooms can be created and allocated by bed capacity to participating colleges. The guidelines provide free, unfurnished accommodation on request; room occupancy is tracked for logistics and does not add a fee. The dashboard has a prominent **ADD POINTS** action and a matching navigation item. The Add Points screen lets the operator choose the competition level and event, select one or more assigned participants, choose their placing, and save. Points are calculated automatically from the official sports/games table rather than typed as arbitrary values. Event results are stored individually against each assigned student and event. A team or relay placing is entered for each selected roster member, so each participant receives their own award. College standings sum those individual student-event awards; they do not award a single lump sum per college. Separate standings are available for overall, boys/girls sports, individual sports, and boys/girls games. Staff workbook import, room/result exports, and further reports remain to be implemented.
+
+
+## Windows executable packaging
+
+Build the single-file Windows GUI executable from a Windows machine or Windows CI runner. From this `desktop/` directory:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install pyinstaller
+python -m unittest discover -s tests -v
+pyinstaller --clean --noconfirm IPSGM.spec
+```
+
+The PyInstaller spec bundles CustomTkinter resources and the SQL migration directory. The application fails with a clear startup error if migration files are missing instead of silently creating an incomplete database. A Linux-built executable is not a substitute for a Windows build. The Windows executable still requires a real Windows GUI smoke test before release.
