@@ -10,7 +10,7 @@ except ImportError:
     ctk = None
 
 from ipsgm.services.college_service import CollegeService
-from ipsgm.ui.management_windows import EventManagementWindow, FeeSummaryWindow, ImportHistoryWindow, ParticipantAssignmentWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow
+from ipsgm.ui.management_windows import EventManagementWindow, FeeSummaryWindow, PaymentManagementWindow, ImportHistoryWindow, ParticipantAssignmentWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow
 from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
@@ -87,6 +87,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Imported Event Choices", self.open_event_preferences)
         nav("Faculty & Staff Games", self.open_staff_management)
         nav("Fees & Contributions", self.open_fee_summary)
+        nav("Fee Collection / Receipts", self.open_payment_management)
         nav("Accommodation", self.open_room_management)
         nav("ADD POINTS / ENTER RESULTS", self.open_event_results)
         nav("Import History", self.open_import_history)
@@ -183,6 +184,9 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
     def open_fee_summary(self):
         FeeSummaryWindow(self)
+
+    def open_payment_management(self):
+        PaymentManagementWindow(self)
 
     def open_room_management(self):
         RoomManagementWindow(self)
