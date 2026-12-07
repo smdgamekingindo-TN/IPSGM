@@ -93,6 +93,67 @@ class DatabaseFoundationTests(unittest.TestCase):
                 },
             )
 
+    def test_official_event_capacities_match_guidelines_pages_8_and_14(self):
+        with get_connection(self.database_path) as connection:
+            run_migrations(connection, self.migrations_dir)
+            rows = connection.execute(
+                """SELECT e.event_code, l.max_on_field, l.max_substitutes
+                   FROM events e
+                   JOIN event_participation_limits l ON l.event_id=e.id
+                   WHERE e.is_active=1
+                   ORDER BY e.event_code"""
+            ).fetchall()
+            limits = {
+                row["event_code"]: (row["max_on_field"], row["max_substitutes"])
+                for row in rows
+            }
+
+            expected_games = {
+                "game-b-chess": (1, 0),
+                "game-g-chess": (1, 0),
+                "game-b-volleyball": (6, 6),
+                "game-g-volleyball": (6, 6),
+                "game-b-kabaddi": (7, 5),
+                "game-g-kabaddi": (7, 5),
+                "game-b-ball-badminton": (5, 5),
+                "game-b-kho-kho": (9, 3),
+                "game-g-kho-kho": (9, 3),
+                "game-b-cricket": (11, 4),
+                "game-b-table-tennis-singles": (1, 0),
+                "game-b-table-tennis-doubles": (2, 0),
+                "game-g-table-tennis-singles": (1, 0),
+                "game-g-table-tennis-doubles": (2, 0),
+                "game-b-badminton-singles": (1, 0),
+                "game-b-badminton-doubles": (2, 0),
+                "game-g-badminton-singles": (1, 0),
+                "game-g-badminton-doubles": (2, 0),
+            }
+            for event_code, expected in expected_games.items():
+                with self.subTest(event_code=event_code):
+                    self.assertEqual(limits[event_code], expected)
+
+            athletics = {
+                code: capacity for code, capacity in limits.items()
+                if code.startswith("ath-")
+            }
+            self.assertEqual(len(athletics), 23)
+            for event_code, capacity in athletics.items():
+                expected = (4, 0) if event_code.endswith(("100x4", "400x4")) else (2, 0)
+                with self.subTest(event_code=event_code):
+                    self.assertEqual(capacity, expected)
+
+            # The old combined racket-sport catalogue rows remain inactive for
+            # historical references; the active singles/doubles rows carry the
+            # official 1-player and 2-player team compositions from page 14.
+            inactive = connection.execute(
+                """SELECT COUNT(*) FROM events
+                   WHERE is_active=0 AND event_code IN (
+                     'game-b-table-tennis','game-g-table-tennis',
+                     'game-b-badminton','game-g-badminton'
+                   )"""
+            ).fetchone()[0]
+            self.assertEqual(inactive, 4)
+
     def test_missing_migrations_fail_without_creating_schema(self):
         missing_dir = Path(self.temp_dir.name) / "missing_migrations"
         missing_dir.mkdir()
