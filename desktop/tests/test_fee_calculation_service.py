@@ -113,5 +113,60 @@ class FeeCalculationServiceTests(unittest.TestCase):
         )
 
 
+    def test_calculation_reads_rates_from_official_fee_rules_table(self):
+        self.connection.execute(
+            "UPDATE fee_rules SET amount_paise=45000 WHERE charge_code='STUDENT_REGIONAL'"
+        )
+        self.connection.execute(
+            "UPDATE fee_rules SET amount_paise=60000 WHERE charge_code='FACULTY_EVENT'"
+        )
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
+        ).fetchone()["id"]
+        self.connection.execute(
+            """INSERT INTO event_assignments
+               (student_id,event_id,competition_level_id,chest_number)
+               VALUES (?,?,?,'010-kbd-02')""",
+            (self.student_id, event_id, self.level_id),
+        )
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE event_code='staff-men-table-tennis'"
+        ).fetchone()["id"]
+        self.staff.assign_event(
+            staff_id=self.faculty_id, staff_event_id=staff_event_id,
+            competition_level="Regional",
+        )
+        result = self.fees.calculate_college(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        self.assertEqual(result["level_dues"], 1050.0)
+
+    def test_officiating_honorarium_requires_active_officiating_staff(self):
+        with self.assertRaisesRegex(ValueError, "not an active officiating faculty"):
+            self.fees.calculate_college(
+                college_id=self.college_id,
+                competition_level="Regional",
+                officiating_faculty_days={self.faculty_id: 2},
+            )
+        with self.assertRaisesRegex(ValueError, "not an active officiating faculty"):
+            self.fees.calculate_college(
+                college_id=self.college_id,
+                competition_level="Regional",
+                officiating_faculty_days={999999: 1},
+            )
+
+    def test_officiating_honorarium_uses_fee_rule_rate(self):
+        self.connection.execute(
+            """UPDATE fee_rules SET amount_paise=60000
+               WHERE charge_code='OFFICIATING_FACULTY_HONORARIUM_DAY'"""
+        )
+        result = self.fees.calculate_college(
+            college_id=self.college_id,
+            competition_level="Regional",
+            officiating_faculty_days={self.officiating_id: 2},
+        )
+        self.assertEqual(result["host_expense_total"], 1200.0)
+        self.assertEqual(result["total_college_dues"], 750.0)
+
 if __name__ == "__main__":
     unittest.main()
