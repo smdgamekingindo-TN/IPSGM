@@ -8,6 +8,7 @@ from typing import Callable
 
 REQUEST_EXPORT_BACKUP = 7411
 REQUEST_IMPORT_BACKUP = 7412
+REQUEST_IMPORT_WORKBOOK = 7413
 
 
 def _android_classes():
@@ -120,6 +121,66 @@ def import_backup_from_document(on_complete: Callable[[str | None, str | None], 
             REQUEST_IMPORT_BACKUP,
             Intent.ACTION_OPEN_DOCUMENT,
             "application/octet-stream",
+        )
+    except Exception:
+        activity.unbind(on_activity_result=on_result)
+        raise
+
+
+def import_workbook_from_document(on_complete: Callable[[str | None, str | None], None]) -> None:
+    """Select an Excel workbook via Android SAF and copy it to app cache."""
+    PythonActivity, Intent, activity = _android_classes()
+
+    def on_result(request_code, result_code, data):
+        if request_code != REQUEST_IMPORT_WORKBOOK:
+            return
+        activity.unbind(on_activity_result=on_result)
+        if result_code != -1 or data is None or data.getData() is None:
+            on_complete(None, "Workbook selection was cancelled.")
+            return
+        descriptor = None
+        temporary_path = None
+        try:
+            resolver = PythonActivity.mActivity.getContentResolver()
+            uri = data.getData()
+            mime = str(resolver.getType(uri) or "")
+            if mime not in {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.ms-excel.sheet.macroEnabled.12",
+                "application/octet-stream",
+                "application/zip",
+            }:
+                raise ValueError("Choose an .xlsx or .xlsm workbook.")
+            descriptor = resolver.openFileDescriptor(uri, "r")
+            if descriptor is None:
+                raise OSError("Android could not open the selected workbook.")
+            fd = descriptor.detachFd()
+            cache = Path(PythonActivity.mActivity.getCacheDir().getAbsolutePath())
+            cache.mkdir(parents=True, exist_ok=True)
+            handle = tempfile.NamedTemporaryFile(
+                prefix="ipsgm-workbook-", suffix=".xlsx", dir=cache, delete=False
+            )
+            temporary_path = Path(handle.name)
+            with os.fdopen(fd, "rb") as origin, handle as destination:
+                shutil.copyfileobj(origin, destination, length=1024 * 1024)
+            on_complete(str(temporary_path), None)
+        except Exception as exc:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            on_complete(None, str(exc))
+        finally:
+            if descriptor is not None:
+                try:
+                    descriptor.close()
+                except Exception:
+                    pass
+
+    activity.bind(on_activity_result=on_result)
+    try:
+        _choose_document(
+            REQUEST_IMPORT_WORKBOOK,
+            Intent.ACTION_OPEN_DOCUMENT,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
     except Exception:
         activity.unbind(on_activity_result=on_result)
