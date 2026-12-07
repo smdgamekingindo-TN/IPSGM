@@ -141,6 +141,51 @@ class IPSGMMobileApp(App):
             except Exception as exc:
                 self.report_error(status, exc)
         form.append(self.action("ADD COLLEGE", create))
+
+        active_colleges=CollegeService().list_colleges(include_inactive=False)
+        edit_map={f"{r['college_code']} • {r['name']}":r['id'] for r in active_colleges}
+        selected=self.picker(edit_map,"Select college to edit or deactivate")
+        edit_code=self.field("College code")
+        edit_name=self.field("College name")
+        edit_district=self.field("District")
+        edit_strength=self.field("Total student strength")
+        edit_address=self.field("Address")
+        edit_contact=self.field("Contact person")
+        edit_phone=self.field("Contact phone")
+        edit_email=self.field("Contact email")
+        edit_status=self.line("Edit or deactivate an existing college.",44)
+        def load_college(*_):
+            row=CollegeService().get_college(edit_map[selected.text]) if selected.text in edit_map else None
+            if not row: return
+            for control,value in ((edit_code,row.get("college_code")),(edit_name,row.get("name")),
+                (edit_district,row.get("district")),(edit_strength,row.get("student_strength")),
+                (edit_address,row.get("address")),(edit_contact,row.get("contact_person")),
+                (edit_phone,row.get("contact_phone")),(edit_email,row.get("contact_email"))):
+                control.text=str(value or "")
+        selected.bind(text=load_college)
+        def save_college(*_):
+            try:
+                if selected.text not in edit_map: raise ValueError("Select a college to edit.")
+                CollegeService().update_college(edit_map[selected.text],{
+                    "college_code":edit_code.text,"name":edit_name.text,"district":edit_district.text,
+                    "student_strength":edit_strength.text or None,"address":edit_address.text,
+                    "contact_person":edit_contact.text,"contact_phone":edit_phone.text,
+                    "contact_email":edit_email.text,
+                })
+                edit_status.text="College updated."
+                self.show_colleges()
+            except Exception as exc: self.report_error(edit_status,exc)
+        def deactivate_college(*_):
+            try:
+                if selected.text not in edit_map: raise ValueError("Select a college to deactivate.")
+                CollegeService().deactivate_college(edit_map[selected.text])
+                edit_status.text="College deactivated."
+                self.show_colleges()
+            except Exception as exc: self.report_error(edit_status,exc)
+        form += [self.line("Edit / deactivate college",42,17),selected,edit_code,edit_name,
+                 edit_district,edit_strength,edit_address,edit_contact,edit_phone,edit_email,
+                 self.action("SAVE COLLEGE CHANGES",save_college),
+                 self.action("DEACTIVATE COLLEGE",deactivate_college),edit_status]
         result_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
         result_box.bind(minimum_height=result_box.setter("height"))
         def refresh(*_):
@@ -195,6 +240,54 @@ class IPSGMMobileApp(App):
         search.bind(text=refresh)
         refresh()
         widgets.append(result_box)
+
+        active_students=self.rows(
+            "SELECT s.* ,c.college_code FROM students s JOIN colleges c ON c.id=s.college_id "
+            "WHERE s.is_active=1 ORDER BY s.participant_name"
+        )
+        student_map={f"{r['participant_name']} • {r['pin_number']} • {r['college_code']}":r for r in active_students}
+        selected=self.picker(student_map,"Select participant to edit or deactivate")
+        edit_name=self.field("Participant name")
+        edit_gender=self.picker(("Male","Female","Other"),"Gender")
+        edit_dob=self.field("Date of birth (YYYY-MM-DD)")
+        edit_branch=self.field("Year / branch")
+        edit_mobile=self.field("Mobile")
+        edit_status=self.line("PIN and college remain unchanged to preserve assignment history.",48)
+        def load_student(*_):
+            row=student_map.get(selected.text)
+            if not row: return
+            edit_name.text=row.get("participant_name") or ""
+            edit_gender.text=row.get("gender") or "Gender"
+            edit_dob.text=row.get("date_of_birth") or ""
+            edit_branch.text=row.get("year_or_branch") or ""
+            edit_mobile.text=row.get("mobile") or ""
+        selected.bind(text=load_student)
+        def save_student(*_):
+            try:
+                row=student_map.get(selected.text)
+                if not row: raise ValueError("Select a participant to edit.")
+                with get_connection() as db:
+                    StudentService(db).update_student(row["id"],{
+                        "participant_name":edit_name.text,"gender":edit_gender.text,
+                        "date_of_birth":edit_dob.text,"year_or_branch":edit_branch.text,
+                        "mobile":edit_mobile.text,
+                    })
+                edit_status.text="Participant updated."
+                self.show_students()
+            except Exception as exc: self.report_error(edit_status,exc)
+        def deactivate_student(*_):
+            try:
+                row=student_map.get(selected.text)
+                if not row: raise ValueError("Select a participant to deactivate.")
+                with get_connection() as db:
+                    StudentService(db).deactivate_student(row["id"])
+                edit_status.text="Participant deactivated."
+                self.show_students()
+            except Exception as exc: self.report_error(edit_status,exc)
+        widgets += [self.line("Edit / deactivate participant",42,17),selected,edit_name,
+                    edit_gender,edit_dob,edit_branch,edit_mobile,
+                    self.action("SAVE PARTICIPANT CHANGES",save_student),
+                    self.action("DEACTIVATE PARTICIPANT",deactivate_student),edit_status]
         self.set_screen("Participants", widgets)
 
     def show_events(self, *_):
