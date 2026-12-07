@@ -9,7 +9,7 @@ version = 0.1.0
 requirements = python3,kivy,openpyxl
 orientation = portrait
 fullscreen = 0
-android.permissions = INTERNET,ACCESS_NETWORK_STATE
+android.permissions = INTERNET, ACCESS_NETWORK_STATE INTERNET,ACCESS_NETWORK_STATE
 android.manifest_application_arguments = android:usesCleartextTraffic="true"
 android.api = 34
 android.minapi = 23
