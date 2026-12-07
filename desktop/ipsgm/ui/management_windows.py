@@ -14,6 +14,7 @@ from ipsgm.services.participant_assignment_service import ParticipantAssignmentS
 from ipsgm.services.participant_import_service import ParticipantImportService
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
+from ipsgm.services.payment_service import PaymentService
 from ipsgm.services.room_allocation_service import RoomAllocationService
 from ipsgm.services.event_points_service import EventPointsService
 
@@ -701,6 +702,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled").pack(side="left")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
+        ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
         self.output = ctk.CTkTextbox(self, wrap="word")
         self.output.pack(fill="both", expand=True, padx=20, pady=(0, 12))
         ctk.CTkLabel(
@@ -708,6 +710,61 @@ class FeeSummaryWindow(WorkspaceWindow):
             text="The PDF provides free, unfurnished accommodation on request; room occupancy is for logistics and adds no fee. Officiating honorarium is a host expense, not a college fee.",
             wraplength=840, text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=20, pady=(0, 16))
+
+    def open_payment_dialog(self):
+        college_id = self.college_options.get(self.college_var.get())
+        if college_id is None:
+            messagebox.showwarning("Select college", "Select a college first.", parent=self)
+            return
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Record College Payment")
+        dialog.geometry("440x430")
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text="Record Fee Payment", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=20, pady=(18, 12))
+        charge_labels = {
+            "Student participation fee": "STUDENT_" + self.level_var.get().upper(),
+            "Participating faculty event fee": "FACULTY_EVENT",
+            "Institution contribution (one-time)": "INSTITUTION_CONTRIBUTION",
+        }
+        charge_var = tk.StringVar(value=next(iter(charge_labels)))
+        method_var = tk.StringVar(value="UPI")
+        ctk.CTkLabel(dialog, text="Charge").pack(anchor="w", padx=20)
+        ctk.CTkOptionMenu(dialog, values=list(charge_labels), variable=charge_var, width=390).pack(padx=20, pady=(3, 10))
+        ctk.CTkLabel(dialog, text="Amount (₹)").pack(anchor="w", padx=20)
+        amount_entry = ctk.CTkEntry(dialog, placeholder_text="e.g. 400.00", width=390)
+        amount_entry.pack(padx=20, pady=(3, 10))
+        ctk.CTkLabel(dialog, text="Payment method").pack(anchor="w", padx=20)
+        ctk.CTkOptionMenu(dialog, values=["UPI", "CASH", "BANK_TRANSFER", "CHEQUE", "OTHER"], variable=method_var, width=390).pack(padx=20, pady=(3, 10))
+        ctk.CTkLabel(dialog, text="Transaction / cheque reference (optional)").pack(anchor="w", padx=20)
+        reference_entry = ctk.CTkEntry(dialog, placeholder_text="Reference number", width=390)
+        reference_entry.pack(padx=20, pady=(3, 10))
+        ctk.CTkLabel(dialog, text="Note (optional)").pack(anchor="w", padx=20)
+        note_entry = ctk.CTkEntry(dialog, placeholder_text="Payment note", width=390)
+        note_entry.pack(padx=20, pady=(3, 12))
+
+        def save():
+            try:
+                charge_code = charge_labels[charge_var.get()]
+                level_code = None if charge_code == "INSTITUTION_CONTRIBUTION" else self.level_var.get().upper()
+                with get_connection() as connection:
+                    receipt = PaymentService(connection).record_payment(
+                        college_id=college_id, charge_code=charge_code,
+                        level_code=level_code, amount=amount_entry.get(),
+                        payment_method=method_var.get(),
+                        reference_number=reference_entry.get(), notes=note_entry.get(),
+                    )
+                dialog.destroy()
+                messagebox.showinfo(
+                    "Payment recorded",
+                    f'Receipt: {receipt["receipt_number"]}\\nAmount: ₹{receipt["amount"]:,.2f}',
+                    parent=self,
+                )
+                self.calculate()
+            except Exception as exc:
+                messagebox.showerror("Payment not recorded", str(exc), parent=dialog)
+
+        ctk.CTkButton(dialog, text="Save Payment & Generate Receipt", command=save, width=390).pack(padx=20, pady=(0, 18))
 
     def calculate(self):
         college_id = self.college_options.get(self.college_var.get())
@@ -733,6 +790,31 @@ class FeeSummaryWindow(WorkspaceWindow):
             else:
                 self.output.insert("end", "TOTAL ESTIMATE: Incomplete — enter total student strength in college details.\n")
             self.output.insert("end", f'\nHOST-PAID OFFICIATING HONORARIUM (separate): ₹{result["host_expense_total"]:,.2f}\n')
+            with get_connection() as connection:
+                ledger = PaymentService(connection).college_summary(
+                    college_id=college_id, competition_level=self.level_var.get(),
+                )
+                history = ledger["payments"]
+            self.output.insert("end", "\\nPAYMENT LEDGER\\n")
+            for line in ledger["lines"]:
+                self.output.insert(
+                    "end",
+                    f'{line["description"]}: Due ₹{line["due"]:,.2f} | Paid ₹{line["paid"]:,.2f} | Balance ₹{line["balance"]:,.2f}\\n',
+                )
+            if not ledger["complete"]:
+                self.output.insert("end", "Institution contribution balance unavailable until student strength is entered.\\n")
+            self.output.insert(
+                "end",
+                f'TOTAL DUE: ₹{ledger["total_due"]:,.2f} | TOTAL PAID: ₹{ledger["total_paid"]:,.2f} | OUTSTANDING: ₹{ledger["total_balance"]:,.2f}\\n',
+            )
+            self.output.insert("end", "\\nRECENT RECEIPTS\\n")
+            for payment in history[:20]:
+                self.output.insert(
+                    "end",
+                    f'{payment["receipt_number"]} · {payment["paid_on"]} · {payment["charge_description"]} · ₹{payment["amount_paise"] / 100:,.2f} · {payment["payment_method"]}\\n',
+                )
+            if not history:
+                self.output.insert("end", "No payments recorded for this college and level.\\n")
         except Exception as exc:
             messagebox.showerror("Fee calculation failed", str(exc), parent=self)
 
