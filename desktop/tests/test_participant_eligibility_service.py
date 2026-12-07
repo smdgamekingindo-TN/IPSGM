@@ -90,7 +90,11 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         self.assertTrue(any("must be classified" in item for item in result["reviews"]))
 
     def test_state_qualification_is_not_guessed(self):
-        result = self.service.evaluate(self.student(), "State")
+        service = ParticipantEligibilityService(EligibilityRules(
+            participation_history_requires_review=False,
+            regional_to_state_requires_review=True,
+        ))
+        result = service.evaluate(self.student(), "State")
         self.assertEqual(result["status"], "NEEDS_REVIEW")
         self.assertTrue(any("qualification must be confirmed" in item for item in result["reviews"]))
 
