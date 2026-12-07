@@ -33,6 +33,13 @@ class ParticipantMappingService:
         source_rows: list[list[Any]],
         column_mapping: dict[int, str],
     ) -> list[dict[str, Any]]:
+        invalid_indexes = [
+            index for index in column_mapping
+            if not isinstance(index, int) or isinstance(index, bool) or index < 0
+        ]
+        if invalid_indexes:
+            raise ValueError("Source column indexes must be non-negative integers.")
+
         invalid_fields = set(column_mapping.values()) - set(TARGET_FIELDS) - {""}
         if invalid_fields:
             raise ValueError(f"Unknown target fields: {', '.join(sorted(invalid_fields))}")
