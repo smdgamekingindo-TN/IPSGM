@@ -49,7 +49,15 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         )
         self.assertFalse(any("Student is not confirmed" in item for item in result["errors"]))
 
-    def test_boys_athletics_limit_3_track_and_2_field(self):
+    def test_boys_athletics_allows_four_track_and_one_field(self):
+        events = [
+            {"sport_type": "athletics", "event_type": "track"} for _ in range(4)
+        ] + [{"sport_type": "athletics", "event_type": "field"}]
+        result = self.service.evaluate(self.student(), "Regional", events)
+        self.assertNotEqual(result["status"], "INELIGIBLE")
+        self.assertTrue(any("total is within the limit (5/5)" in item for item in result["passed"]))
+
+    def test_boys_athletics_total_cannot_exceed_five_events(self):
         events = [
             {"sport_type": "athletics", "event_type": "track"} for _ in range(4)
         ] + [
@@ -57,7 +65,15 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         ]
         result = self.service.evaluate(self.student(), "Regional", events)
         self.assertEqual(result["status"], "INELIGIBLE")
-        self.assertTrue(any("track events; maximum is 3" in item for item in result["errors"]))
+        self.assertTrue(any("total exceeded: 6 events; maximum is 5" in item for item in result["errors"]))
+
+    def test_boys_athletics_cannot_exceed_four_track_events(self):
+        events = [
+            {"sport_type": "athletics", "event_type": "track"} for _ in range(5)
+        ]
+        result = self.service.evaluate(self.student(), "Regional", events)
+        self.assertEqual(result["status"], "INELIGIBLE")
+        self.assertTrue(any("track events; maximum is 4" in item for item in result["errors"]))
 
     def test_girls_athletics_limit_2_track_and_2_field(self):
         events = [
