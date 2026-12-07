@@ -44,8 +44,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             ctk.set_appearance_mode("System")
             ctk.set_default_color_theme("blue")
             self._build_ui()
-            self.bind("<Configure>", self._handle_responsive_layout)
-            self.after(120, self._handle_responsive_layout)
             self.refresh_colleges()
         else:
             tk.Label(self, text="IPSGM MANAGEMENT", font=("Arial", 22, "bold")).pack(pady=30)
