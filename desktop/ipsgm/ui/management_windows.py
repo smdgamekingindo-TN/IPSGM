@@ -57,7 +57,7 @@ class StudentManagementWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Participant Management")
         self.geometry("1180x760")
-        self.minsize(980, 650)
+        self.minsize(760, 500)
         self.college_service = CollegeService()
         self.colleges = self.college_service.list_colleges()
         self.college_lookup = {f"{row['college_code']} · {row['name']}": row["id"] for row in self.colleges}
@@ -296,7 +296,7 @@ class EventManagementWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Official Event Catalogue")
         self.geometry("980x680")
-        self.minsize(800, 520)
+        self.minsize(760, 500)
         self._build()
         self.refresh_events()
 
@@ -366,7 +366,7 @@ class ImportHistoryWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Participant Import History")
         self.geometry("1120x620")
-        self.minsize(900, 500)
+        self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {"All colleges": None}
         self.college_options.update({
@@ -447,7 +447,7 @@ class ParticipantAssignmentWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Participant Event Assignments")
         self.geometry("1240x680")
-        self.minsize(980, 540)
+        self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         with get_connection() as connection:
             self.events = EventService(connection).list_events()
@@ -538,7 +538,7 @@ class StaffManagementWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Faculty & Staff Management")
         self.geometry("1180x700")
-        self.minsize(980, 560)
+        self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
@@ -684,7 +684,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("College Fee Summary")
         self.geometry("900x650")
-        self.minsize(720, 500)
+        self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
@@ -744,7 +744,7 @@ class RoomManagementWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Accommodation & Room Allocation")
         self.geometry("1180x720")
-        self.minsize(980, 580)
+        self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
@@ -891,7 +891,7 @@ class EventResultsWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Add Points & Enter Results")
         self.geometry("1320x820")
-        self.minsize(1050, 680)
+        self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {"All colleges": None}
         self.college_options.update({
@@ -1084,7 +1084,7 @@ class EventPreferenceReviewWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Imported Event Choices")
         self.geometry("1160x650")
-        self.minsize(940, 520)
+        self.minsize(760, 500)
         with get_connection() as connection:
             self.events = EventService(connection).list_events()
         self.event_options = {
