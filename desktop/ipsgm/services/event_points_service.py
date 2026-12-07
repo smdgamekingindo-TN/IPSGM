@@ -193,8 +193,27 @@ class EventPointsService:
                JOIN students s ON s.id=a.student_id
                JOIN colleges c ON c.id=s.college_id
                JOIN events e ON e.id=a.event_id
-               JOIN competition_levels cl ON cl.id=a.competition_level_id""" + where +
-            " GROUP BY c.id ORDER BY total_points DESC, c.name COLLATE NOCASE",
+               JOIN competition_levels cl ON cl.id=a.competition_level_id""" + where + """
+                 AND (
+                    (e.sport_type='athletics'
+                     AND e.event_code NOT LIKE '%100x4'
+                     AND e.event_code NOT LIKE '%400x4')
+                    OR NOT EXISTS (
+                        SELECT 1
+                        FROM event_result_entries prior
+                        JOIN event_assignments prior_a ON prior_a.id=prior.assignment_id
+                        JOIN students prior_s ON prior_s.id=prior_a.student_id
+                        WHERE prior.id < rr.id
+                          AND prior_a.event_id=a.event_id
+                          AND prior_a.competition_level_id=a.competition_level_id
+                          AND prior_s.college_id=c.id
+                          AND prior.place=rr.place
+                          AND prior.tied=rr.tied
+                          AND prior_a.is_active=1
+                          AND prior_s.is_active=1
+                    )
+                 )
+             GROUP BY c.id ORDER BY total_points DESC, c.name COLLATE NOCASE""",
             params,
         ).fetchall()
         return [dict(row) for row in rows]
