@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import csv
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
 
@@ -865,6 +866,7 @@ class PaymentManagementWindow(WorkspaceWindow):
             width=130, command=lambda _v: self.refresh_summary(),
         ).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_summary, width=100).pack(side="left")
+        ctk.CTkButton(toolbar, text="Export Receipt History CSV", command=self.export_payment_history, width=190).pack(side="left", padx=8)
 
         form = ctk.CTkFrame(self)
         form.pack(fill="x", padx=20, pady=(0, 10))
@@ -969,6 +971,45 @@ class PaymentManagementWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Payment summary failed", str(exc), parent=self)
 
+    def export_payment_history(self):
+        college_id = self._selected_college_id()
+        if college_id is None:
+            messagebox.showwarning("Select college", "Select a college first.", parent=self)
+            return
+        destination = filedialog.asksaveasfilename(
+            parent=self, title="Export payment history", defaultextension=".csv",
+            filetypes=[("CSV files", "*.csv")],
+            initialfile=f"ipsgm-payments-{self.level_var.get().lower()}.csv",
+        )
+        if not destination:
+            return
+        try:
+            with get_connection() as connection:
+                rows = PaymentService(connection).list_payments(
+                    college_id=college_id, competition_level=self.level_var.get(),
+                )
+            with open(destination, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow([
+                    "Receipt Number", "College", "Charge", "Level",
+                    "Amount (INR)", "Paid On", "Payment Method",
+                    "Reference Number", "Notes",
+                ])
+                for row in rows:
+                    writer.writerow([
+                        row["receipt_number"], row["college_name"],
+                        row["charge_description"], row["level_code"] or "ONE-TIME",
+                        f"{row['amount_paise'] / 100:.2f}", row["paid_on"],
+                        row["payment_method"], row["reference_number"] or "",
+                        row["notes"] or "",
+                    ])
+            messagebox.showinfo(
+                "Export complete",
+                f"Exported {len(rows)} payment record(s) to:\n{destination}",
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self)
     def record_payment(self):
         college_id = self._selected_college_id()
         if college_id is None:
