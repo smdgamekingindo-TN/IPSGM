@@ -2,6 +2,17 @@
 
 Offline, single-user desktop application for managing the Inter Polytechnic Sports and Games Meet.
 
+
+## Database backup and restore
+
+The desktop application stores its SQLite database in the operating system's per-user application data directory. Use **Database Backup / Restore** from the sidebar to create a standalone `.sqlite3` backup or restore a previously created backup.
+
+- Backups are produced with SQLite's online backup API, so committed data in WAL mode is included consistently.
+- The application verifies SQLite integrity, required IPSGM tables, applied migrations, and foreign-key consistency before accepting a backup.
+- Restoring a backup first creates and verifies a timestamped `*.before-restore-*.sqlite3` safety copy beside the active database.
+- Restore only backups created from a compatible IPSGM Desktop database. Close other IPSGM instances before restoring.
+- Keep backup files somewhere separate from the computer running IPSGM (for example, an external drive) to protect against device failure.
+
 ## Stack
 - Python 3.11+
 - CustomTkinter
