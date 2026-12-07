@@ -16,6 +16,8 @@ from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
 from ipsgm.services.participant_import_service import ParticipantImportService
 from ipsgm.database.connection import get_connection
+from ipsgm.config import get_database_path
+from ipsgm.services.database_backup_service import DatabaseBackupService
 from ipsgm.services.local_mapping_assistant import LocalMappingAssistant, LocalModelError
 
 COLLEGE_FORM_FIELDS = (
@@ -88,6 +90,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Accommodation", self.open_room_management)
         nav("ADD POINTS / ENTER RESULTS", self.open_event_results)
         nav("Import History", self.open_import_history)
+        nav("Database Backup / Restore", self.manage_database_backup)
         spacer = ctk.CTkFrame(sidebar, fg_color="transparent")
         spacer.pack(fill="both", expand=True)
         ctk.CTkLabel(sidebar, text="OFFLINE DESKTOP\nSQLite · Local data", justify="left", text_color="#AAB7CA").pack(anchor="w", padx=22, pady=20)
@@ -443,6 +446,86 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         sheet_picker.configure(command=lambda _value: (build_mapping_rows(), validate_preview()))
         build_mapping_rows()
         validate_preview()
+
+    def manage_database_backup(self):
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Database Backup & Restore")
+        dialog.geometry("520x280")
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+
+        ctk.CTkLabel(
+            dialog, text="Database Backup & Restore",
+            font=ctk.CTkFont(size=22, weight="bold"),
+        ).pack(anchor="w", padx=22, pady=(22, 6))
+        ctk.CTkLabel(
+            dialog,
+            text=f"Active database: {get_database_path()}",
+            wraplength=470, justify="left", text_color=("gray35", "gray70"),
+        ).pack(anchor="w", padx=22, pady=(0, 18))
+
+        def create_backup():
+            from datetime import datetime
+            suggested = f"IPSGM-backup-{datetime.now():%Y%m%d-%H%M%S}.sqlite3"
+            destination = filedialog.asksaveasfilename(
+                parent=dialog, title="Save IPSGM database backup",
+                initialfile=suggested,
+                filetypes=[("SQLite database", "*.sqlite3"), ("All files", "*.*")],
+                defaultextension=".sqlite3",
+            )
+            if not destination:
+                return
+            try:
+                result = DatabaseBackupService().create_backup(destination)
+                messagebox.showinfo(
+                    "Backup completed",
+                    f"Verified backup saved to:\\n{result}",
+                    parent=dialog,
+                )
+            except Exception as exc:
+                messagebox.showerror("Backup failed", str(exc), parent=dialog)
+
+        def restore_backup():
+            source = filedialog.askopenfilename(
+                parent=dialog, title="Select IPSGM database backup",
+                filetypes=[("SQLite database", "*.sqlite3 *.db"), ("All files", "*.*")],
+            )
+            if not source:
+                return
+            if not messagebox.askyesno(
+                "Confirm database restore",
+                "Restoring replaces the current IPSGM database. A verified safety backup "
+                "of the current database will be created automatically first. "
+                "Close other IPSGM windows and continue?",
+                parent=dialog,
+            ):
+                return
+            try:
+                safety = DatabaseBackupService().restore_backup(source)
+                dialog.destroy()
+                self.refresh_colleges()
+                messagebox.showinfo(
+                    "Restore completed",
+                    f"Database restored successfully.\\n\\n"
+                    f"Previous database safety copy:\\n{safety}",
+                    parent=self,
+                )
+            except Exception as exc:
+                messagebox.showerror("Restore failed", str(exc), parent=dialog)
+
+        actions = ctk.CTkFrame(dialog, fg_color="transparent")
+        actions.pack(fill="x", padx=22, pady=(0, 18))
+        ctk.CTkButton(
+            actions, text="Create Backup", command=create_backup, height=42,
+        ).pack(fill="x", pady=5)
+        ctk.CTkButton(
+            actions, text="Restore Backup", command=restore_backup,
+            height=42, fg_color="#A23B3B", hover_color="#842D2D",
+        ).pack(fill="x", pady=5)
+        ctk.CTkButton(
+            dialog, text="Close", command=dialog.destroy, fg_color="gray",
+        ).pack(anchor="e", padx=22, pady=(0, 14))
 
     def _form_data(self):
         return {key: entry.get() for key, entry in self.entries.items()}
