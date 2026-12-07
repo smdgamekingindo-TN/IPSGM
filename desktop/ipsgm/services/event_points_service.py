@@ -169,13 +169,21 @@ class EventPointsService:
         elif event_group == "RELAY":
             clauses.append("e.sport_type='athletics' AND (e.event_code LIKE '%100x4' OR e.event_code LIKE '%400x4')")
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        athletics_points_case = "CASE rr.place " + " ".join(
+            f"WHEN {place} THEN {points}"
+            for place, points in self.SPORTS_POINTS.items()
+        ) + " ELSE 0 END"
+        games_points_case = "CASE rr.place " + " ".join(
+            f"WHEN {place} THEN {points}"
+            for place, points in self.GAMES_POINTS.items()
+        ) + " ELSE 0 END"
         rows = self.connection.execute(
-            """SELECT c.id AS college_id, c.college_code, c.name AS college_name,
+            f"""SELECT c.id AS college_id, c.college_code, c.name AS college_name,
                       COALESCE(SUM(
                         CASE
                           WHEN e.sport_type='athletics' AND rr.place=4 AND rr.tied=0 THEN 0
-                          WHEN e.sport_type='athletics' THEN CASE rr.place WHEN 1 THEN 5 WHEN 2 THEN 3 WHEN 3 THEN 2 WHEN 4 THEN 1 ELSE 0 END
-                          WHEN e.sport_type='games' THEN CASE rr.place WHEN 1 THEN 10 WHEN 2 THEN 5 WHEN 3 THEN 3 ELSE 0 END
+                          WHEN e.sport_type='athletics' THEN {athletics_points_case}
+                          WHEN e.sport_type='games' THEN {games_points_case}
                           ELSE 0
                         END
                       ),0) AS total_points,
