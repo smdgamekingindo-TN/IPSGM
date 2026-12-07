@@ -47,6 +47,38 @@ jobs:
             zlib1g-dev libncurses5-dev libncursesw5-dev \
             libtinfo6 cmake libffi-dev libssl-dev
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0 ndk;25.2.9519653"
+
+      - name: Configure Buildozer SDK paths
+        working-directory: mobile
+        run: |
+          mkdir -p "$ANDROID_HOME/tools/bin"
+          ln -sf "$(command -v sdkmanager)" "$ANDROID_HOME/tools/bin/sdkmanager"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          spec = Path("buildozer.spec")
+          content = spec.read_text()
+          sdk = os.environ["ANDROID_HOME"]
+          ndk = f"{sdk}/ndk/25.2.9519653"
+          marker = "android.ndk = 25b"
+          additions = (
+              f"{marker}\n"
+              f"android.sdk_path = {sdk}\n"
+              f"android.ndk_path = {ndk}\n"
+              "android.skip_update = True"
+          )
+          if "android.sdk_path =" not in content:
+              if marker not in content:
+                  raise SystemExit("Could not find android.ndk setting in buildozer.spec")
+              content = content.replace(marker, additions, 1)
+              spec.write_text(content)
+          PY
+
       - name: Install Buildozer toolchain
         run: |
           python -m pip install --upgrade pip setuptools wheel
