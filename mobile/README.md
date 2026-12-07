@@ -14,7 +14,7 @@ The first build downloads the Android SDK/NDK and Python-for-Android toolchain. 
 ## Mobile workflows
 
 - Dashboard overview and local offline database
-- Create, list and restore validated SQLite backups, with a safety backup before restore
+- Create, list, restore, export and import validated SQLite backups through Android's document picker, with a safety backup before restore
 - Configurable AI server address with connection checks for OpenAI-compatible and Ollama APIs
 - Select `.xlsx` / `.xlsm` workbooks, inspect sheets, confirm column mappings, validate rows and import valid participants
 - Review import batches and link unmatched college event names to official events
@@ -32,7 +32,7 @@ The first build downloads the Android SDK/NDK and Python-for-Android toolchain. 
 
 ## Current limitations
 
-The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Advanced workbook mapping remains limited to a single detected table per sheet. Android shared-storage file access and the import flow still require device testing. Backups are currently stored in app-private storage; export/import to shared storage is still pending. Uninstalling the app may remove local backups. Copy backups out before uninstalling; external file export/import is still pending. AI chat requires a separately running compatible model server on the same reachable network; the app does not host or download the model itself. Use a trusted private network because local HTTP is enabled for LAN connectivity. The official event catalogue is read-only on mobile. AI server settings, model discovery and chat are implemented for OpenAI-compatible and Ollama APIs. IPSGM-specific AI actions are not implemented yet.
+The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Advanced workbook mapping remains limited to a single detected table per sheet. Android shared-storage file access and the import flow still require device testing. Local backups are stored in app-private storage and may be removed when the app is uninstalled. Use Export Backup to save a copy to Downloads, Documents or a cloud-storage provider, and Import Backup to restore a previously exported SQLite backup. External document-picker flows still require Android device testing. AI chat requires a separately running compatible model server on the same reachable network; the app does not host or download the model itself. Use a trusted private network because local HTTP is enabled for LAN connectivity. The official event catalogue is read-only on mobile. AI server settings, model discovery and chat are implemented for OpenAI-compatible and Ollama APIs. IPSGM-specific AI actions are not implemented yet.
 
 ## Data
 
