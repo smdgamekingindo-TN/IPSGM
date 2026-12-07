@@ -44,7 +44,7 @@ class EventPointsServiceTests(unittest.TestCase):
             (student_id, event_id, self.level_id, f"010-{event_code[-3:]}-{pin[-2:]}"),
         ).lastrowid
 
-    def test_team_roster_gets_individual_awards_and_college_sum(self):
+    def test_team_roster_contributes_one_college_award(self):
         ids = [
             self.add_assignment(self.college_id, "game-b-kabaddi", "P01"),
             self.add_assignment(self.college_id, "game-b-kabaddi", "P02"),
@@ -55,8 +55,20 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(len(entries), 2)
         self.assertEqual([row["points"] for row in entries], [10, 10])
         standings = self.service.college_standings(competition_level="Regional")
-        self.assertEqual(standings[0]["total_points"], 20)
-        self.assertEqual(standings[0]["student_event_awards"], 2)
+        self.assertEqual(standings[0]["total_points"], 10)
+        self.assertEqual(standings[0]["student_event_awards"], 1)
+
+    def test_relay_roster_contributes_one_college_award(self):
+        ids = [
+            self.add_assignment(self.college_id, "ath-b-100x4", "L01"),
+            self.add_assignment(self.college_id, "ath-b-100x4", "L02"),
+            self.add_assignment(self.college_id, "ath-b-100x4", "L03"),
+            self.add_assignment(self.college_id, "ath-b-100x4", "L04"),
+        ]
+        self.service.record_results(assignment_ids=ids, place=1)
+        standings = self.service.college_standings(competition_level="Regional")
+        self.assertEqual(standings[0]["total_points"], 5)
+        self.assertEqual(standings[0]["student_event_awards"], 1)
 
     def test_two_students_from_same_college_can_place_in_same_individual_event(self):
         first = self.add_assignment(self.college_id, "ath-b-100m", "R01")
