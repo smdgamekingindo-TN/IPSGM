@@ -1,0 +1,56 @@
+name: IPSGM Desktop Windows
+
+on:
+  push:
+    branches: [main, "feature/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipsgm-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows desktop
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: desktop/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Compile Python sources
+        run: python -m compileall -q .
+
+      - name: Run desktop tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build standalone executable
+        run: pyinstaller --clean --noconfirm IPSGM.spec
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPSGM-windows
+          path: desktop/dist/IPSGM.exe
+          if-no-files-found: error
+          retention-days: 14
