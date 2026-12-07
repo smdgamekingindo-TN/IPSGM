@@ -114,6 +114,8 @@ class ParticipantDataValidator:
             if parsed:
                 record["date_of_birth"] = parsed.isoformat()
             else:
+                # Do not persist arbitrary workbook text into the DOB column.
+                record["date_of_birth"] = None
                 warnings.append(f"Could not parse date of birth '{raw_dob}'; review manually.")
 
         mobile = _clean_text(record.get("mobile"))
