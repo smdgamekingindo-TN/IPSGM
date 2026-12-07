@@ -14,9 +14,18 @@ from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
+from kivy.uix.spinner import Spinner
+from kivy.uix.checkbox import CheckBox
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
+from ipsgm.services.college_service import CollegeService
+from ipsgm.services.student_service import StudentService
+from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
+from ipsgm.services.event_points_service import EventPointsService
+from ipsgm.services.fee_calculation_service import FeeCalculationService
+from ipsgm.services.room_allocation_service import RoomAllocationService
+from ipsgm.services.staff_service import StaffService
 
 
 class IPSGMMobileApp(App):
@@ -24,32 +33,42 @@ class IPSGMMobileApp(App):
 
     def build(self):
         os.environ.setdefault("IPSGM_DATA_DIR", self.user_data_dir)
-        self.root_layout = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(10))
-        self.header = Label(text="[b]IPSGM[/b]  |  Sports & Games Meet", markup=True,
-                            size_hint_y=None, height=dp(48), font_size="20sp",
-                            halign="left", valign="middle")
-        self.header.bind(size=lambda widget, size: setattr(widget, "text_size", size))
+        with get_connection() as db:
+            run_migrations(db)
+
+        self.root_layout = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
+        self.header = Label(text="[b]IPSGM[/b]", markup=True, size_hint_y=None,
+                            height=dp(44), font_size="20sp", halign="left", valign="middle")
+        self.header.bind(size=lambda w, s: setattr(w, "text_size", s))
         self.root_layout.add_widget(self.header)
-        self.content = BoxLayout(orientation="vertical", spacing=dp(10))
+        self.content = BoxLayout(orientation="vertical")
         self.root_layout.add_widget(self.content)
-        self.nav = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(6))
-        for title, callback in (("Home", self.show_dashboard), ("Colleges", self.show_colleges),
-                                ("Students", self.show_students), ("Events", self.show_events),
-                                ("Points", self.show_points)):
-            button = Button(text=title, font_size="13sp")
-            button.bind(on_release=lambda _button, fn=callback: fn())
-            self.nav.add_widget(button)
-        self.root_layout.add_widget(self.nav)
-        with get_connection() as connection:
-            run_migrations(connection)
+
+        nav_scroll = ScrollView(size_hint_y=None, height=dp(54), do_scroll_y=False,
+                                do_scroll_x=True, bar_width=dp(2))
+        self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
+        tabs = [
+            ("Home", self.show_dashboard), ("Colleges", self.show_colleges),
+            ("Students", self.show_students), ("Assign", self.show_assignments),
+            ("Points", self.show_points), ("Standings", self.show_standings),
+            ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff),
+        ]
+        self.nav.width = dp(94 * len(tabs))
+        for title, callback in tabs:
+            b = Button(text=title, font_size="12sp")
+            b.bind(on_release=lambda _b, fn=callback: fn())
+            self.nav.add_widget(b)
+        nav_scroll.add_widget(self.nav)
+        self.root_layout.add_widget(nav_scroll)
         self.show_dashboard()
         return self.root_layout
 
     def set_screen(self, title, widgets):
         self.header.text = f"[b]{title}[/b]"
         self.content.clear_widgets()
-        scroll = ScrollView(do_scroll_x=False)
-        body = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None, padding=(0, dp(4)))
+        scroll = ScrollView(do_scroll_x=False, bar_width=dp(3))
+        body = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None,
+                         padding=(0, dp(5)))
         body.bind(minimum_height=body.setter("height"))
         for widget in widgets:
             body.add_widget(widget)
@@ -57,163 +76,321 @@ class IPSGMMobileApp(App):
         self.content.add_widget(scroll)
 
     @staticmethod
-    def line(text, height=42):
-        label = Label(text=text, size_hint_y=None, height=dp(height), font_size="14sp",
+    def line(text, height=42, size=14):
+        label = Label(text=str(text), size_hint_y=None, height=dp(height), font_size=f"{size}sp",
                       halign="left", valign="middle")
-        label.bind(size=lambda widget, size: setattr(widget, "text_size", (size[0], None)))
+        label.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
         return label
 
+    @staticmethod
+    def field(hint, text="", multiline=False):
+        return TextInput(hint_text=hint, text=str(text or ""), multiline=multiline,
+                         size_hint_y=None, height=dp(48 if not multiline else 90),
+                         padding=(dp(12), dp(12)), font_size="15sp")
+
+    @staticmethod
+    def picker(values, prompt):
+        values = tuple(str(v) for v in values)
+        return Spinner(text=prompt, values=values, size_hint_y=None, height=dp(48),
+                       font_size="14sp")
+
+    @staticmethod
+    def action(text, callback):
+        button = Button(text=text, size_hint_y=None, height=dp(50), font_size="15sp")
+        button.bind(on_release=callback)
+        return button
+
+    @staticmethod
+    def rows(sql, params=()):
+        with get_connection() as db:
+            return [dict(row) for row in db.execute(sql, params).fetchall()]
+
+    def report_error(self, status, exc):
+        status.text = str(exc)[:240]
+
     def show_dashboard(self, *_):
-        with get_connection() as connection:
-            counts = [
-                ("Colleges", connection.execute("SELECT COUNT(*) FROM colleges WHERE is_active=1").fetchone()[0]),
-                ("Participants", connection.execute("SELECT COUNT(*) FROM students WHERE is_active=1").fetchone()[0]),
-                ("Event assignments", connection.execute("SELECT COUNT(*) FROM event_assignments WHERE is_active=1").fetchone()[0]),
-                ("Recorded results", connection.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0]),
+        with get_connection() as db:
+            stats = [
+                ("Colleges", db.execute("SELECT COUNT(*) FROM colleges WHERE is_active=1").fetchone()[0]),
+                ("Participants", db.execute("SELECT COUNT(*) FROM students WHERE is_active=1").fetchone()[0]),
+                ("Assignments", db.execute("SELECT COUNT(*) FROM event_assignments WHERE is_active=1").fetchone()[0]),
+                ("Student results", db.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0]),
             ]
-        widgets = [self.line("Competition overview", 44)]
-        for name, value in counts:
-            widgets.append(self.line(f"{value}   {name}", 64))
-        widgets.extend([self.line("Use the navigation bar to manage the competition."),
-                        self.line("Your database stays on this device.")])
+        widgets = [self.line("Competition overview", 48, 18)]
+        widgets += [self.line(f"{value}   {name}", 60, 17) for name, value in stats]
+        widgets += [self.line("Offline-first • Data stays on this device", 48)]
+        widgets += [self.line("Use the navigation bar to manage the meet.", 48)]
         self.set_screen("Dashboard", widgets)
 
     def show_colleges(self, *_):
-        search = TextInput(hint_text="Search colleges", multiline=False, size_hint_y=None, height=dp(48))
-        results = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(5))
-        results.bind(minimum_height=results.setter("height"))
+        search = self.field("Search college code, name or district")
+        form = [self.line("Add college", 40, 17)]
+        code, name = self.field("College code"), self.field("College name")
+        district, strength = self.field("District"), self.field("Total student strength (number)")
+        form += [code, name, district, strength]
+        status = self.line("College records", 46)
+        def create(*_):
+            try:
+                with get_connection() as db:
+                    CollegeService().create_college({
+                        "college_code": code.text, "name": name.text, "district": district.text,
+                        "student_strength": strength.text or None,
+                    })
+                status.text = "College saved."
+                self.show_colleges()
+            except Exception as exc:
+                self.report_error(status, exc)
+        form.append(self.action("ADD COLLEGE", create))
+        result_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
+        result_box.bind(minimum_height=result_box.setter("height"))
         def refresh(*_):
-            results.clear_widgets()
-            with get_connection() as connection:
-                rows = connection.execute(
-                    "SELECT college_code, name, district FROM colleges WHERE is_active=1 "
-                    "AND (name LIKE ? OR college_code LIKE ?) ORDER BY name LIMIT 150",
-                    (f"%{search.text.strip()}%", f"%{search.text.strip()}%"),
-                ).fetchall()
+            result_box.clear_widgets()
+            with get_connection() as db:
+                rows = CollegeService().list_colleges(search.text)
             for row in rows:
-                results.add_widget(self.line(f"{row['college_code']}  •  {row['name']}  •  {row['district'] or ''}"))
+                result_box.add_widget(self.line(
+                    f"{row['college_code']} • {row['name']} • {row.get('district') or 'District not set'}", 52
+                ))
         search.bind(text=refresh)
         refresh()
-        self.set_screen("Colleges", [search, results])
+        form += [status, search, result_box]
+        self.set_screen("Colleges", form)
 
     def show_students(self, *_):
-        search = TextInput(hint_text="Search name or PIN", multiline=False,
-                           size_hint_y=None, height=dp(48))
-        results = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(5))
-        results.bind(minimum_height=results.setter("height"))
+        colleges = self.rows("SELECT id, college_code, name FROM colleges WHERE is_active=1 ORDER BY name")
+        college_map = {f"{r['college_code']} • {r['name']}": r['id'] for r in colleges}
+        college = self.picker(college_map, "Select college")
+        pin, name = self.field("PIN number"), self.field("Participant full name")
+        gender = self.picker(("Male", "Female", "Other"), "Gender")
+        dob, branch, mobile = self.field("Date of birth (YYYY-MM-DD)"), self.field("Year / branch"), self.field("Mobile")
+        search = self.field("Search participant name or PIN")
+        status = self.line("Participants", 46)
+        def create(*_):
+            try:
+                if college.text not in college_map:
+                    raise ValueError("Select a college.")
+                with get_connection() as db:
+                    StudentService(db).create_student({
+                        "college_id": college_map[college.text], "pin_number": pin.text,
+                        "participant_name": name.text, "gender": gender.text if gender.text != "Gender" else "",
+                        "date_of_birth": dob.text, "year_or_branch": branch.text, "mobile": mobile.text,
+                    })
+                status.text = "Participant added."
+                self.show_students()
+            except Exception as exc:
+                self.report_error(status, exc)
+        widgets = [self.line("Add participant", 40, 17), college, pin, name, gender, dob, branch, mobile,
+                   self.action("ADD PARTICIPANT", create), status, search]
+        result_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
+        result_box.bind(minimum_height=result_box.setter("height"))
         def refresh(*_):
-            results.clear_widgets()
-            with get_connection() as connection:
-                rows = connection.execute(
-                    "SELECT s.pin_number, s.participant_name, c.college_code "
-                    "FROM students s JOIN colleges c ON c.id=s.college_id "
-                    "WHERE s.is_active=1 AND (s.participant_name LIKE ? OR s.pin_number LIKE ?) "
-                    "ORDER BY s.participant_name LIMIT 150",
-                    (f"%{search.text.strip()}%", f"%{search.text.strip()}%"),
-                ).fetchall()
+            result_box.clear_widgets()
+            with get_connection() as db:
+                from ipsgm.repositories.student_repository import StudentRepository
+                rows = StudentRepository(db).list(search=search.text)
             for row in rows:
-                results.add_widget(self.line(f"{row['participant_name']}  •  {row['pin_number']}  •  {row['college_code']}"))
+                result_box.add_widget(self.line(
+                    f"{row['participant_name']} • {row['pin_number']} • {row['college_code']}", 52
+                ))
         search.bind(text=refresh)
         refresh()
-        self.set_screen("Participants", [search, results])
+        widgets.append(result_box)
+        self.set_screen("Participants", widgets)
 
     def show_events(self, *_):
-        with get_connection() as connection:
-            rows = connection.execute(
-                "SELECT event_name, sport_type, gender_category FROM events "
-                "WHERE is_active=1 ORDER BY event_name"
-            ).fetchall()
-        widgets = [self.line(f"{row['event_name']}  •  {row['sport_type'].title()}  •  {row['gender_category'] or 'Open'}")
-                   for row in rows]
-        self.set_screen("Events", widgets or [self.line("No active events found.")])
+        rows = self.rows("SELECT event_name, sport_type, event_type, gender_category FROM events WHERE is_active=1 ORDER BY event_name")
+        self.set_screen("Event catalogue", [self.line(
+            f"{r['event_name']} • {r['sport_type'].title()} • {r['event_type'] or 'Game'} • {r['gender_category'] or 'Open'}", 52
+        ) for r in rows] or [self.line("No events configured.")])
+
+    def show_assignments(self, *_):
+        students = self.rows("SELECT s.id,s.pin_number,s.participant_name,c.college_code FROM students s JOIN colleges c ON c.id=s.college_id WHERE s.is_active=1 ORDER BY s.participant_name")
+        events = self.rows("SELECT id,event_name,sport_type FROM events WHERE is_active=1 ORDER BY event_name")
+        smap = {f"{r['participant_name']} • {r['pin_number']} • {r['college_code']}":r['id'] for r in students}
+        emap = {f"{r['event_name']} ({r['sport_type']})":r['id'] for r in events}
+        student, event = self.picker(smap, "Choose participant"), self.picker(emap, "Choose event")
+        level = self.picker(("Regional", "State"), "Competition level")
+        status = self.line("Assign a participant to an event.", 54)
+        def assign(*_):
+            try:
+                if student.text not in smap or event.text not in emap or level.text not in ("Regional","State"):
+                    raise ValueError("Select participant, event and competition level.")
+                with get_connection() as db:
+                    result = ParticipantAssignmentService(db).assign(
+                        student_id=smap[student.text], event_id=emap[event.text],
+                        competition_level=level.text,
+                    )
+                status.text = f"Assigned. Chest number: {result.get('chest_number','generated')}"
+                self.show_assignments()
+            except Exception as exc:
+                self.report_error(status, exc)
+        widgets = [self.line("Assign participant to event", 42, 17), student, event, level,
+                   self.action("ASSIGN TO EVENT", assign), status, self.line("Current assignments", 42, 17)]
+        assignments = self.rows(
+            "SELECT s.participant_name,e.event_name,a.chest_number,cl.name AS level FROM event_assignments a "
+            "JOIN students s ON s.id=a.student_id JOIN events e ON e.id=a.event_id "
+            "JOIN competition_levels cl ON cl.id=a.competition_level_id WHERE a.is_active=1 "
+            "ORDER BY a.assigned_at DESC LIMIT 100"
+        )
+        widgets.extend(self.line(f"{r['participant_name']} • {r['event_name']} • {r['level']} • {r['chest_number'] or ''}", 54) for r in assignments)
+        self.set_screen("Event assignments", widgets)
 
     def show_points(self, *_):
-        from kivy.uix.spinner import Spinner
-        from kivy.uix.checkbox import CheckBox
-        from kivy.uix.popup import Popup
-        from ipsgm.services.event_points_service import EventPointsService
-
-        with get_connection() as connection:
-            events = connection.execute(
-                "SELECT id, event_name, sport_type FROM events WHERE is_active=1 ORDER BY event_name"
-            ).fetchall()
-        event_items = {f"{row['event_name']} ({row['sport_type']})": dict(row) for row in events}
-        event_spinner = Spinner(text="Choose event", values=list(event_items), size_hint_y=None, height=dp(50))
-        assignment_spinner = Spinner(text="Choose assigned participant", values=(), size_hint_y=None, height=dp(50))
-        level_spinner = Spinner(text="Regional", values=("Regional", "State"), size_hint_y=None, height=dp(50))
-        place_spinner = Spinner(text="Choose place", values=("1", "2", "3", "4"), size_hint_y=None, height=dp(50))
-        tied_row = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
-        tied_row.add_widget(Label(text="Fourth place is a tie (athletics only)", halign="left"))
-        tied = CheckBox(size_hint=(None, None), size=(dp(42), dp(42)))
+        events = self.rows("SELECT id,event_name,sport_type FROM events WHERE is_active=1 ORDER BY event_name")
+        emap = {f"{r['event_name']} ({r['sport_type']})":r for r in events}
+        event = self.picker(emap, "Choose event")
+        level = self.picker(("Regional", "State"), "Competition level")
+        participant = self.picker((), "Choose assigned participant")
+        place = self.picker(("1","2","3","4"), "Place")
+        tied_row = BoxLayout(size_hint_y=None, height=dp(42))
+        tied_row.add_widget(Label(text="Fourth-place tie (athletics only)", halign="left"))
+        tied = CheckBox(size_hint=(None,None), size=(dp(42),dp(42)))
         tied_row.add_widget(tied)
-        status = self.line("Select an event and participant.", 52)
-        assignment_items = {}
-
-        def load_assignments(*_):
-            assignment_spinner.values = ()
-            assignment_spinner.text = "Choose assigned participant"
-            assignment_items.clear()
-            selected_event = event_items.get(event_spinner.text)
-            if not selected_event:
+        status = self.line("Select event, level and participant.", 52)
+        amap = {}
+        def load(*_):
+            participant.text = "Choose assigned participant"
+            amap.clear()
+            if event.text not in emap or level.text not in ("Regional","State"):
+                participant.values = ()
                 return
-            with get_connection() as connection:
-                rows = connection.execute(
-                    "SELECT a.id, s.participant_name, s.pin_number, c.college_code, cl.name AS level_name "
-                    "FROM event_assignments a JOIN students s ON s.id=a.student_id "
-                    "JOIN colleges c ON c.id=s.college_id "
-                    "JOIN competition_levels cl ON cl.id=a.competition_level_id "
-                    "WHERE a.event_id=? AND cl.code=? AND a.is_active=1 AND s.is_active=1 "
-                    "ORDER BY s.participant_name",
-                    (selected_event["id"], level_spinner.text.upper()),
-                ).fetchall()
-            for row in rows:
-                label = f"{row['participant_name']} • {row['pin_number']} • {row['college_code']} • {row['level_name']}"
-                assignment_items[label] = dict(row)
-            assignment_spinner.values = list(assignment_items)
-
-        event_spinner.bind(text=load_assignments)
-        level_spinner.bind(text=load_assignments)
-
-        def save_result(*_):
-            selected = assignment_items.get(assignment_spinner.text)
-            selected_event = event_items.get(event_spinner.text)
-            if not selected or not selected_event:
-                status.text = "Choose an event and assigned participant first."
-                return
-            try:
-                with get_connection() as connection:
-                    service = EventPointsService(connection)
-                    service.record_result(
-                        assignment_id=int(selected["id"]),
-                        place=int(place_spinner.text),
-                        tied=bool(tied.active),
-                    )
-                status.text = "Result saved. Points are calculated from the official scoring rules."
-                self.show_points()
-            except (ValueError, TypeError) as exc:
-                status.text = str(exc)
-            except Exception:
-                status.text = "Could not save the result. Check the local application log."
-
-        save_button = Button(text="SAVE POINTS", size_hint_y=None, height=dp(52))
-        save_button.bind(on_release=save_result)
-        widgets = [
-            self.line("Add points for one participant in one event.", 48),
-            event_spinner, assignment_spinner, level_spinner, place_spinner, tied_row,
-            save_button, status, self.line("Recent results", 44),
-        ]
-        with get_connection() as connection:
-            recent = connection.execute(
-                "SELECT s.participant_name, c.college_code, e.event_name, rr.place "
-                "FROM event_result_entries rr JOIN event_assignments a ON a.id=rr.assignment_id "
+            rows = self.rows(
+                "SELECT a.id,s.participant_name,s.pin_number,c.college_code FROM event_assignments a "
                 "JOIN students s ON s.id=a.student_id JOIN colleges c ON c.id=s.college_id "
-                "JOIN events e ON e.id=a.event_id ORDER BY rr.recorded_at DESC LIMIT 30"
-            ).fetchall()
-        widgets.extend([
-            self.line(f"{row['participant_name']} • {row['event_name']} • Place {row['place']} • {row['college_code']}")
-            for row in recent
-        ])
-        self.set_screen("Add Points & Results", widgets)
+                "JOIN competition_levels cl ON cl.id=a.competition_level_id "
+                "WHERE a.event_id=? AND cl.code=? AND a.is_active=1 AND s.is_active=1 ORDER BY s.participant_name",
+                (emap[event.text]["id"],level.text.upper())
+            )
+            for r in rows:
+                amap[f"{r['participant_name']} • {r['pin_number']} • {r['college_code']}"]=r['id']
+            participant.values=tuple(amap)
+        event.bind(text=load); level.bind(text=load)
+        def save(*_):
+            try:
+                if participant.text not in amap or place.text not in ("1","2","3","4"):
+                    raise ValueError("Choose participant and placing.")
+                with get_connection() as db:
+                    EventPointsService(db).record_result(
+                        assignment_id=amap[participant.text], place=int(place.text), tied=bool(tied.active)
+                    )
+                status.text="Result saved. Points calculated from official rules."
+                self.show_points()
+            except Exception as exc:
+                self.report_error(status,exc)
+        widgets=[self.line("Points are awarded per participant, per event.",48,16),event,level,participant,place,
+                 tied_row,self.action("SAVE POINTS",save),status,self.line("Recent student awards",44,16)]
+        recent=self.rows(
+            "SELECT s.participant_name,c.college_code,e.event_name,rr.place,rr.tied,e.sport_type "
+            "FROM event_result_entries rr JOIN event_assignments a ON a.id=rr.assignment_id "
+            "JOIN students s ON s.id=a.student_id JOIN colleges c ON c.id=s.college_id "
+            "JOIN events e ON e.id=a.event_id ORDER BY rr.recorded_at DESC LIMIT 40"
+        )
+        widgets.extend(self.line(f"{r['participant_name']} • {r['event_name']} • Place {r['place']} • {r['college_code']}",52) for r in recent)
+        self.set_screen("Add Points & Results",widgets)
+
+    def show_standings(self, *_):
+        level=self.picker(("Regional","State"),"All competition levels")
+        sport=self.picker(("All","Athletics","Games"),"All sports")
+        gender=self.picker(("All","Male","Female","Mixed","Open"),"All categories")
+        output=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(4))
+        output.bind(minimum_height=output.setter("height"))
+        def refresh(*_):
+            output.clear_widgets()
+            with get_connection() as db:
+                service=EventPointsService(db)
+                data=service.college_standings(
+                    competition_level=level.text.upper() if level.text in ("Regional","State") else None,
+                    sport_type=sport.text.lower() if sport.text in ("Athletics","Games") else None,
+                    gender_category=gender.text if gender.text in ("Male","Female","Mixed","Open") else None,
+                )
+            for i,r in enumerate(data,1):
+                output.add_widget(self.line(f"{i}. {r['college_name']} ({r['college_code']}) — {r['total_points']} pts",54))
+        for control in (level,sport,gender): control.bind(text=refresh)
+        refresh()
+        self.set_screen("College standings",[level,sport,gender,output])
+
+    def show_fees(self, *_):
+        colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
+        cmap={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
+        college=self.picker(cmap,"Choose college")
+        level=self.picker(("Regional","State"),"Competition level")
+        status=self.line("Select college and level to calculate dues.",52)
+        details=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(4))
+        details.bind(minimum_height=details.setter("height"))
+        def calculate(*_):
+            details.clear_widgets()
+            if college.text not in cmap or level.text not in ("Regional","State"): return
+            try:
+                with get_connection() as db:
+                    result=FeeCalculationService(db).calculate_college(college_id=cmap[college.text],competition_level=level.text)
+                details.add_widget(self.line(f"Participants: {result['participant_count']} • Faculty event entries: {result['faculty_event_count']}",52))
+                for line in result["lines"]:
+                    amount="Pending input" if line.get("amount") is None else f"₹{line['amount']:.2f}"
+                    details.add_widget(self.line(f"{line['description']}: {amount}",56))
+                details.add_widget(self.line(f"Level dues: ₹{result['level_dues']:.2f}",52,16))
+                details.add_widget(self.line(f"Total dues: {'Incomplete' if result['total_college_dues'] is None else '₹'+format(result['total_college_dues'],'.2f')}",56,16))
+                details.add_widget(self.line("Accommodation is free; it is not added as a fee.",48))
+            except Exception as exc: self.report_error(status,exc)
+        college.bind(text=calculate); level.bind(text=calculate)
+        self.set_screen("College fee summary",[college,level,status,details])
+
+    def show_rooms(self, *_):
+        colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
+        cmap={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
+        host=self.picker(cmap,"Host college")
+        number,capacity=self.field("Room number"),self.field("Bed capacity")
+        participant=self.picker(cmap,"Participating college")
+        level=self.picker(("Regional","State"),"Competition level")
+        beds=self.field("Beds allocated")
+        status=self.line("Room allocation is college-wise.",52)
+        def create(*_):
+            try:
+                if host.text not in cmap or participant.text not in cmap or level.text not in ("Regional","State"):
+                    raise ValueError("Choose host, participating college and level.")
+                with get_connection() as db:
+                    service=RoomAllocationService(db)
+                    rid=service.create_room(host_college_id=cmap[host.text],room_number=number.text,capacity=int(capacity.text))
+                    service.allocate_room(room_id=rid,participant_college_id=cmap[participant.text],
+                                           competition_level=level.text,allocated_beds=int(beds.text))
+                status.text="Room created and beds allocated."
+                self.show_rooms()
+            except Exception as exc: self.report_error(status,exc)
+        widgets=[self.line("Create room and allocate beds",42,17),host,number,capacity,
+                 participant,level,beds,self.action("SAVE ROOM ALLOCATION",create),status]
+        allocations=self.rows(
+            "SELECT r.room_number,c.name AS college, a.allocated_beds,a.occupied_beds,cl.name AS level "
+            "FROM room_allocations a JOIN accommodation_rooms r ON r.id=a.room_id "
+            "JOIN colleges c ON c.id=a.participant_college_id JOIN competition_levels cl ON cl.id=a.competition_level_id "
+            "ORDER BY r.room_number LIMIT 100"
+        )
+        widgets.extend(self.line(f"Room {r['room_number']} • {r['college']} • {r['occupied_beds']}/{r['allocated_beds']} occupied • {r['level']}",56) for r in allocations)
+        self.set_screen("Accommodation",[ *widgets ])
+
+    def show_staff(self, *_):
+        colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
+        cmap={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
+        college=self.picker(cmap,"Choose college")
+        name=self.field("Faculty full name")
+        category=self.picker(("PARTICIPATING_FACULTY","OFFICIATING"),"Staff category")
+        gender=self.picker(("Male","Female","Other"),"Gender")
+        designation=self.field("Designation")
+        status=self.line("College-supplied staff records.",48)
+        def add(*_):
+            try:
+                if college.text not in cmap or category.text not in ("PARTICIPATING_FACULTY","OFFICIATING"):
+                    raise ValueError("Choose college and staff category.")
+                with get_connection() as db:
+                    StaffService(db).create_staff(college_id=cmap[college.text],full_name=name.text,
+                        staff_category=category.text,gender=gender.text if gender.text in ("Male","Female","Other") else None,
+                        designation=designation.text)
+                status.text="Staff member added."
+                self.show_staff()
+            except Exception as exc: self.report_error(status,exc)
+        widgets=[self.line("Add staff",42,17),college,name,category,gender,designation,
+                 self.action("ADD STAFF",add),status]
+        staff=self.rows("SELECT s.full_name,s.staff_category,c.college_code FROM staff_members s JOIN colleges c ON c.id=s.college_id WHERE s.is_active=1 ORDER BY s.full_name LIMIT 100")
+        widgets.extend(self.line(f"{r['full_name']} • {r['staff_category'].replace('_',' ').title()} • {r['college_code']}",52) for r in staff)
+        self.set_screen("Staff management",widgets)
 
     def on_pause(self):
         return True
