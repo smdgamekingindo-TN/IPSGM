@@ -89,48 +89,73 @@ class ParticipantImportService:
             raise ValueError("There are no valid participant records to import.")
         if invalid_count < 0:
             raise ValueError("Invalid row count cannot be negative.")
-        college = self.connection.execute(
-            "SELECT id, is_active FROM colleges WHERE id=?", (college_id,)
-        ).fetchone()
-        if college is None or not college["is_active"]:
-            raise ValueError("Select an active college before importing participants.")
-
+        # Acquire SQLite's write reservation before duplicate checks. A savepoint
+        # alone is deferred and would allow two importers to pass the same lookup.
         batch_id = str(uuid.uuid4())
         pending_students = []
         duplicate_choices = []
         duplicates = []
-        for index, record in enumerate(records, start=1):
-            pin = str(record.get("pin_number") or "").strip().upper()
-            name = " ".join(str(record.get("participant_name") or "").split())
-            if not pin or not name:
-                raise ValueError(f"Record {index} is missing a required PIN or participant name.")
-            labels = self._event_labels(record.get("event_name"))
-            existing = self.students.find_by_pin(college_id, pin)
-            if existing is not None:
-                duplicates.append({"row": index, "pin_number": pin, "student_id": existing["id"]})
-                duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
-                continue
-            payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
-            payload.update({
-                "college_id": college_id,
-                "pin_number": pin,
-                "participant_name": name,
-                "regular_student": None,
-                "industrial_training": None,
-                "industrial_training_in_academic_schedule": None,
-                "source_import_batch": batch_id,
-            })
-            pending_students.append((payload, labels))
-
-        total = len(records) + invalid_count
-        status = "COMPLETED_WITH_SKIPS" if duplicates or invalid_count else "COMPLETED"
         inserted_ids = []
         preference_counts = {"matched": 0, "unmatched": 0}
+        total = len(records) + invalid_count
         self.connection.execute("SAVEPOINT participant_import")
         try:
+            self.connection.execute(
+                "UPDATE colleges SET updated_at=updated_at WHERE id=?",
+                (college_id,),
+            )
+            college = self.connection.execute(
+                "SELECT id, is_active FROM colleges WHERE id=?", (college_id,)
+            ).fetchone()
+            if college is None or not college["is_active"]:
+                raise ValueError("Select an active college before importing participants.")
+
+            seen_pins: set[str] = set()
+            for index, record in enumerate(records, start=1):
+                pin = re.sub(r"\\s+", "", str(record.get("pin_number") or "")).upper()
+                name = " ".join(str(record.get("participant_name") or "").split())
+                if not pin or not name:
+                    raise ValueError(f"Record {index} is missing a required PIN or participant name.")
+                labels = self._event_labels(record.get("event_name"))
+
+                if pin in seen_pins:
+                    duplicates.append({
+                        "row": index,
+                        "pin_number": pin,
+                        "student_id": None,
+                        "reason": "duplicate_in_workbook",
+                    })
+                    continue
+                seen_pins.add(pin)
+
+                existing = self.students.find_by_pin(college_id, pin)
+                if existing is not None:
+                    duplicates.append({
+                        "row": index,
+                        "pin_number": pin,
+                        "student_id": existing["id"],
+                        "reason": "already_registered",
+                    })
+                    duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
+                    continue
+
+                payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
+                payload.update({
+                    "college_id": college_id,
+                    "pin_number": pin,
+                    "participant_name": name,
+                    "regular_student": None,
+                    "industrial_training": None,
+                    "industrial_training_in_academic_schedule": None,
+                    "source_import_batch": batch_id,
+                })
+                pending_students.append((payload, labels))
+
             for payload, labels in pending_students:
                 student_id = self.students.create(payload)
                 inserted_ids.append((student_id, labels, payload.get("gender")))
+
+            status = "COMPLETED_WITH_SKIPS" if duplicates or invalid_count else "COMPLETED"
             self.connection.execute(
                 """INSERT INTO import_batches
                    (id, college_id, source_file, source_sheet, status, total_rows,
