@@ -43,6 +43,13 @@ class IPSGMMobileApp(App):
 
     def build(self):
         os.environ.setdefault("IPSGM_DATA_DIR", self.user_data_dir)
+        cache_dir = Path(self.cache_dir)
+        for pattern in ("ipsgm-workbook-*", "ipsgm-import-*"):
+            for temporary in cache_dir.glob(pattern):
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
         with get_connection() as db:
             run_migrations(db)
 
