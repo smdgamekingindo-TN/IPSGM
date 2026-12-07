@@ -1,14 +1,17 @@
-# IPSGM Desktop Management
+# IPSGM
 
-Offline, single-operator desktop application for the Inter Polytechnic Sports and Games Meet.
+Offline-first management application for the Inter Polytechnic Sports and Games Meet.
 
-## Current platform
-- Python 3.11+
-- CustomTkinter desktop UI
-- SQLite local database (Python standard library; no external database server)
-- Windows and Linux targets
+## Platforms
 
-## Run
+- **Windows:** responsive CustomTkinter desktop interface; CI packages a single-file `IPSGM.exe`.
+- **Linux:** responsive CustomTkinter desktop interface; CI packages a single-file `IPSGM` executable.
+- **Android:** touch-first Kivy interface; CI builds an installable APK.
+
+All platforms use the same Python domain logic and SQLite schema where supported. The database is stored in each platform's app-specific writable data directory. No Python installation or database server is required by the packaged artifacts.
+
+## Desktop
+
 ```bash
 cd desktop
 python -m venv .venv
@@ -17,24 +20,40 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-## Tests
+Run tests from `desktop/`:
+
 ```bash
-cd desktop
 python -m unittest discover -s tests -v
 ```
 
-Application data is stored in the operating-system user data directory. Set `IPSGM_DATA_DIR` to override it. The database is created automatically on first launch.
+## Android
 
-## Development status
-- [x] Phase 0: desktop foundation and SQLite migrations
-- [x] Phase 1: college CRUD, search, validation and soft deactivation
-- [ ] Phase 2: college-specific Excel import and preview
-- [ ] Phase 3: student records and eligibility
-- [ ] Phase 4: events and participation
-- [ ] Phase 5: chest numbers
-- [ ] Phase 6: finance and accommodation
-- [ ] Phase 7: results and points
-- [ ] Phase 8: reports and exports
-- [ ] Phase 9: packaging and release testing
+See [mobile/README.md](mobile/README.md). Build locally with Buildozer:
 
-No web server or remote database is part of this desktop application.
+```bash
+cd mobile
+buildozer android debug
+```
+
+The first Android build downloads the SDK/NDK and Python-for-Android toolchain.
+
+## CI artifacts
+
+The GitHub Actions workflow at `.github/workflows/build.yml` runs desktop tests and creates:
+- `IPSGM-windows` — standalone Windows executable
+- `IPSGM-linux` — standalone Linux executable
+- `IPSGM-android-debug` — Android APK
+
+Artifacts are attached to successful workflow runs for 14 days. The workflow runs on pushes to `main` and `feature/**`, pull requests targeting `main`, tags beginning with `v`, and manual dispatch.
+
+## Mobile feature status
+
+The Android foundation includes the responsive dashboard, searchable college and participant lists, event catalogue, and participant-level Add Points flow. It shares the desktop database and scoring service. Excel import, participant editing, event assignment, staff, fees, and accommodation screens still require dedicated mobile workflows; the desktop app remains the complete operator console during this implementation phase.
+
+## Project structure
+
+- `desktop/ipsgm/services` — shared business rules and workflows
+- `desktop/ipsgm/database` and `desktop/migrations` — SQLite persistence and immutable migrations
+- `desktop/ipsgm/ui` — Windows/Linux desktop interface
+- `mobile` — Android presentation layer
+- `.github/workflows/build.yml` — multi-platform build and test pipeline
