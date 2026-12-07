@@ -26,25 +26,43 @@ class EventPointsService:
 
     def record_result(self, *, assignment_id: int, place: int,
                       tied: bool = False, result_note: str | None = None) -> int:
-        # Reserve the SQLite write lock before checking for an existing result.
-        # The unique assignment_id constraint remains the final integrity guard.
-        self.connection.execute("SAVEPOINT event_result")
+        result_ids = self.record_results(
+            assignment_ids=[assignment_id],
+            place=place,
+            tied=tied,
+            result_note=result_note,
+        )
+        return result_ids[0]
+
+    def record_results(self, *, assignment_ids: list[int], place: int,
+                       tied: bool = False, result_note: str | None = None) -> list[int]:
+        """Save a selected group of participant results atomically."""
+        ids = [int(value) for value in assignment_ids]
+        if not ids:
+            raise ValueError("Select at least one participant assignment.")
+        if len(ids) != len(set(ids)):
+            raise ValueError("A participant assignment may only be selected once.")
+        self.connection.execute("SAVEPOINT event_results_batch")
         try:
+            # Acquire the write reservation before reading or changing any result.
             self.connection.execute(
                 "UPDATE event_assignments SET updated_at=updated_at WHERE id=?",
-                (int(assignment_id),),
+                (ids[0],),
             )
-            result_id = self._record_result_locked(
-                assignment_id=assignment_id,
-                place=place,
-                tied=tied,
-                result_note=result_note,
-            )
-            self.connection.execute("RELEASE SAVEPOINT event_result")
-            return result_id
+            result_ids = [
+                self._record_result_locked(
+                    assignment_id=assignment_id,
+                    place=place,
+                    tied=tied,
+                    result_note=result_note,
+                )
+                for assignment_id in ids
+            ]
+            self.connection.execute("RELEASE SAVEPOINT event_results_batch")
+            return result_ids
         except Exception:
-            self.connection.execute("ROLLBACK TO SAVEPOINT event_result")
-            self.connection.execute("RELEASE SAVEPOINT event_result")
+            self.connection.execute("ROLLBACK TO SAVEPOINT event_results_batch")
+            self.connection.execute("RELEASE SAVEPOINT event_results_batch")
             raise
 
     def _record_result_locked(self, *, assignment_id: int, place: int,
