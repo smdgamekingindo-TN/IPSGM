@@ -113,6 +113,8 @@ def restore_backup(
                     f"Restore error: {restore_error}; recovery error: {recovery_error}. "
                     f"Safety backup remains at: {safety_backup}"
                 ) from restore_error
+        else:
+            target_path.unlink(missing_ok=True)
         raise
 
     return safety_backup
