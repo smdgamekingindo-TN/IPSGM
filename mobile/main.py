@@ -238,6 +238,10 @@ class IPSGMMobileApp(App):
                 preview.clear_widgets()
                 preview.add_widget(self.line(status.text,80))
                 preview.add_widget(self.line("Imported event choices are retained for later review.",52))
+                temporary=self._import_state.get("temporary_path")
+                if temporary:
+                    Path(temporary).unlink(missing_ok=True)
+                    self._import_state["temporary_path"]=None
             except Exception as exc:self.report_error(status,exc)
         widgets=[self.line("Import participants from college Excel workbook",46,17),college,
                  self.action("SELECT EXCEL WORKBOOK",choose_file),selected_path,sheet,
@@ -747,6 +751,7 @@ class IPSGMMobileApp(App):
         def import_external(*_):
             status.text = "Choose an IPSGM SQLite backup..."
             def selected(path, error):
+                nonlocal backups
                 if error:
                     status.text = error
                     return
@@ -768,7 +773,7 @@ class IPSGMMobileApp(App):
                             "External backup restored successfully. "
                             f"Previous database: {safety.name if safety else 'not required'}."
                         )
-                        refresh()
+                        backups = refresh()
                     except Exception as exc:
                         self.report_error(status, exc)
                     finally:
@@ -825,7 +830,7 @@ class IPSGMMobileApp(App):
             self.action("RESTORE SELECTED BACKUP", restore_selected),
             status,
             self.line(f"Private backup folder: {backup_dir}", 68),
-            self.line("Important: these backups remain inside app storage. Uninstalling the app may delete them. External export/import is still needed.", 82),
+            self.line("Local backups may be deleted when IPSGM is uninstalled. Export a copy to Downloads or cloud storage before uninstalling.", 82),
         ]
         self.set_screen("Database backup", widgets)
 
