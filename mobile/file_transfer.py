@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -31,6 +30,18 @@ def _choose_document(request_code: int, action: str, mime_type: str, title: str 
     if title:
         intent.putExtra(Intent.EXTRA_TITLE, title)
     activity.startActivityForResult(intent, request_code)
+
+
+def _copy_stream(source, destination) -> int:
+    copied = 0
+    while True:
+        chunk = source.read(1024 * 1024)
+        if not chunk:
+            break
+        destination.write(chunk)
+        copied += len(chunk)
+    destination.flush()
+    return copied
 
 
 def _close_descriptor(descriptor) -> None:
@@ -70,11 +81,10 @@ def export_backup_to_document(
             fd = descriptor.detachFd()
             descriptor = None
             with os.fdopen(fd, "wb") as destination, source.open("rb") as origin:
-                copied = shutil.copyfileobj(origin, destination, length=1024 * 1024)
-                destination.flush()
+                copied_size = _copy_stream(origin, destination)
                 os.fsync(destination.fileno())
-            if source.stat().st_size != expected_size:
-                raise OSError("The backup changed during export; export it again.")
+            if copied_size != expected_size or source.stat().st_size != expected_size:
+                raise OSError("The backup changed or was not fully copied during export; export it again.")
         except Exception as exc:
             _close_descriptor(descriptor)
             on_complete(None, str(exc))
@@ -146,11 +156,13 @@ def _copy_selected_document(
             )
             temporary_path = Path(handle.name)
             with os.fdopen(fd, "rb") as origin, handle as destination:
-                shutil.copyfileobj(origin, destination, length=1024 * 1024)
-                destination.flush()
+                copied_size = _copy_stream(origin, destination)
                 os.fsync(destination.fileno())
-            if not temporary_path.is_file() or temporary_path.stat().st_size == 0:
-                raise OSError("The selected document was empty or could not be copied.")
+            if not temporary_path.is_file() or copied_size == 0 or temporary_path.stat().st_size != copied_size:
+                raise OSError("The selected document was empty or could not be copied completely.")
+            if request_code == REQUEST_IMPORT_BACKUP:
+                from mobile.backup import _validate_database
+                _validate_database(temporary_path)
         except Exception as exc:
             _close_descriptor(descriptor)
             if temporary_path is not None:
