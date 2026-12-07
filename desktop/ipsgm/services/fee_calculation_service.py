@@ -5,16 +5,20 @@ from collections.abc import Mapping
 
 
 class FeeCalculationService:
-    """Calculates college dues and separately reports host-paid officiating honorarium."""
-
-    LEVEL_FEES_PAISE = {"REGIONAL": 40000, "STATE": 60000}
-    FACULTY_EVENT_FEE_PAISE = 50000
-    OFFICIATING_HONORARIUM_PAISE = 50000
-    INSTITUTION_PER_STUDENT_PAISE = 5000
-    INSTITUTION_MINIMUM_PAISE = 75000
+    """Calculates college dues from the persisted official fee schedule."""
 
     def __init__(self, connection: sqlite3.Connection):
         self.connection = connection
+
+    def _fee_rule(self, charge_code: str) -> tuple[int, int]:
+        row = self.connection.execute(
+            """SELECT amount_paise, minimum_amount_paise
+               FROM fee_rules WHERE charge_code=?""",
+            (charge_code,),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError(f"Required fee rule is missing: {charge_code}.")
+        return int(row["amount_paise"]), int(row["minimum_amount_paise"])
 
     def calculate_college(
         self,
@@ -24,7 +28,7 @@ class FeeCalculationService:
         officiating_faculty_days: Mapping[int, int] | None = None,
     ) -> dict:
         level = str(competition_level or "").strip().upper()
-        if level not in self.LEVEL_FEES_PAISE:
+        if level not in {"REGIONAL", "STATE"}:
             raise ValueError("Competition level must be Regional or State.")
         college = self.connection.execute(
             "SELECT id, name, student_strength FROM colleges WHERE id=? AND is_active=1",
@@ -33,6 +37,11 @@ class FeeCalculationService:
         if college is None:
             raise ValueError("Active college not found.")
         level_id = self._level_id(level)
+
+        student_rate, _ = self._fee_rule(f"STUDENT_{level}")
+        faculty_rate, _ = self._fee_rule("FACULTY_EVENT")
+        officiating_rate, _ = self._fee_rule("OFFICIATING_FACULTY_HONORARIUM_DAY")
+        institution_rate, institution_minimum = self._fee_rule("INSTITUTION_CONTRIBUTION")
 
         participant_ids = [
             row["student_id"] for row in self.connection.execute(
@@ -47,21 +56,22 @@ class FeeCalculationService:
             """SELECT COUNT(*) FROM staff_event_assignments a
                JOIN staff_members s ON s.id=a.staff_id
                WHERE s.college_id=? AND s.is_active=1
+                 AND s.staff_category='PARTICIPATING_FACULTY'
                  AND a.competition_level_id=?""",
             (college_id, level_id),
         ).fetchone()[0])
 
         lines = []
-        student_fee = len(participant_ids) * self.LEVEL_FEES_PAISE[level]
+        student_fee = len(participant_ids) * student_rate
         lines.append(self._line(
             "Student participation fee", len(participant_ids),
-            self.LEVEL_FEES_PAISE[level], student_fee,
+            student_rate, student_fee,
             "Charged once per participant per competition level, regardless of event count.",
         ))
-        faculty_fee = staff_event_count * self.FACULTY_EVENT_FEE_PAISE
+        faculty_fee = staff_event_count * faculty_rate
         lines.append(self._line(
             "Participating faculty event fee", staff_event_count,
-            self.FACULTY_EVENT_FEE_PAISE, faculty_fee,
+            faculty_rate, faculty_fee,
             "Charged for each participating faculty event at this competition level.",
         ))
 
@@ -76,21 +86,26 @@ class FeeCalculationService:
             institution_amount = None
             institution_line = {
                 "description": "Institution contribution",
-                "quantity": None, "unit_amount": 50, "amount": None,
-                "note": "Enter total enrolled student strength; ₹50 per enrolled student, minimum ₹750.",
+                "quantity": None, "unit_amount": self._rupees(institution_rate),
+                "amount": None,
+                "note": (
+                    f"Enter total enrolled student strength; "
+                    f"₹{self._rupees(institution_rate):g} per enrolled student, "
+                    f"minimum ₹{self._rupees(institution_minimum):g}."
+                ),
                 "needs_input": True, "level_independent": True,
             }
         else:
             institution_amount = max(
-                int(college["student_strength"]) * self.INSTITUTION_PER_STUDENT_PAISE,
-                self.INSTITUTION_MINIMUM_PAISE,
+                int(college["student_strength"]) * institution_rate,
+                institution_minimum,
             )
             institution_line = self._line(
                 "Institution contribution", int(college["student_strength"]),
-                self.INSTITUTION_PER_STUDENT_PAISE, institution_amount,
-                "₹50 per enrolled student, minimum ₹750; institution-wide and not repeated per competition level.",
+                institution_rate, institution_amount,
+                "Institution-wide one-time contribution; not repeated per competition level.",
             )
-            institution_line["minimum_applied"] = institution_amount == self.INSTITUTION_MINIMUM_PAISE
+            institution_line["minimum_applied"] = institution_amount == institution_minimum
             institution_line["level_independent"] = True
         lines.append(institution_line)
 
@@ -98,11 +113,11 @@ class FeeCalculationService:
         college_total = None if institution_amount is None else level_total + institution_amount
 
         officiating_days = self._validated_days(officiating_faculty_days or {})
-        host_honorarium = officiating_days * self.OFFICIATING_HONORARIUM_PAISE
+        host_honorarium = officiating_days * officiating_rate
         host_expenses = [self._line(
             "Officiating umpire/referee honorarium", officiating_days,
-            self.OFFICIATING_HONORARIUM_PAISE, host_honorarium,
-            "₹500 per officiating umpire/referee per day, paid by the host institution; not a college participation fee.",
+            officiating_rate, host_honorarium,
+            "Paid by the host institution per officiating umpire/referee per day; not a college participation fee.",
         )]
 
         return {
@@ -123,13 +138,25 @@ class FeeCalculationService:
             "currency": "INR",
         }
 
-    @staticmethod
-    def _validated_days(values: Mapping[int, int]) -> int:
+    def _validated_days(self, values: Mapping[int, int]) -> int:
         total = 0
         for person_id, days in values.items():
-            if int(person_id) <= 0 or int(days) < 0:
+            try:
+                staff_id = int(person_id)
+                day_count = int(days)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Officiating faculty days must use valid staff IDs and whole days.") from exc
+            if staff_id <= 0 or day_count < 0:
                 raise ValueError("Officiating faculty days must be non-negative and linked to valid staff IDs.")
-            total += int(days)
+            staff = self.connection.execute(
+                """SELECT staff_category, is_active FROM staff_members WHERE id=?""",
+                (staff_id,),
+            ).fetchone()
+            if staff is None or not staff["is_active"] or staff["staff_category"] != "OFFICIATING":
+                raise ValueError(
+                    f"Staff ID {staff_id} is not an active officiating faculty member."
+                )
+            total += day_count
         return total
 
     def _level_id(self, code: str) -> int:
