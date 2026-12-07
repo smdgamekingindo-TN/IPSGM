@@ -126,16 +126,91 @@ class IPSGMMobileApp(App):
         self.set_screen("Events", widgets or [self.line("No active events found.")])
 
     def show_points(self, *_):
+        from kivy.uix.spinner import Spinner
+        from kivy.uix.checkbox import CheckBox
+        from kivy.uix.popup import Popup
+        from ipsgm.services.event_points_service import EventPointsService
+
         with get_connection() as connection:
-            rows = connection.execute(
+            events = connection.execute(
+                "SELECT id, event_name, sport_type FROM events WHERE is_active=1 ORDER BY event_name"
+            ).fetchall()
+        event_items = {f"{row['event_name']} ({row['sport_type']})": dict(row) for row in events}
+        event_spinner = Spinner(text="Choose event", values=list(event_items), size_hint_y=None, height=dp(50))
+        assignment_spinner = Spinner(text="Choose assigned participant", values=(), size_hint_y=None, height=dp(50))
+        level_spinner = Spinner(text="Regional", values=("Regional", "State"), size_hint_y=None, height=dp(50))
+        place_spinner = Spinner(text="Choose place", values=("1", "2", "3", "4"), size_hint_y=None, height=dp(50))
+        tied_row = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
+        tied_row.add_widget(Label(text="Fourth place is a tie (athletics only)", halign="left"))
+        tied = CheckBox(size_hint=(None, None), size=(dp(42), dp(42)))
+        tied_row.add_widget(tied)
+        status = self.line("Select an event and participant.", 52)
+        assignment_items = {}
+
+        def load_assignments(*_):
+            assignment_spinner.values = ()
+            assignment_spinner.text = "Choose assigned participant"
+            assignment_items.clear()
+            selected_event = event_items.get(event_spinner.text)
+            if not selected_event:
+                return
+            with get_connection() as connection:
+                rows = connection.execute(
+                    "SELECT a.id, s.participant_name, s.pin_number, c.college_code, cl.name AS level_name "
+                    "FROM event_assignments a JOIN students s ON s.id=a.student_id "
+                    "JOIN colleges c ON c.id=s.college_id "
+                    "JOIN competition_levels cl ON cl.id=a.competition_level_id "
+                    "WHERE a.event_id=? AND a.is_active=1 AND s.is_active=1 "
+                    "ORDER BY s.participant_name",
+                    (selected_event["id"],),
+                ).fetchall()
+            for row in rows:
+                label = f"{row['participant_name']} • {row['pin_number']} • {row['college_code']} • {row['level_name']}"
+                assignment_items[label] = dict(row)
+            assignment_spinner.values = list(assignment_items)
+
+        event_spinner.bind(text=load_assignments)
+
+        def save_result(*_):
+            selected = assignment_items.get(assignment_spinner.text)
+            selected_event = event_items.get(event_spinner.text)
+            if not selected or not selected_event:
+                status.text = "Choose an event and assigned participant first."
+                return
+            try:
+                with get_connection() as connection:
+                    service = EventPointsService(connection)
+                    service.record_result(
+                        assignment_id=int(selected["id"]),
+                        place=int(place_spinner.text),
+                        tied=bool(tied.active),
+                    )
+                status.text = "Result saved. Points are calculated from the official scoring rules."
+                self.show_points()
+            except (ValueError, TypeError) as exc:
+                status.text = str(exc)
+            except Exception:
+                status.text = "Could not save the result. Check the local application log."
+
+        save_button = Button(text="SAVE POINTS", size_hint_y=None, height=dp(52))
+        save_button.bind(on_release=save_result)
+        widgets = [
+            self.line("Add points for one participant in one event.", 48),
+            event_spinner, assignment_spinner, level_spinner, place_spinner, tied_row,
+            save_button, status, self.line("Recent results", 44),
+        ]
+        with get_connection() as connection:
+            recent = connection.execute(
                 "SELECT s.participant_name, c.college_code, e.event_name, rr.place "
                 "FROM event_result_entries rr JOIN event_assignments a ON a.id=rr.assignment_id "
                 "JOIN students s ON s.id=a.student_id JOIN colleges c ON c.id=s.college_id "
-                "JOIN events e ON e.id=a.event_id ORDER BY rr.recorded_at DESC LIMIT 100"
+                "JOIN events e ON e.id=a.event_id ORDER BY rr.recorded_at DESC LIMIT 30"
             ).fetchall()
-        widgets = [self.line(f"{row['participant_name']}  •  {row['event_name']}  •  Place {row['place']}  •  {row['college_code']}")
-                   for row in rows]
-        self.set_screen("Points & results", widgets or [self.line("No results recorded yet.")])
+        widgets.extend([
+            self.line(f"{row['participant_name']} • {row['event_name']} • Place {row['place']} • {row['college_code']}")
+            for row in recent
+        ])
+        self.set_screen("Add Points & Results", widgets)
 
     def on_pause(self):
         return True
