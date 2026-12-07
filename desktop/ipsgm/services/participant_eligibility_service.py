@@ -12,10 +12,10 @@ class EligibilityRules:
     reference_date: date = date(2026, 6, 1)
     maximum_age_exclusive: int = 21
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
-        "Male": {"track": 3, "field": 2},
+        "Male": {"track": 4, "field": 2},
         "Female": {"track": 2, "field": 2},
     })
-    version: str = "IPSGM-2026-27-guidelines-transcribed-v1"
+    athletics_total_limits: dict[str, int] = field(default_factory=lambda: {\n        "Male": 5,\n        "Female": 4,\n    })\n    version: str = "IPSGM-2026-27-guidelines-transcribed-v2"
     participation_history_requires_review: bool = True
     regional_to_state_requires_review: bool = True
 
@@ -131,6 +131,17 @@ class ParticipantEligibilityService:
                     )
                 else:
                     passed.append(f"{gender} athletics {event_type} count is within the limit ({counts[event_type]}/{limit}).")
+            total_limit = self.rules.athletics_total_limits[gender]
+            total_events = sum(counts.values())
+            if total_events > total_limit:
+                errors.append(
+                    f"{gender} athletics total exceeded: {total_events} events; "
+                    f"maximum is {total_limit}."
+                )
+            else:
+                passed.append(
+                    f"{gender} athletics total is within the limit ({total_events}/{total_limit})."
+                )
             if unknown_types:
                 reviews.append(
                     "Athletics event type must be classified as track or field: "
