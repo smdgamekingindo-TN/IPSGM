@@ -44,6 +44,7 @@ class ParticipantDataValidatorTests(unittest.TestCase):
         }])
         item = result["records"][0]
         self.assertEqual(item["status"], "valid")
+        self.assertIsNone(item["record"]["gender"])
         self.assertEqual(len(item["warnings"]), 2)
 
     def test_accepts_excel_date_values(self):
