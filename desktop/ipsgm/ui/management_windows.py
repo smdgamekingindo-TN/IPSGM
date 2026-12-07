@@ -819,6 +819,190 @@ class FeeSummaryWindow(WorkspaceWindow):
             messagebox.showerror("Fee calculation failed", str(exc), parent=self)
 
 
+class PaymentManagementWindow(WorkspaceWindow):
+    """Records college fee payments and displays balances and receipt history."""
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.title("Fee Collection & Receipts")
+        self.geometry("1180x760")
+        self.minsize(820, 580)
+        self.colleges = CollegeService().list_colleges()
+        self.college_options = {
+            f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
+        }
+        self.charge_options = {
+            "Student participation fee": "STUDENT",
+            "Participating faculty event fee": "FACULTY_EVENT",
+            "Institution contribution (one-time)": "INSTITUTION_CONTRIBUTION",
+        }
+        self._build()
+        self.refresh_summary()
+
+    def _build(self):
+        ctk.CTkLabel(
+            self, text="Fee Collection & Receipts",
+            font=ctk.CTkFont(size=24, weight="bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 4))
+        ctk.CTkLabel(
+            self,
+            text="Record actual collections against calculated dues. Partial payments are allowed; over-collection is rejected.",
+            text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=20, pady=(0, 12))
+
+        toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        toolbar.pack(fill="x", padx=20, pady=(0, 10))
+        self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
+        self.level_var = tk.StringVar(value="Regional")
+        ctk.CTkOptionMenu(
+            toolbar, values=list(self.college_options) or ["No colleges"],
+            variable=self.college_var, width=380,
+            state="normal" if self.college_options else "disabled",
+            command=lambda _v: self.refresh_summary(),
+        ).pack(side="left")
+        ctk.CTkOptionMenu(
+            toolbar, values=["Regional", "State"], variable=self.level_var,
+            width=130, command=lambda _v: self.refresh_summary(),
+        ).pack(side="left", padx=8)
+        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_summary, width=100).pack(side="left")
+
+        form = ctk.CTkFrame(self)
+        form.pack(fill="x", padx=20, pady=(0, 10))
+        ctk.CTkLabel(form, text="Record payment", font=ctk.CTkFont(size=16, weight="bold")).grid(
+            row=0, column=0, columnspan=6, padx=12, pady=(10, 4), sticky="w"
+        )
+        self.charge_var = tk.StringVar(value="Student participation fee")
+        self.amount_entry = ctk.CTkEntry(form, placeholder_text="Amount (₹)", width=130)
+        self.method_var = tk.StringVar(value="UPI")
+        self.reference_entry = ctk.CTkEntry(form, placeholder_text="Transaction / cheque reference", width=230)
+        self.notes_entry = ctk.CTkEntry(form, placeholder_text="Notes (optional)", width=190)
+        ctk.CTkOptionMenu(
+            form, values=list(self.charge_options), variable=self.charge_var,
+            width=245, command=lambda _v: self.refresh_summary(),
+        ).grid(row=1, column=0, padx=8, pady=10)
+        self.amount_entry.grid(row=1, column=1, padx=8, pady=10)
+        ctk.CTkOptionMenu(
+            form, values=["CASH", "BANK_TRANSFER", "UPI", "CHEQUE", "OTHER"],
+            variable=self.method_var, width=145,
+        ).grid(row=1, column=2, padx=8, pady=10)
+        self.reference_entry.grid(row=1, column=3, padx=8, pady=10)
+        self.notes_entry.grid(row=1, column=4, padx=8, pady=10)
+        ctk.CTkButton(form, text="Record & Generate Receipt", command=self.record_payment, width=190).grid(
+            row=1, column=5, padx=8, pady=10
+        )
+
+        self.summary_label = ctk.CTkLabel(
+            self, text="Select a college to view balances.",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        )
+        self.summary_label.pack(anchor="w", padx=22, pady=(4, 8))
+
+        body = ctk.CTkFrame(self)
+        body.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+        ctk.CTkLabel(body, text="Charge balances", font=ctk.CTkFont(size=16, weight="bold")).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+        self.balance_table = ttk.Treeview(
+            body, columns=("charge", "due", "paid", "balance"), show="headings", height=6
+        )
+        for key, label, width in (
+            ("charge", "Charge", 360), ("due", "Due (₹)", 150),
+            ("paid", "Paid (₹)", 150), ("balance", "Outstanding (₹)", 170),
+        ):
+            self.balance_table.heading(key, text=label)
+            self.balance_table.column(key, width=width, minwidth=90, anchor="w" if key == "charge" else "e")
+        self.balance_table.pack(fill="x", padx=10, pady=(0, 10))
+
+        ctk.CTkLabel(body, text="Receipt history", font=ctk.CTkFont(size=16, weight="bold")).pack(
+            anchor="w", padx=12, pady=(4, 4)
+        )
+        self.receipt_table = ttk.Treeview(
+            body, columns=("receipt", "date", "charge", "method", "amount", "reference"),
+            show="headings",
+        )
+        for key, label, width in (
+            ("receipt", "Receipt number", 190), ("date", "Paid on", 100),
+            ("charge", "Charge", 260), ("method", "Method", 120),
+            ("amount", "Amount (₹)", 110), ("reference", "Reference", 180),
+        ):
+            self.receipt_table.heading(key, text=label)
+            self.receipt_table.column(key, width=width, minwidth=75)
+        self.receipt_table.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+
+    def _selected_college_id(self):
+        return self.college_options.get(self.college_var.get())
+
+    def refresh_summary(self):
+        college_id = self._selected_college_id()
+        if college_id is None:
+            return
+        try:
+            with get_connection() as connection:
+                service = PaymentService(connection)
+                summary = service.college_summary(
+                    college_id=college_id, competition_level=self.level_var.get()
+                )
+            self.balance_table.delete(*self.balance_table.get_children())
+            for index, line in enumerate(summary["lines"]):
+                self.balance_table.insert("", "end", iid=f"balance-{index}", values=(
+                    line["description"], f'{line["due"]:,.2f}',
+                    f'{line["paid"]:,.2f}', f'{line["balance"]:,.2f}',
+                ))
+            self.summary_label.configure(
+                text=(
+                    f'{summary["college_name"]} · {summary["competition_level"]}  |  '
+                    f'Due ₹{summary["total_due"]:,.2f}  ·  '
+                    f'Paid ₹{summary["total_paid"]:,.2f}  ·  '
+                    f'Outstanding ₹{summary["total_balance"]:,.2f}'
+                    if summary["complete"] else
+                    f'{summary["college_name"]} · {summary["competition_level"]}  |  '
+                    'Institution contribution requires total student strength.'
+                )
+            )
+            self.receipt_table.delete(*self.receipt_table.get_children())
+            for row in summary["payments"]:
+                self.receipt_table.insert("", "end", iid=str(row["id"]), values=(
+                    row["receipt_number"], row["paid_on"], row["charge_description"],
+                    row["payment_method"], f'{row["amount_paise"] / 100:,.2f}',
+                    row["reference_number"] or "",
+                ))
+        except Exception as exc:
+            messagebox.showerror("Payment summary failed", str(exc), parent=self)
+
+    def record_payment(self):
+        college_id = self._selected_college_id()
+        if college_id is None:
+            messagebox.showwarning("Select college", "Select a college first.", parent=self)
+            return
+        charge_label = self.charge_var.get()
+        charge = self.charge_options.get(charge_label)
+        if charge == "STUDENT":
+            charge = f'STUDENT_{self.level_var.get().upper()}'
+        try:
+            with get_connection() as connection:
+                receipt = PaymentService(connection).record_payment(
+                    college_id=college_id,
+                    charge_code=charge,
+                    level_code=None if charge == "INSTITUTION_CONTRIBUTION" else self.level_var.get(),
+                    amount=self.amount_entry.get(),
+                    payment_method=self.method_var.get(),
+                    reference_number=self.reference_entry.get(),
+                    notes=self.notes_entry.get(),
+                )
+            self.amount_entry.delete(0, "end")
+            self.reference_entry.delete(0, "end")
+            self.notes_entry.delete(0, "end")
+            self.refresh_summary()
+            messagebox.showinfo(
+                "Payment recorded",
+                f'Payment saved successfully.\n\nReceipt: {receipt["receipt_number"]}\n'
+                f'Amount: ₹{receipt["amount"]:,.2f}\nDate: {receipt["paid_on"]}',
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror("Payment not recorded", str(exc), parent=self)
+
+
 class RoomManagementWindow(WorkspaceWindow):
     """Maintains host rooms and allocates room capacity to participating colleges."""
 
