@@ -13,6 +13,18 @@ The desktop application stores its SQLite database in the operating system's per
 - Restore only backups created from a compatible IPSGM Desktop database. Close other IPSGM instances before restoring.
 - Keep backup files somewhere separate from the computer running IPSGM (for example, an external drive) to protect against device failure.
 
+## Fee payment ledger
+
+The Fees & Contributions workspace can record actual college payments separately from calculated dues. Each payment receives a unique receipt number and stores the charge, competition level where applicable, date, payment method, optional transaction reference and notes.
+
+- Supports partial payments against student Regional/State fees, participating-faculty event fees and the one-time institution contribution.
+- Rejects a payment that exceeds the currently calculated outstanding balance for that charge.
+- Shows due, paid and outstanding amounts plus recent receipts for the selected college and competition level.
+- Institution contribution is level-independent and is recorded once, not once per level.
+- Payment records are append-only in the desktop UI; corrections/refunds require an explicit future adjustment workflow rather than deleting history.
+
+The official guidelines specify the fee amounts, not a receipt format or payment collection workflow. This ledger is an administrative feature built on top of those amounts; it does not claim to be an official government receipt.
+
 ## Stack
 - Python 3.11+
 - CustomTkinter
