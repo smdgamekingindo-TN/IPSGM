@@ -23,12 +23,12 @@ class ParticipantImportService:
         "800 mts": "800 metres", "800m": "800 metres",
         "1500 mts": "1500 metres", "1500m": "1500 metres",
         "volley ball": "volleyball", "kho kho": "kho-kho",
-        "table tennis": "table tennis (singles & doubles)",
-        "badminton": "badminton (singles & doubles)",
-        "table tennis singles": "table tennis (singles & doubles)",
-        "table tennis doubles": "table tennis (singles & doubles)",
-        "badminton singles": "badminton (singles & doubles)",
-        "badminton doubles": "badminton (singles & doubles)",
+        # Generic racket-sport labels deliberately remain unmatched because the
+        # official catalogue treats singles and doubles as separate competitions.
+        "tt singles": "table tennis singles",
+        "tt doubles": "table tennis doubles",
+        "badminton (singles)": "badminton singles",
+        "badminton (doubles)": "badminton doubles",
     }
 
     def __init__(self, connection: sqlite3.Connection):
