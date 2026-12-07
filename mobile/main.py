@@ -753,7 +753,6 @@ class IPSGMMobileApp(App):
                         f"Previous database saved as {safety.name if safety else 'not required'}."
                     )
                     backups = refresh()
-                    self.show_dashboard()
                 except Exception as exc:
                     self.report_error(status, exc)
             actions.add_widget(self.action("CANCEL", lambda *_: popup.dismiss()))
