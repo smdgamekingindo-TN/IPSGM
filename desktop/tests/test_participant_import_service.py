@@ -63,6 +63,45 @@ class ParticipantImportServiceTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row["participant_name"], "Original Name")
 
+    def test_repeated_pin_inside_same_workbook_is_skipped(self):
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Sheet1",
+            records=[
+                self.record("26010-CM-001", "First Name"),
+                self.record(" 26010-CM-001 ", "Second Name"),
+            ],
+        )
+        self.assertEqual(result["inserted"], 1)
+        self.assertEqual(len(result["duplicates"]), 1)
+        self.assertEqual(result["duplicates"][0]["reason"], "duplicate_in_workbook")
+        student = self.connection.execute(
+            "SELECT participant_name FROM students WHERE college_id=? AND pin_number=?",
+            (self.college_id, "26010-CM-001"),
+        ).fetchone()
+        self.assertEqual(student["participant_name"], "First Name")
+
+    def test_import_acquires_write_lock_before_duplicate_lookup(self):
+        statements = []
+        self.connection.set_trace_callback(statements.append)
+        self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Sheet1",
+            records=[self.record("26010-CM-001", "Student One")],
+        )
+        self.connection.set_trace_callback(None)
+        lock_index = next(
+            index for index, sql in enumerate(statements)
+            if "UPDATE colleges SET updated_at=updated_at" in sql
+        )
+        lookup_index = next(
+            index for index, sql in enumerate(statements)
+            if "SELECT * FROM students WHERE college_id" in sql
+        )
+        self.assertLess(lock_index, lookup_index)
+
     def test_invalid_rows_are_counted_but_not_inserted(self):
         result = self.service.import_records(
             college_id=self.college_id,
