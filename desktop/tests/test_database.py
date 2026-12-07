@@ -61,6 +61,16 @@ class DatabaseFoundationTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual((table_tennis["max_on_field"], table_tennis["max_substitutes"]), (3, 0))
 
+    def test_missing_migrations_fail_without_creating_schema(self):
+        missing_dir = Path(self.temp_dir.name) / "missing_migrations"
+        missing_dir.mkdir()
+        with get_connection(self.database_path) as connection:
+            with self.assertRaisesRegex(RuntimeError, "No database migration files"):
+                run_migrations(connection, missing_dir)
+            self.assertIsNone(connection.execute(
+                "SELECT name FROM sqlite_master WHERE name='schema_migrations'"
+            ).fetchone())
+
     def test_migrations_are_idempotent(self):
         with get_connection(self.database_path) as connection:
             self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 9)
