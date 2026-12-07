@@ -36,7 +36,7 @@ from ipsgm.services.participant_mapping_service import ParticipantMappingService
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_import_service import ParticipantImportService
 from mobile.backup import create_backup, restore_backup
-from mobile.file_transfer import export_backup_to_document, import_backup_from_document
+from mobile.file_transfer import export_backup_to_document, import_backup_from_document, import_workbook_from_document
 
 
 class IPSGMMobileApp(App):
@@ -143,34 +143,33 @@ class IPSGMMobileApp(App):
         preview.bind(minimum_height=preview.setter("height"))
         self._import_state={"path":None,"inspection":None,"sheet":None,"mapping":{},"validation":None}
         def choose_file(*_):
-            chooser=FileChooserListView(path="/storage/emulated/0/Download",filters=["*.xlsx","*.xlsm"],multiselect=False)
-            container=BoxLayout(orientation="vertical",spacing=dp(6),padding=dp(8))
-            container.add_widget(chooser)
-            actions=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(6))
-            popup=Popup(title="Select participant workbook",content=container,size_hint=(.96,.9))
-            def select(*_):
-                if not chooser.selection:
-                    status.text="Select a workbook first."
+            status.text="Choose an .xlsx or .xlsm workbook..."
+            def selected(path,error):
+                if error:
+                    status.text=error
                     return
-                path=chooser.selection[0]
                 try:
                     inspection=ParticipantWorkbookParser().inspect(path)
                     candidates=[s for s in inspection["sheets"] if s.get("source_rows") is not None and s.get("columns")]
                     if not candidates:
                         raise ValueError("No participant table was detected in this workbook.")
-                    self._import_state.update({"path":path,"inspection":inspection,"sheet":None,"mapping":{},"validation":None})
+                    previous=self._import_state.get("temporary_path")
+                    if previous:
+                        Path(previous).unlink(missing_ok=True)
+                    self._import_state.update({"path":path,"temporary_path":path,"inspection":inspection,
+                                               "sheet":None,"mapping":{},"validation":None})
                     selected_path.text=f"Selected: {inspection['file_name']} • {len(candidates)} candidate sheet(s)"
                     status.text="Workbook inspected. Select a sheet and review its column mapping."
                     sheet.values=tuple(s["sheet"] for s in candidates)
                     sheet.text=sheet.values[0]
-                    popup.dismiss()
                     load_sheet()
                 except Exception as exc:
+                    Path(path).unlink(missing_ok=True)
                     self.report_error(status,exc)
-            actions.add_widget(self.action("CANCEL",lambda *_:popup.dismiss()))
-            actions.add_widget(self.action("USE WORKBOOK",select))
-            container.add_widget(actions)
-            popup.open()
+            try:
+                import_workbook_from_document(selected)
+            except Exception as exc:
+                self.report_error(status,exc)
         sheet=self.picker((),"Choose worksheet")
         mapping_box=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(5))
         mapping_box.bind(minimum_height=mapping_box.setter("height"))
