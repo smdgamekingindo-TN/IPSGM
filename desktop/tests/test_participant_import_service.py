@@ -145,6 +145,50 @@ class ParticipantImportServiceTests(unittest.TestCase):
         self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM students").fetchone()[0], 0)
         self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0], 0)
 
+    def test_singles_and_doubles_imports_match_distinct_official_events(self):
+        singles = self.record("26010-CM-011", "Singles Player")
+        singles["event_name"] = "Table Tennis Singles"
+        doubles = self.record("26010-CM-012", "Doubles Player")
+        doubles["event_name"] = "Table Tennis (Doubles)"
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Participants",
+            records=[singles, doubles],
+        )
+        self.assertEqual(result["event_preferences"], {"matched": 2, "unmatched": 0})
+        rows = self.connection.execute(
+            """SELECT s.pin_number, e.event_code, p.match_status
+               FROM participant_event_preferences p
+               JOIN students s ON s.id=p.student_id
+               JOIN events e ON e.id=p.event_id
+               ORDER BY s.pin_number"""
+        ).fetchall()
+        self.assertEqual(
+            [(row["pin_number"], row["event_code"], row["match_status"]) for row in rows],
+            [
+                ("26010-CM-011", "game-b-table-tennis-singles", "MATCHED"),
+                ("26010-CM-012", "game-b-table-tennis-doubles", "MATCHED"),
+            ],
+        )
+
+    def test_generic_racket_sport_import_remains_unmatched(self):
+        record = self.record("26010-CM-013", "Unspecified Player")
+        record["event_name"] = "Table Tennis"
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Participants",
+            records=[record],
+        )
+        self.assertEqual(result["event_preferences"], {"matched": 0, "unmatched": 1})
+        preference = self.connection.execute(
+            """SELECT event_id, match_status FROM participant_event_preferences
+               WHERE source_event_name='Table Tennis'"""
+        ).fetchone()
+        self.assertIsNone(preference["event_id"])
+        self.assertEqual(preference["match_status"], "UNMATCHED")
+
     def test_inactive_or_unknown_college_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "active college"):
             self.service.import_records(
