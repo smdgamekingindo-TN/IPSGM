@@ -1,6 +1,6 @@
 # IPSGM Android
 
-Touch-first Android client using the existing IPSGM SQLite database and domain services.
+Touch-first Android operator client. It uses the existing SQLite database and reuses the desktop application's business-rule services.
 
 ## Build
 
@@ -9,8 +9,25 @@ cd mobile
 buildozer android debug
 ```
 
-The first build downloads the Android SDK/NDK and Python-for-Android toolchain. Later builds reuse the cache.
+The first build downloads the Android SDK/NDK and Python-for-Android toolchain. Later builds reuse Buildozer's cache.
 
-## Current mobile scope
+## Mobile workflows
 
-The initial mobile shell provides a touch-friendly dashboard, searchable college and participant lists, event catalogue, and recent result view. It is a mobile foundation, not yet full feature parity: participant editing/import, event assignment, fees, accommodation, and Add Points entry still need dedicated mobile screens.
+- Dashboard overview and local offline database
+- College creation and searchable college directory
+- Participant creation and searchable participant directory
+- Official event catalogue
+- Assign participants to events with Regional/State eligibility and quota checks
+- Enter individual student placings and calculate points using the official scoring service
+- College standings with level, sport and gender filters
+- College fee summaries using the official fee calculation service
+- Create rooms and allocate beds to participating colleges
+- Add college staff records
+
+## Current limitations
+
+The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Excel workbook import/mapping, editing and deactivating existing college/participant records, staff event assignment, room occupancy editing, and full import-history workflows remain desktop-only. The official event catalogue is read-only on mobile.
+
+## Data
+
+The database is stored in Android's app-private data directory. Uninstalling the app may remove its local database; export/backup support should be added before relying on it as the only copy of competition data.
