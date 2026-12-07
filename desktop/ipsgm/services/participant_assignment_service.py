@@ -107,9 +107,13 @@ class ParticipantAssignmentService:
                    FROM event_result_entries rr
                    JOIN event_assignments regional_assignment
                      ON regional_assignment.id=rr.assignment_id
+                   JOIN students regional_student
+                     ON regional_student.id=regional_assignment.student_id
                    WHERE regional_assignment.student_id=?
                      AND regional_assignment.event_id=?
                      AND regional_assignment.competition_level_id=?
+                     AND regional_assignment.is_active=1
+                     AND regional_student.is_active=1
                    ORDER BY rr.place LIMIT 1""",
                 (student_id, event_id, int(regional_level["id"])),
             ).fetchone()
