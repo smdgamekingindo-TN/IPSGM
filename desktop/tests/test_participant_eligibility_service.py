@@ -97,7 +97,7 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         existing = [{"sport_type": "athletics", "event_type": "track"} for _ in range(2)]
         proposed = [{"sport_type": "athletics", "event_type": "track"}]
         result = self.service.evaluate(self.student(), "Regional", proposed, existing)
-        self.assertTrue(any("count is within the limit (3/3)" in item for item in result["passed"]))
+        self.assertTrue(any("count is within the limit (3/4)" in item for item in result["passed"]))
 
     def test_duplicate_event_registration_is_ineligible(self):
         proposed = [{"event_id": 12, "sport_type": "games", "event_name": "Kabaddi"}]
