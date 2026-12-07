@@ -21,6 +21,7 @@ from kivy.uix.checkbox import CheckBox
 from kivy.uix.popup import Popup
 from kivy.uix.filechooser import FileChooserListView
 
+from ipsgm.config import get_database_path
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
 from ipsgm.services.college_service import CollegeService
@@ -34,6 +35,7 @@ from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
 from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_import_service import ParticipantImportService
+from mobile.backup import create_backup, restore_backup
 
 
 class IPSGMMobileApp(App):
@@ -56,7 +58,7 @@ class IPSGMMobileApp(App):
                                 do_scroll_x=True, bar_width=dp(2))
         self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
         tabs = [
-            ("Home", self.show_dashboard), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
+            ("Home", self.show_dashboard), ("Backup", self.show_backup), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
             ("Students", self.show_students), ("Events", self.show_events),
             ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
             ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff), ("AI Server", self.show_ai_server), ("AI Chat", self.show_ai_chat),
@@ -695,6 +697,84 @@ class IPSGMMobileApp(App):
         widgets.extend(self.line(f"{r['full_name']} • {r['staff_category'].replace('_',' ').title()} • {r['college_code']}",52) for r in staff)
         self.set_screen("Staff management",widgets)
 
+    def show_backup(self, *_):
+        backup_dir = Path(self.user_data_dir) / "backups"
+        status = self.line(
+            "Backups are stored in this app's private storage. Copy them out before uninstalling IPSGM.",
+            76,
+        )
+        listing = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
+        listing.bind(minimum_height=listing.setter("height"))
+        backup_picker = self.picker((), "Choose a backup to restore")
+
+        def refresh():
+            listing.clear_widgets()
+            files = sorted(backup_dir.glob("ipsgm-backup-*.sqlite3"), reverse=True) if backup_dir.exists() else []
+            backup_picker.values = tuple(path.name for path in files)
+            backup_picker.text = "Choose a backup to restore"
+            if not files:
+                listing.add_widget(self.line("No backups created yet.", 48))
+            for path in files:
+                listing.add_widget(self.line(f"{path.name} • {path.stat().st_size // 1024} KB", 44))
+            return {path.name: path for path in files}
+
+        backups = refresh()
+
+        def make_backup(*_):
+            nonlocal backups
+            try:
+                path = create_backup(get_database_path(), backup_dir)
+                status.text = f"Backup created: {path.name}"
+                backups = refresh()
+            except Exception as exc:
+                self.report_error(status, exc)
+
+        def restore_selected(*_):
+            path = backups.get(backup_picker.text)
+            if not path:
+                status.text = "Choose one of the available backups first."
+                return
+            content = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(10))
+            content.add_widget(self.line(
+                "Restoring replaces the current IPSGM database. A safety backup will be created first. Continue?",
+                92,
+            ))
+            actions = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+            popup = Popup(title="Confirm database restore", content=content, size_hint=(.9, .42))
+            def confirm(*_):
+                nonlocal backups
+                popup.dismiss()
+                try:
+                    safety = restore_backup(path, get_database_path(), backup_dir)
+                    with get_connection() as db:
+                        run_migrations(db)
+                    status.text = (
+                        f"Restored {path.name}. "
+                        f"Previous database saved as {safety.name if safety else 'not required'}."
+                    )
+                    backups = refresh()
+                    self.show_dashboard()
+                except Exception as exc:
+                    self.report_error(status, exc)
+            actions.add_widget(self.action("CANCEL", lambda *_: popup.dismiss()))
+            actions.add_widget(self.action("RESTORE", confirm))
+            content.add_widget(actions)
+            popup.open()
+
+        widgets = [
+            self.line("Database backup and restore", 48, 18),
+            self.line("Create a consistent SQLite snapshot. Restoring validates the file and creates a safety copy of the current database first.", 84),
+            self.action("CREATE BACKUP NOW", make_backup),
+            self.line("Available local backups", 42, 16),
+            listing,
+            backup_picker,
+            self.action("RESTORE SELECTED BACKUP", restore_selected),
+            status,
+            self.line(f"Private backup folder: {backup_dir}", 68),
+            self.line("Important: these backups remain inside app storage. Uninstalling the app may delete them. External export/import is still needed.", 82),
+        ]
+        self.set_screen("Database backup", widgets)
+
     def _ai_config_path(self):
         return Path(self.user_data_dir) / "ai_server.json"
 
@@ -779,8 +859,8 @@ class IPSGMMobileApp(App):
             self.action("SAVE SERVER SETTINGS", save_config),
             self.action("TEST CONNECTION", test_connection),
             status,
-            self.line("Supported connection checks: OpenAI-compatible /v1/models and "
-                      "Ollama /api/tags. Chat and IPSGM AI features will be connected in a later step.", 78),
+            self.line("Supports model discovery and chat through OpenAI-compatible and Ollama APIs. "
+                      "IPSGM-specific AI actions are a separate future feature.", 78),
             self.line("Security: use a trusted private network. Do not expose an unauthenticated "
                       "model server directly to the public internet.", 72),
         ]
