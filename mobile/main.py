@@ -264,6 +264,12 @@ class IPSGMMobileApp(App):
                 result=self._import_state.get("validation")
                 data=self._import_state.get("sheet")
                 if not result or not data:raise ValueError("Validate the workbook before importing.")
+                # Rebuild the preview from current mapping controls at import
+                # time; operators may edit mappings after the last validation.
+                mapping={index:control.text for index,control in self._import_state["mapping_controls"]}
+                records=ParticipantMappingService().map_rows(data["source_rows"],mapping)
+                result=ParticipantDataValidator().validate(records)
+                self._import_state.update({"mapping":mapping,"validation":result,"records":records})
                 valid=[item["record"] for item in result["records"] if not item["errors"]]
                 invalid=result["summary"]["invalid"]
                 if not valid:raise ValueError("No valid participant rows are available to import.")
