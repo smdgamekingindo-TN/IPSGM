@@ -36,6 +36,7 @@ from ipsgm.services.participant_mapping_service import ParticipantMappingService
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_import_service import ParticipantImportService
 from mobile.backup import create_backup, restore_backup
+from mobile.file_transfer import export_backup_to_document, import_backup_from_document
 
 
 class IPSGMMobileApp(App):
@@ -729,6 +730,59 @@ class IPSGMMobileApp(App):
             except Exception as exc:
                 self.report_error(status, exc)
 
+        def export_latest(*_):
+            try:
+                path = create_backup(get_database_path(), backup_dir)
+                status.text = "Choose where to save the backup..."
+                def completed(_path, error):
+                    if error:
+                        status.text = error
+                    else:
+                        status.text = f"Backup exported successfully: {path.name}"
+                        refresh()
+                export_backup_to_document(path, completed)
+                backups.update(refresh())
+            except Exception as exc:
+                self.report_error(status, exc)
+
+        def import_external(*_):
+            status.text = "Choose an IPSGM SQLite backup..."
+            def selected(path, error):
+                if error:
+                    status.text = error
+                    return
+                content = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(10))
+                content.add_widget(self.line(
+                    "The selected file will replace the current database after validation. "
+                    "A safety backup of the current database will be created first. Continue?",
+                    100,
+                ))
+                actions = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+                popup = Popup(title="Confirm external backup restore", content=content, size_hint=(.92, .46))
+                def confirm(*_):
+                    popup.dismiss()
+                    try:
+                        safety = restore_backup(path, get_database_path(), backup_dir)
+                        with get_connection() as db:
+                            run_migrations(db)
+                        status.text = (
+                            "External backup restored successfully. "
+                            f"Previous database: {safety.name if safety else 'not required'}."
+                        )
+                        refresh()
+                    except Exception as exc:
+                        self.report_error(status, exc)
+                    finally:
+                        Path(path).unlink(missing_ok=True)
+                actions.add_widget(self.action("CANCEL", lambda *_: (popup.dismiss(), Path(path).unlink(missing_ok=True))))
+                actions.add_widget(self.action("RESTORE", confirm))
+                content.add_widget(actions)
+                popup.open()
+            try:
+                import_backup_from_document(selected)
+            except Exception as exc:
+                self.report_error(status, exc)
+
         def restore_selected(*_):
             path = backups.get(backup_picker.text)
             if not path:
@@ -764,6 +818,8 @@ class IPSGMMobileApp(App):
             self.line("Database backup and restore", 48, 18),
             self.line("Create a consistent SQLite snapshot. Restoring validates the file and creates a safety copy of the current database first.", 84),
             self.action("CREATE BACKUP NOW", make_backup),
+            self.action("EXPORT BACKUP TO DEVICE / CLOUD", export_latest),
+            self.action("IMPORT BACKUP FROM DEVICE / CLOUD", import_external),
             self.line("Available local backups", 42, 16),
             listing,
             backup_picker,
