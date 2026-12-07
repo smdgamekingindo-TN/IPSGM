@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import zipfile
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -23,6 +24,14 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 REQUIRED_FIELDS = ("participant_name", "pin_number")
+
+# The mobile review screen keeps extracted rows in memory, so bound workbook
+# expansion and worksheet dimensions before parsing.
+MAX_FILE_SIZE = 25 * 1024 * 1024
+MAX_UNCOMPRESSED_SIZE = 100 * 1024 * 1024
+MAX_SHEETS = 20
+MAX_ROWS = 50_000
+MAX_COLUMNS = 100
 
 
 def normalize_header(value: Any) -> str:
@@ -52,10 +61,39 @@ class ParticipantWorkbookParser:
             raise ValueError("Only .xlsx and .xlsm workbooks are supported.")
         if not source.is_file():
             raise ValueError("The selected workbook does not exist.")
+        if source.stat().st_size == 0:
+            raise ValueError("The selected workbook is empty.")
+        if source.stat().st_size > MAX_FILE_SIZE:
+            raise ValueError("Workbook exceeds the 25 MB import limit.")
+        try:
+            with zipfile.ZipFile(source) as archive:
+                members = archive.infolist()
+                expanded_size = sum(member.file_size for member in members)
+                if expanded_size > MAX_UNCOMPRESSED_SIZE:
+                    raise ValueError("Workbook expands beyond the 100 MB safety limit.")
+                if any(member.file_size > 0 and member.compress_size == 0 for member in members):
+                    raise ValueError("Workbook contains an invalid compressed entry.")
+                if any(
+                    member.compress_size > 0 and member.file_size / member.compress_size > 200
+                    for member in members
+                ):
+                    raise ValueError("Workbook contains an unusually highly-compressed entry.")
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Could not open this workbook. It may be damaged or password-protected.") from exc
         workbook = load_workbook(source, read_only=True, data_only=True)
         try:
             sheets = []
+            if len(workbook.worksheets) > MAX_SHEETS:
+                raise ValueError(f"Workbook contains more than {MAX_SHEETS} worksheets.")
             for ws in workbook.worksheets:
+                if ws.max_column and ws.max_column > MAX_COLUMNS:
+                    raise ValueError(
+                        f"Worksheet '{ws.title}' exceeds the {MAX_COLUMNS}-column import limit."
+                    )
+                if ws.max_row and ws.max_row > MAX_ROWS:
+                    raise ValueError(
+                        f"Worksheet '{ws.title}' exceeds the {MAX_ROWS}-row import limit."
+                    )
                 header = self._find_header(ws, scan_rows)
                 if header is None:
                     sheets.append({"sheet": ws.title, "status": "no_table_detected", "header_row": None, "columns": [], "records": []})
@@ -84,7 +122,12 @@ class ParticipantWorkbookParser:
 
     def _find_header(self, ws, scan_rows: int):
         best = None
-        for row_index, row in enumerate(ws.iter_rows(min_row=1, max_row=scan_rows, values_only=True), start=1):
+        if scan_rows < 1 or scan_rows > 100:
+            raise ValueError("Header scan rows must be between 1 and 100.")
+        for row_index, row in enumerate(
+            ws.iter_rows(min_row=1, max_row=scan_rows, max_col=MAX_COLUMNS, values_only=True),
+            start=1,
+        ):
             values = [str(v).strip() if v is not None else "" for v in row]
             matches = self.suggest_mappings(values)
             score = len({m.target_field for m in matches if m.confidence >= 0.72})
@@ -130,7 +173,12 @@ class ParticipantWorkbookParser:
     @staticmethod
     def _read_source_rows(ws, header_row: int) -> list[list[Any]]:
         rows = []
-        for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
+        for row in ws.iter_rows(
+            min_row=header_row + 1,
+            max_row=MAX_ROWS,
+            max_col=MAX_COLUMNS,
+            values_only=True,
+        ):
             values = list(row)
             if any(value is not None and str(value).strip() for value in values):
                 rows.append(values)
