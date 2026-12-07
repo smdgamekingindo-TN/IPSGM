@@ -29,6 +29,14 @@ class ParticipantMappingServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown target"):
             self.service.map_rows([["x"]], {0: "made_up_field"})
 
+    def test_rejects_negative_source_column_indexes(self):
+        with self.assertRaisesRegex(ValueError, "non-negative integers"):
+            self.service.map_rows([["PIN-1", "Student"]], {-1: "participant_name"})
+
+    def test_rejects_non_integer_source_column_indexes(self):
+        with self.assertRaisesRegex(ValueError, "non-negative integers"):
+            self.service.map_rows([["PIN-1", "Student"]], {"0": "participant_name"})
+
     def test_empty_mapping_returns_no_records(self):
         self.assertEqual(self.service.map_rows([["x"], ["y"]], {}), [])
 
