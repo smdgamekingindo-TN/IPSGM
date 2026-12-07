@@ -26,10 +26,12 @@ The first build downloads the Android SDK/NDK and Python-for-Android toolchain. 
 - College fee summaries using the official fee calculation service
 - Create rooms, allocate beds to participating colleges and update occupancy
 - Add college staff records and assign participating faculty to staff events
+- Configure a LAN-hosted Ollama or OpenAI-compatible model server
+- Discover available models and chat with the selected model from the mobile app
 
 ## Current limitations
 
-The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Advanced workbook mapping remains limited to a single detected table per sheet. Android shared-storage file access and the import flow still require device testing. Data export/backup remains desktop-only. The official event catalogue is read-only on mobile. The AI server screen currently saves connection settings and checks server reachability; AI chat and IPSGM-specific AI actions are not implemented yet.
+The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Advanced workbook mapping remains limited to a single detected table per sheet. Android shared-storage file access and the import flow still require device testing. Data export/backup remains desktop-only. AI chat requires a separately running compatible model server on the same reachable network; the app does not host or download the model itself. Use a trusted private network because local HTTP is enabled for LAN connectivity. The official event catalogue is read-only on mobile. The AI server screen currently saves connection settings and checks server reachability; AI chat and IPSGM-specific AI actions are not implemented yet.
 
 ## Data
 
