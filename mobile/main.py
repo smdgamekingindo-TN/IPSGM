@@ -59,7 +59,7 @@ class IPSGMMobileApp(App):
             ("Home", self.show_dashboard), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
             ("Students", self.show_students), ("Events", self.show_events),
             ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
-            ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff), ("AI Server", self.show_ai_server),
+            ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff), ("AI Server", self.show_ai_server), ("AI Chat", self.show_ai_chat),
         ]
         self.nav.width = dp(94 * len(tabs))
         for title, callback in tabs:
@@ -785,6 +785,102 @@ class IPSGMMobileApp(App):
                       "model server directly to the public internet.", 72),
         ]
         self.set_screen("AI server connection", widgets)
+
+    def show_ai_chat(self, *_):
+        config=self._load_ai_config()
+        if not config.get("server_url"):
+            self.set_screen("AI Chat",[
+                self.line("No AI server configured.",52,17),
+                self.line("Open AI Server, enter your model server address and test the connection first.",70),
+                self.action("OPEN AI SERVER",self.show_ai_server),
+            ])
+            return
+        model=self.picker((),"Select a model")
+        prompt=self.field("Ask the connected model...",multiline=True)
+        status=self.line("Load available models from the configured server.",52)
+        transcript=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(6))
+        transcript.bind(minimum_height=transcript.setter("height"))
+        scroll=ScrollView(size_hint_y=None,height=dp(300),do_scroll_x=False)
+        scroll.add_widget(transcript)
+        history=[]
+        def append_message(role,content):
+            label=Label(text=f"[b]{role}[/b]\n{content}",markup=True,size_hint_y=None,
+                        height=dp(max(62,min(180,42+len(content)//2))),
+                        halign="left",valign="top")
+            label.bind(size=lambda w,s:setattr(w,"text_size",(s[0],None)))
+            transcript.add_widget(label)
+            scroll.scroll_y=0
+        def endpoint(path):
+            return config["server_url"].rstrip("/") + path
+        def load_models(*_):
+            provider=config.get("provider","OpenAI-compatible")
+            path="/api/tags" if provider=="Ollama" else "/v1/models"
+            status.text="Loading models..."
+            def success(_req,response):
+                try:
+                    items=response.get("models",[]) if provider=="Ollama" else response.get("data",[])
+                    names=[str(item.get("name") if provider=="Ollama" else item.get("id")) for item in items]
+                    names=[name for name in names if name]
+                    model.values=tuple(names)
+                    if names:
+                        model.text=names[0]
+                        status.text=f"{len(names)} model(s) available."
+                    else:
+                        status.text="Server responded, but no models were found."
+                except Exception as exc:status.text=f"Could not read model list: {exc}"
+            def failure(_req,response):
+                status.text=f"Model list request failed (HTTP {getattr(response,'status','?')})."
+            def error(_req,_error):
+                status.text="Cannot reach model server. Check AI Server settings and network."
+            UrlRequest(endpoint(path),req_headers={"Accept":"application/json"},
+                       on_success=success,on_failure=failure,on_error=error,
+                       timeout=12,method="GET")
+        def send(*_):
+            question=prompt.text.strip()
+            if not question:return
+            if not model.text or model.text=="Select a model":
+                status.text="Load and select a model first."
+                return
+            history.append({"role":"user","content":question})
+            append_message("You",question)
+            prompt.text=""
+            status.text="Waiting for the model..."
+            provider=config.get("provider","OpenAI-compatible")
+            if provider=="Ollama":
+                url=endpoint("/api/chat")
+                payload={"model":model.text,"messages":history,"stream":False}
+            else:
+                url=endpoint("/v1/chat/completions")
+                payload={"model":model.text,"messages":history,"stream":False}
+            def success(_req,response):
+                try:
+                    answer=(response.get("message",{}).get("content","") if provider=="Ollama"
+                            else response.get("choices",[{}])[0].get("message",{}).get("content",""))
+                    if not answer:raise ValueError("The model returned an empty response.")
+                    history.append({"role":"assistant","content":answer})
+                    append_message("AI",answer)
+                    status.text=f"Response received from {model.text}."
+                except Exception as exc:status.text=f"Could not read model response: {exc}"
+            def failure(_req,response):
+                history.pop()
+                status.text=f"Chat request failed (HTTP {getattr(response,'status','?')}). Check model name and API."
+            def error(_req,_error):
+                history.pop()
+                status.text="Connection lost while waiting for the model."
+            UrlRequest(url,req_body=json.dumps(payload),
+                       req_headers={"Content-Type":"application/json","Accept":"application/json"},
+                       on_success=success,on_failure=failure,on_error=error,
+                       timeout=120,method="POST")
+        widgets=[
+            self.line("Chat with your own hosted AI model",48,18),
+            self.line(f"Connected endpoint: {config['server_url']}",52),
+            model,self.action("LOAD / REFRESH MODELS",load_models),
+            scroll,prompt,self.action("SEND MESSAGE",send),status,
+            self.line("Chat requests go directly from this app to your configured server. "
+                      "The model runs on that server, not inside the IPSGM app.",72),
+        ]
+        self.set_screen("AI Chat",widgets)
+        load_models()
 
     def on_pause(self):
         return True
