@@ -146,6 +146,13 @@ class ParticipantEligibilityService:
                 passed.append(
                     f"{gender} athletics total is within the limit ({total_events}/{total_limit})."
                 )
+            if gender == "Male" and total_events > 0:
+                valid_compositions = {(3, 2), (4, 1)}
+                if (counts["track"], counts["field"]) not in valid_compositions:
+                    reviews.append(
+                        "Confirm the boys athletics event mix against the official "
+                        "3-track/2-field or 4-track/1-field combination."
+                    )
             if unknown_types:
                 reviews.append(
                     "Athletics event type must be classified as track or field: "
