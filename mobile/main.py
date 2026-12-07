@@ -268,9 +268,12 @@ class IPSGMMobileApp(App):
                 if not row: raise ValueError("Select a participant to edit.")
                 with get_connection() as db:
                     StudentService(db).update_student(row["id"],{
-                        "participant_name":edit_name.text,"gender":edit_gender.text,
+                        "participant_name":edit_name.text,"gender":edit_gender.text if edit_gender.text in ("Male","Female","Other") else "",
                         "date_of_birth":edit_dob.text,"year_or_branch":edit_branch.text,
                         "mobile":edit_mobile.text,
+                        "regular_student":row.get("regular_student"),
+                        "industrial_training":row.get("industrial_training"),
+                        "industrial_training_in_academic_schedule":row.get("industrial_training_in_academic_schedule"),
                     })
                 edit_status.text="Participant updated."
                 self.show_students()
