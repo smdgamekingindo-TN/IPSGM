@@ -78,6 +78,16 @@ class EventPointsServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not award fourth-place"):
             self.service.record_result(assignment_id=assignment_id, place=4)
 
+    def test_inactive_assignment_result_is_excluded_from_results_and_standings(self):
+        assignment_id = self.add_assignment(self.college_id, "game-b-kabaddi", "P19")
+        self.service.record_result(assignment_id=assignment_id, place=1)
+        self.connection.execute(
+            "UPDATE event_assignments SET is_active=0 WHERE id=?",
+            (assignment_id,),
+        )
+        self.assertEqual(self.service.list_event_results(), [])
+        self.assertEqual(self.service.college_standings(), [])
+
     def test_editing_result_updates_only_that_participant(self):
         first = self.add_assignment(self.college_id, "game-b-kabaddi", "P11")
         second = self.add_assignment(self.other_college_id, "game-b-kabaddi", "P12")
