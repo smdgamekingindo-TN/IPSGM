@@ -14,19 +14,19 @@ The first build downloads the Android SDK/NDK and Python-for-Android toolchain. 
 ## Mobile workflows
 
 - Dashboard overview and local offline database
-- College creation and searchable college directory
-- Participant creation and searchable participant directory
+- College creation, editing, deactivation and searchable college directory
+- Participant creation, editing, deactivation and searchable participant directory
 - Official event catalogue
 - Assign participants to events with Regional/State eligibility and quota checks
 - Enter individual student placings and calculate points using the official scoring service
 - College standings with level, sport and gender filters
 - College fee summaries using the official fee calculation service
-- Create rooms and allocate beds to participating colleges
-- Add college staff records
+- Create rooms, allocate beds to participating colleges and update occupancy
+- Add college staff records and assign participating faculty to staff events
 
 ## Current limitations
 
-The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Excel workbook import/mapping, editing and deactivating existing college/participant records, staff event assignment, room occupancy editing, and full import-history workflows remain desktop-only. The official event catalogue is read-only on mobile.
+The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Excel workbook import/mapping, full import-history workflows, and data export/backup remain desktop-only. The official event catalogue is read-only on mobile.
 
 ## Data
 
