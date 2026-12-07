@@ -42,7 +42,9 @@ class IPSGMMobileApp(App):
     title = "IPSGM"
 
     def build(self):
-        os.environ.setdefault("IPSGM_DATA_DIR", self.user_data_dir)
+        # The Android app must always use its own private data directory;
+        # do not inherit a desktop/dev override from the launching environment.
+        os.environ["IPSGM_DATA_DIR"] = self.user_data_dir
         cache_dir = Path(self.cache_dir)
         for pattern in ("ipsgm-workbook-*", "ipsgm-import-*"):
             for temporary in cache_dir.glob(pattern):
