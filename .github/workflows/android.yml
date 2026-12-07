@@ -11,14 +11,16 @@ on:
 permissions:
   contents: read
 
+# Queue Android builds for the same ref instead of cancelling an active APK build.
 concurrency:
   group: ipsgm-android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   android:
     name: Android debug APK
     runs-on: ubuntu-22.04
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
