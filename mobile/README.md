@@ -14,6 +14,8 @@ The first build downloads the Android SDK/NDK and Python-for-Android toolchain. 
 ## Mobile workflows
 
 - Dashboard overview and local offline database
+- Select `.xlsx` / `.xlsm` workbooks, inspect sheets, confirm column mappings, validate rows and import valid participants
+- Review import batches and link unmatched college event names to official events
 - College creation, editing, deactivation and searchable college directory
 - Participant creation, editing, deactivation and searchable participant directory
 - Official event catalogue
@@ -26,7 +28,7 @@ The first build downloads the Android SDK/NDK and Python-for-Android toolchain. 
 
 ## Current limitations
 
-The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Excel workbook import/mapping, full import-history workflows, and data export/backup remain desktop-only. The official event catalogue is read-only on mobile.
+The Android client is a mobile-first operator companion, not yet a complete replacement for the desktop operator console. Advanced workbook mapping remains limited to a single detected table per sheet. Android shared-storage file access and the import flow still require device testing. Data export/backup remains desktop-only. The official event catalogue is read-only on mobile.
 
 ## Data
 
