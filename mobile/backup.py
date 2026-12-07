@@ -59,57 +59,60 @@ def create_backup(database_path: str | Path, backup_dir: str | Path) -> Path:
     target = sqlite3.connect(destination)
     try:
         source.backup(target)
-        target.execute("PRAGMA integrity_check")
         target.commit()
     except Exception:
-        target.close()
         destination.unlink(missing_ok=True)
         raise
     finally:
         source.close()
-        try:
-            target.close()
-        except Exception:
-            pass
-    _validate_database(destination)
+        target.close()
+    try:
+        _validate_database(destination)
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
     return destination
+
+
+def _copy_database(source_path: Path, target_path: Path) -> None:
+    source = sqlite3.connect(source_path)
+    target = sqlite3.connect(target_path)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        source.close()
+        target.close()
 
 
 def restore_backup(
     backup_path: str | Path,
     database_path: str | Path,
     backup_dir: str | Path,
-) -> Path:
+) -> Path | None:
     source_path = Path(backup_path).resolve()
     target_path = Path(database_path).resolve()
     if source_path == target_path:
         raise ValueError("Choose a backup file, not the active database.")
     _validate_database(source_path)
+
+    target_path.parent.mkdir(parents=True, exist_ok=True)
     safety_backup = create_backup(target_path, backup_dir) if target_path.exists() else None
 
-    source = sqlite3.connect(source_path)
-    target = sqlite3.connect(target_path)
     try:
-        source.backup(target)
-        target.execute("PRAGMA integrity_check")
-        target.commit()
-    except Exception:
-        target.close()
+        _copy_database(source_path, target_path)
+        _validate_database(target_path)
+    except Exception as restore_error:
         if safety_backup and safety_backup.exists():
-            safety = sqlite3.connect(safety_backup)
-            recovery = sqlite3.connect(target_path)
             try:
-                safety.backup(recovery)
-                recovery.commit()
-            finally:
-                safety.close()
-                recovery.close()
+                _copy_database(safety_backup, target_path)
+                _validate_database(target_path)
+            except Exception as recovery_error:
+                raise RuntimeError(
+                    "Restore failed and automatic recovery from the safety backup also failed. "
+                    f"Restore error: {restore_error}; recovery error: {recovery_error}. "
+                    f"Safety backup remains at: {safety_backup}"
+                ) from restore_error
         raise
-    finally:
-        source.close()
-        try:
-            target.close()
-        except Exception:
-            pass
-    _validate_database(target_path)
+
     return safety_backup
