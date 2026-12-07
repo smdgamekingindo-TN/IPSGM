@@ -14,6 +14,8 @@ android.manifest_application_arguments = android:usesCleartextTraffic="true"
 android.api = 34
 android.minapi = 23
 android.ndk = 25b
+p4a.branch = develop
+p4a.commit = 3762c88c56e3443efb8eba2a02a2604b680240fd
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 android.allow_backup = True
