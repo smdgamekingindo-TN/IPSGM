@@ -102,7 +102,11 @@ class ParticipantDataValidator:
             if gender:
                 record["gender"] = gender
             else:
-                errors.append(f"Unrecognized gender value '{raw_gender}'; review manually.")
+                # The students table only accepts Male, Female, Other or NULL.
+                # Preserve the row for manual review without passing an invalid
+                # value into the database.
+                record["gender"] = None
+                warnings.append(f"Unrecognized gender value '{raw_gender}'; review manually.")
 
         raw_dob = record.get("date_of_birth")
         if raw_dob not in (None, ""):
