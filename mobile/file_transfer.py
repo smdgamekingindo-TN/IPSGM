@@ -19,11 +19,12 @@ def _android_classes():
         autoclass("org.kivy.android.PythonActivity"),
         autoclass("android.content.Intent"),
         activity,
+        autoclass,
     )
 
 
 def _choose_document(request_code: int, action: str, mime_type: str, title: str | None = None):
-    PythonActivity, Intent, activity = _android_classes()
+    PythonActivity, Intent, activity, _autoclass = _android_classes()
     intent = Intent(action)
     intent.addCategory(Intent.CATEGORY_OPENABLE)
     intent.setType(mime_type)
@@ -32,10 +33,21 @@ def _choose_document(request_code: int, action: str, mime_type: str, title: str 
     activity.startActivityForResult(intent, request_code)
 
 
-def export_backup_to_document(source_path: str | Path, on_complete: Callable[[str | None, str | None], None]) -> None:
-    """Ask Android where to save a backup, then copy it through the granted content URI."""
+def _close_descriptor(descriptor) -> None:
+    if descriptor is not None:
+        try:
+            descriptor.close()
+        except Exception:
+            pass
+
+
+def export_backup_to_document(
+    source_path: str | Path,
+    on_complete: Callable[[str | None, str | None], None],
+) -> None:
+    """Export a validated SQLite snapshot through Android's document provider."""
     source = Path(source_path)
-    PythonActivity, Intent, activity = _android_classes()
+    PythonActivity, Intent, activity, _autoclass = _android_classes()
 
     def on_result(request_code, result_code, data):
         if request_code != REQUEST_EXPORT_BACKUP:
@@ -44,24 +56,31 @@ def export_backup_to_document(source_path: str | Path, on_complete: Callable[[st
         if result_code != -1 or data is None or data.getData() is None:
             on_complete(None, "Backup export was cancelled.")
             return
+
         descriptor = None
         try:
+            from mobile.backup import _validate_database
+
+            _validate_database(source)
+            expected_size = source.stat().st_size
             resolver = PythonActivity.mActivity.getContentResolver()
             descriptor = resolver.openFileDescriptor(data.getData(), "w")
             if descriptor is None:
                 raise OSError("Android could not open the selected destination.")
             fd = descriptor.detachFd()
+            descriptor = None
             with os.fdopen(fd, "wb") as destination, source.open("rb") as origin:
-                shutil.copyfileobj(origin, destination, length=1024 * 1024)
-            on_complete(str(source), None)
+                copied = shutil.copyfileobj(origin, destination, length=1024 * 1024)
+                destination.flush()
+                os.fsync(destination.fileno())
+            if source.stat().st_size != expected_size:
+                raise OSError("The backup changed during export; export it again.")
         except Exception as exc:
+            _close_descriptor(descriptor)
             on_complete(None, str(exc))
-        finally:
-            if descriptor is not None:
-                try:
-                    descriptor.close()
-                except Exception:
-                    pass
+            return
+        _close_descriptor(descriptor)
+        on_complete(str(source), None)
 
     activity.bind(on_activity_result=on_result)
     try:
@@ -76,118 +95,98 @@ def export_backup_to_document(source_path: str | Path, on_complete: Callable[[st
         raise
 
 
-def import_backup_from_document(on_complete: Callable[[str | None, str | None], None]) -> None:
-    """Ask Android for a backup document and copy it to a temporary local file."""
-    PythonActivity, Intent, activity = _android_classes()
+def _copy_selected_document(
+    *,
+    request_code: int,
+    on_complete: Callable[[str | None, str | None], None],
+    prefix: str,
+    suffix_from_name: bool = False,
+) -> None:
+    PythonActivity, Intent, activity, autoclass = _android_classes()
 
-    def on_result(request_code, result_code, data):
-        if request_code != REQUEST_IMPORT_BACKUP:
+    def on_result(result_request_code, result_code, data):
+        if result_request_code != request_code:
             return
         activity.unbind(on_activity_result=on_result)
         if result_code != -1 or data is None or data.getData() is None:
-            on_complete(None, "Backup import was cancelled.")
+            on_complete(None, "Document selection was cancelled.")
             return
-        descriptor = None
-        temporary_path = None
-        try:
-            resolver = PythonActivity.mActivity.getContentResolver()
-            descriptor = resolver.openFileDescriptor(data.getData(), "r")
-            if descriptor is None:
-                raise OSError("Android could not open the selected backup.")
-            fd = descriptor.detachFd()
-            cache = Path(PythonActivity.mActivity.getCacheDir().getAbsolutePath())
-            cache.mkdir(parents=True, exist_ok=True)
-            handle = tempfile.NamedTemporaryFile(
-                prefix="ipsgm-import-", suffix=".sqlite3", dir=cache, delete=False
-            )
-            temporary_path = Path(handle.name)
-            with os.fdopen(fd, "rb") as origin, handle as destination:
-                shutil.copyfileobj(origin, destination, length=1024 * 1024)
-            on_complete(str(temporary_path), None)
-        except Exception as exc:
-            if temporary_path is not None:
-                temporary_path.unlink(missing_ok=True)
-            on_complete(None, str(exc))
-        finally:
-            if descriptor is not None:
-                try:
-                    descriptor.close()
-                except Exception:
-                    pass
 
-    activity.bind(on_activity_result=on_result)
-    try:
-        _choose_document(
-            REQUEST_IMPORT_BACKUP,
-            Intent.ACTION_OPEN_DOCUMENT,
-            "application/octet-stream",
-        )
-    except Exception:
-        activity.unbind(on_activity_result=on_result)
-        raise
-
-
-def import_workbook_from_document(on_complete: Callable[[str | None, str | None], None]) -> None:
-    """Select an Excel workbook via Android SAF and copy it to app cache."""
-    PythonActivity, Intent, activity = _android_classes()
-
-    def on_result(request_code, result_code, data):
-        if request_code != REQUEST_IMPORT_WORKBOOK:
-            return
-        activity.unbind(on_activity_result=on_result)
-        if result_code != -1 or data is None or data.getData() is None:
-            on_complete(None, "Workbook selection was cancelled.")
-            return
         descriptor = None
         temporary_path = None
         try:
             resolver = PythonActivity.mActivity.getContentResolver()
             uri = data.getData()
-            OpenableColumns = autoclass("android.provider.OpenableColumns")
-            cursor = resolver.query(uri, None, None, None, None)
-            display_name = ""
-            if cursor is not None:
-                try:
-                    if cursor.moveToFirst():
-                        name_index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if name_index >= 0:
-                            display_name = str(cursor.getString(name_index) or "")
-                finally:
-                    cursor.close()
-            suffix = Path(display_name).suffix.lower()
-            if suffix not in {".xlsx", ".xlsm"}:
-                raise ValueError("Choose a file with an .xlsx or .xlsm extension.")
+            suffix = ".sqlite3"
+            if suffix_from_name:
+                OpenableColumns = autoclass("android.provider.OpenableColumns")
+                cursor = resolver.query(uri, None, None, None, None)
+                display_name = ""
+                if cursor is not None:
+                    try:
+                        if cursor.moveToFirst():
+                            name_index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if name_index >= 0:
+                                display_name = str(cursor.getString(name_index) or "")
+                    finally:
+                        cursor.close()
+                suffix = Path(display_name).suffix.lower()
+                if suffix not in {".xlsx", ".xlsm"}:
+                    raise ValueError("Choose a file with an .xlsx or .xlsm extension.")
+
             descriptor = resolver.openFileDescriptor(uri, "r")
             if descriptor is None:
-                raise OSError("Android could not open the selected workbook.")
+                raise OSError("Android could not open the selected document.")
             fd = descriptor.detachFd()
+            descriptor = None
             cache = Path(PythonActivity.mActivity.getCacheDir().getAbsolutePath())
             cache.mkdir(parents=True, exist_ok=True)
             handle = tempfile.NamedTemporaryFile(
-                prefix="ipsgm-workbook-", suffix=suffix, dir=cache, delete=False
+                prefix=prefix, suffix=suffix, dir=cache, delete=False
             )
             temporary_path = Path(handle.name)
             with os.fdopen(fd, "rb") as origin, handle as destination:
                 shutil.copyfileobj(origin, destination, length=1024 * 1024)
-            on_complete(str(temporary_path), None)
+                destination.flush()
+                os.fsync(destination.fileno())
+            if not temporary_path.is_file() or temporary_path.stat().st_size == 0:
+                raise OSError("The selected document was empty or could not be copied.")
         except Exception as exc:
+            _close_descriptor(descriptor)
             if temporary_path is not None:
                 temporary_path.unlink(missing_ok=True)
             on_complete(None, str(exc))
-        finally:
-            if descriptor is not None:
-                try:
-                    descriptor.close()
-                except Exception:
-                    pass
+            return
+        _close_descriptor(descriptor)
+        on_complete(str(temporary_path), None)
 
     activity.bind(on_activity_result=on_result)
     try:
-        _choose_document(
-            REQUEST_IMPORT_WORKBOOK,
-            Intent.ACTION_OPEN_DOCUMENT,
-            "*/*",
-        )
+        mime_type = "*/*" if suffix_from_name else "application/octet-stream"
+        _choose_document(request_code, Intent.ACTION_OPEN_DOCUMENT, mime_type)
     except Exception:
         activity.unbind(on_activity_result=on_result)
         raise
+
+
+def import_backup_from_document(
+    on_complete: Callable[[str | None, str | None], None],
+) -> None:
+    """Select a backup document and copy it to app cache for validation."""
+    _copy_selected_document(
+        request_code=REQUEST_IMPORT_BACKUP,
+        on_complete=on_complete,
+        prefix="ipsgm-import-",
+    )
+
+
+def import_workbook_from_document(
+    on_complete: Callable[[str | None, str | None], None],
+) -> None:
+    """Select an Excel workbook via Android SAF and copy it to app cache."""
+    _copy_selected_document(
+        request_code=REQUEST_IMPORT_WORKBOOK,
+        on_complete=on_complete,
+        prefix="ipsgm-workbook-",
+        suffix_from_name=True,
+    )
