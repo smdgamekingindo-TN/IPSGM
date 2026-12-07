@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -8,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "desktop"))
 
 from kivy.app import App
+from kivy.network.urlrequest import UrlRequest
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
@@ -57,7 +59,7 @@ class IPSGMMobileApp(App):
             ("Home", self.show_dashboard), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
             ("Students", self.show_students), ("Events", self.show_events),
             ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
-            ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff),
+            ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff), ("AI Server", self.show_ai_server),
         ]
         self.nav.width = dp(94 * len(tabs))
         for title, callback in tabs:
@@ -692,6 +694,97 @@ class IPSGMMobileApp(App):
                     self.action("ASSIGN STAFF EVENT",assign_staff)]
         widgets.extend(self.line(f"{r['full_name']} • {r['staff_category'].replace('_',' ').title()} • {r['college_code']}",52) for r in staff)
         self.set_screen("Staff management",widgets)
+
+    def _ai_config_path(self):
+        return Path(self.user_data_dir) / "ai_server.json"
+
+    def _load_ai_config(self):
+        path = self._ai_config_path()
+        if not path.exists():
+            return {"server_url": "", "provider": "OpenAI-compatible"}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return {
+                "server_url": str(data.get("server_url", "")).strip(),
+                "provider": data.get("provider", "OpenAI-compatible"),
+            }
+        except (OSError, ValueError, TypeError):
+            return {"server_url": "", "provider": "OpenAI-compatible"}
+
+    def show_ai_server(self, *_):
+        config = self._load_ai_config()
+        url_input = self.field("Server base URL, e.g. http://192.168.1.5:8080",
+                               config["server_url"])
+        provider = self.picker(
+            ["OpenAI-compatible", "Ollama"],
+            "Choose server type",
+        )
+        provider.text = config["provider"]
+        status = self.line(
+            "Not connected. Start the model server first, then enter its LAN address.",
+            68,
+        )
+
+        def save_config(*_):
+            base_url = url_input.text.strip().rstrip("/")
+            if not base_url.startswith(("http://", "https://")):
+                status.text = "Enter a complete URL beginning with http:// or https://."
+                return None
+            if provider.text not in {"OpenAI-compatible", "Ollama"}:
+                status.text = "Choose a supported server type."
+                return None
+            data = {"server_url": base_url, "provider": provider.text}
+            try:
+                path = self._ai_config_path()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                status.text = "Server settings saved on this device."
+                return data
+            except OSError as exc:
+                status.text = f"Could not save settings: {exc}"
+                return None
+
+        def test_connection(*_):
+            data = save_config()
+            if not data:
+                return
+            endpoint = "/api/tags" if data["provider"] == "Ollama" else "/v1/models"
+            target = data["server_url"] + endpoint
+            status.text = f"Connecting to {target} ..."
+            def success(_request, response):
+                status.text = "Connection successful. The AI server responded."
+            def failure(_request, response):
+                code = getattr(response, "status", "unknown")
+                status.text = f"Server responded with HTTP {code}. Check server type and endpoint."
+            def error(_request, error):
+                status.text = (
+                    "Could not reach the server. Check the IP, port, Wi-Fi network, "
+                    "server bind address and firewall."
+                )
+            try:
+                UrlRequest(target, req_headers={"Accept": "application/json"},
+                           on_success=success, on_failure=failure,
+                           on_error=error, timeout=8, method="GET")
+            except Exception as exc:
+                status.text = f"Connection test failed: {exc}"
+
+        widgets = [
+            self.line("Connect an external AI model server", 48, 18),
+            self.line("Run the model server on this phone, laptop or another device. "
+                      "Connect both devices to the same network and enter its LAN URL.", 78),
+            self.line("Server URL", 32),
+            url_input,
+            self.line("Server API type", 32),
+            provider,
+            self.action("SAVE SERVER SETTINGS", save_config),
+            self.action("TEST CONNECTION", test_connection),
+            status,
+            self.line("Supported connection checks: OpenAI-compatible /v1/models and "
+                      "Ollama /api/tags. Chat and IPSGM AI features will be connected in a later step.", 78),
+            self.line("Security: use a trusted private network. Do not expose an unauthenticated "
+                      "model server directly to the public internet.", 72),
+        ]
+        self.set_screen("AI server connection", widgets)
 
     def on_pause(self):
         return True
