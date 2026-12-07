@@ -795,26 +795,26 @@ class FeeSummaryWindow(WorkspaceWindow):
                     college_id=college_id, competition_level=self.level_var.get(),
                 )
                 history = ledger["payments"]
-            self.output.insert("end", "\\nPAYMENT LEDGER\\n")
+            self.output.insert("end", "\nPAYMENT LEDGER\n")
             for line in ledger["lines"]:
                 self.output.insert(
                     "end",
-                    f'{line["description"]}: Due ₹{line["due"]:,.2f} | Paid ₹{line["paid"]:,.2f} | Balance ₹{line["balance"]:,.2f}\\n',
+                    f'{line["description"]}: Due ₹{line["due"]:,.2f} | Paid ₹{line["paid"]:,.2f} | Balance ₹{line["balance"]:,.2f}\n',
                 )
             if not ledger["complete"]:
-                self.output.insert("end", "Institution contribution balance unavailable until student strength is entered.\\n")
+                self.output.insert("end", "Institution contribution balance unavailable until student strength is entered.\n")
             self.output.insert(
                 "end",
-                f'TOTAL DUE: ₹{ledger["total_due"]:,.2f} | TOTAL PAID: ₹{ledger["total_paid"]:,.2f} | OUTSTANDING: ₹{ledger["total_balance"]:,.2f}\\n',
+                f'TOTAL DUE: ₹{ledger["total_due"]:,.2f} | TOTAL PAID: ₹{ledger["total_paid"]:,.2f} | OUTSTANDING: ₹{ledger["total_balance"]:,.2f}\n',
             )
-            self.output.insert("end", "\\nRECENT RECEIPTS\\n")
+            self.output.insert("end", "\nRECENT RECEIPTS\n")
             for payment in history[:20]:
                 self.output.insert(
                     "end",
-                    f'{payment["receipt_number"]} · {payment["paid_on"]} · {payment["charge_description"]} · ₹{payment["amount_paise"] / 100:,.2f} · {payment["payment_method"]}\\n',
+                    f'{payment["receipt_number"]} · {payment["paid_on"]} · {payment["charge_description"]} · ₹{payment["amount_paise"] / 100:,.2f} · {payment["payment_method"]}\n',
                 )
             if not history:
-                self.output.insert("end", "No payments recorded for this college and level.\\n")
+                self.output.insert("end", "No payments recorded for this college and level.\n")
         except Exception as exc:
             messagebox.showerror("Fee calculation failed", str(exc), parent=self)
 
