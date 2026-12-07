@@ -108,9 +108,20 @@ class IPSGMMobileApp(App):
 
     @staticmethod
     def line(text, height=42, size=14):
-        label = Label(text=str(text), size_hint_y=None, height=dp(height), font_size=f"{size}sp",
-                      halign="left", valign="middle")
-        label.bind(size=lambda w, s: setattr(w, "text_size", (s[0], None)))
+        label = Label(
+            text=str(text),
+            size_hint_y=None,
+            height=dp(height),
+            font_size=f"{size}sp",
+            halign="left",
+            valign="middle",
+        )
+        label.bind(size=lambda widget, size: setattr(widget, "text_size", (size[0], None)))
+        label.bind(
+            texture_size=lambda widget, size: setattr(
+                widget, "height", max(dp(height), size[1] + dp(8))
+            )
+        )
         return label
 
     @staticmethod
