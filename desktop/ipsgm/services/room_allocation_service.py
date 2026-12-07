@@ -35,6 +35,32 @@ class RoomAllocationService:
     def allocate_room(self, *, room_id: int, participant_college_id: int,
                       competition_level: str, allocated_beds: int,
                       stay_days: int = 0, notes: str | None = None) -> int:
+        # Reserve the room row for writing before reading its remaining capacity.
+        # This prevents concurrent allocations from both consuming the same beds.
+        self.connection.execute("SAVEPOINT room_allocation")
+        try:
+            self.connection.execute(
+                "UPDATE accommodation_rooms SET capacity=capacity WHERE id=?",
+                (room_id,),
+            )
+            allocation_id = self._allocate_room_locked(
+                room_id=room_id,
+                participant_college_id=participant_college_id,
+                competition_level=competition_level,
+                allocated_beds=allocated_beds,
+                stay_days=stay_days,
+                notes=notes,
+            )
+            self.connection.execute("RELEASE SAVEPOINT room_allocation")
+            return allocation_id
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT room_allocation")
+            self.connection.execute("RELEASE SAVEPOINT room_allocation")
+            raise
+
+    def _allocate_room_locked(self, *, room_id: int, participant_college_id: int,
+                              competition_level: str, allocated_beds: int,
+                              stay_days: int = 0, notes: str | None = None) -> int:
         if int(allocated_beds) <= 0 or int(stay_days) < 0:
             raise ValueError("Allocated beds must be positive and stay days cannot be negative.")
         level = self._level_id(competition_level)
