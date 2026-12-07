@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import tempfile
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
 
 from ipsgm.config import get_database_path
 
@@ -27,34 +25,38 @@ class DatabaseBackupService:
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError("The selected file is missing or empty.")
         uri = path.resolve().as_uri() + "?mode=ro"
+        connection = None
         try:
-            with sqlite3.connect(uri, uri=True) as connection:
-                integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-                if integrity != "ok":
-                    raise ValueError(f"SQLite integrity check failed: {integrity}")
-                tables = {
-                    row[0] for row in connection.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'"
-                    )
-                }
-                missing = cls.REQUIRED_TABLES - tables
-                if missing:
-                    raise ValueError(
-                        "This is not a valid IPSGM database. Missing tables: "
-                        + ", ".join(sorted(missing))
-                    )
-                versions = connection.execute(
-                    "SELECT COUNT(*) FROM schema_migrations"
-                ).fetchone()[0]
-                if versions < 1:
-                    raise ValueError("The selected database has no applied migrations.")
-                foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
-                if foreign_key_errors:
-                    raise ValueError(
-                        f"Database contains {len(foreign_key_errors)} foreign-key violation(s)."
-                    )
+            connection = sqlite3.connect(uri, uri=True)
+            integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            if integrity != "ok":
+                raise ValueError(f"SQLite integrity check failed: {integrity}")
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            missing = cls.REQUIRED_TABLES - tables
+            if missing:
+                raise ValueError(
+                    "This is not a valid IPSGM database. Missing tables: "
+                    + ", ".join(sorted(missing))
+                )
+            versions = connection.execute(
+                "SELECT COUNT(*) FROM schema_migrations"
+            ).fetchone()[0]
+            if versions < 1:
+                raise ValueError("The selected database has no applied migrations.")
+            foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
+            if foreign_key_errors:
+                raise ValueError(
+                    f"Database contains {len(foreign_key_errors)} foreign-key violation(s)."
+                )
         except sqlite3.DatabaseError as exc:
             raise ValueError(f"Could not read a valid SQLite database: {exc}") from exc
+        finally:
+            if connection is not None:
+                connection.close()
 
     @staticmethod
     def _copy_database(source_path: Path, destination_path: Path) -> None:
