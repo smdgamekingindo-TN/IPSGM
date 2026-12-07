@@ -36,4 +36,4 @@ The Android client is a mobile-first operator companion, not yet a complete repl
 
 ## Data
 
-The database is stored in Android's app-private data directory. Uninstalling the app may remove its local database; external backup export should be added before relying on the app as the only copy of competition data.
+The database is stored in Android's app-private data directory. Uninstalling the app may remove its local database. Export a backup to storage outside the app before uninstalling or relying on this device as the only copy of competition data.
