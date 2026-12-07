@@ -82,7 +82,11 @@ def export_backup_to_document(
             descriptor = None
             with os.fdopen(fd, "wb") as destination, source.open("rb") as origin:
                 copied_size = _copy_stream(origin, destination)
-                os.fsync(destination.fileno())
+                try:
+                    os.fsync(destination.fileno())
+                except OSError:
+                    # Some Android document providers expose pipe-backed descriptors.
+                    pass
             if copied_size != expected_size or source.stat().st_size != expected_size:
                 raise OSError("The backup changed or was not fully copied during export; export it again.")
         except Exception as exc:
