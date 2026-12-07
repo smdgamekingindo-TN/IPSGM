@@ -57,6 +57,16 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         self.assertNotEqual(result["status"], "INELIGIBLE")
         self.assertTrue(any("total is within the limit (5/5)" in item for item in result["passed"]))
 
+    def test_incomplete_boys_athletics_event_mix_requires_review(self):
+        events = [
+            {"sport_type": "athletics", "event_type": "track"} for _ in range(2)
+        ] + [
+            {"sport_type": "athletics", "event_type": "field"} for _ in range(2)
+        ]
+        result = self.service.evaluate(self.student(), "Regional", events)
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertTrue(any("3-track/2-field or 4-track/1-field" in item for item in result["reviews"]))
+
     def test_boys_athletics_total_cannot_exceed_five_events(self):
         events = [
             {"sport_type": "athletics", "event_type": "track"} for _ in range(4)
