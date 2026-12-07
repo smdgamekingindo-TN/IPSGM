@@ -16,6 +16,8 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.spinner import Spinner
 from kivy.uix.checkbox import CheckBox
+from kivy.uix.popup import Popup
+from kivy.uix.filechooser import FileChooserListView
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
@@ -26,6 +28,10 @@ from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.room_allocation_service import RoomAllocationService
 from ipsgm.services.staff_service import StaffService
+from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
+from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
+from ipsgm.services.participant_data_validator import ParticipantDataValidator
+from ipsgm.services.participant_import_service import ParticipantImportService
 
 
 class IPSGMMobileApp(App):
@@ -48,7 +54,7 @@ class IPSGMMobileApp(App):
                                 do_scroll_x=True, bar_width=dp(2))
         self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
         tabs = [
-            ("Home", self.show_dashboard), ("Colleges", self.show_colleges),
+            ("Home", self.show_dashboard), ("Import", self.show_import), ("Colleges", self.show_colleges),
             ("Students", self.show_students), ("Events", self.show_events),
             ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
             ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff),
@@ -121,6 +127,119 @@ class IPSGMMobileApp(App):
         widgets += [self.line("Offline-first • Data stays on this device", 48)]
         widgets += [self.line("Use the navigation bar to manage the meet.", 48)]
         self.set_screen("Dashboard", widgets)
+
+    def show_import(self, *_):
+        colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
+        college_map={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
+        college=self.picker(college_map,"Choose the college that submitted this workbook")
+        selected_path=self.line("No workbook selected. Choose an .xlsx or .xlsm file.",58)
+        status=self.line("Import is a review-first process. Nothing is saved until you confirm.",58)
+        preview=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(4))
+        preview.bind(minimum_height=preview.setter("height"))
+        self._import_state={"path":None,"inspection":None,"sheet":None,"mapping":{},"validation":None}
+        def choose_file(*_):
+            chooser=FileChooserListView(path="/storage/emulated/0/Download",filters=["*.xlsx","*.xlsm"],multiselect=False)
+            container=BoxLayout(orientation="vertical",spacing=dp(6),padding=dp(8))
+            container.add_widget(chooser)
+            actions=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(6))
+            popup=Popup(title="Select participant workbook",content=container,size_hint=(.96,.9))
+            def select(*_):
+                if not chooser.selection:
+                    status.text="Select a workbook first."
+                    return
+                path=chooser.selection[0]
+                try:
+                    inspection=ParticipantWorkbookParser().inspect(path)
+                    candidates=[s for s in inspection["sheets"] if s.get("source_rows") is not None and s.get("columns")]
+                    if not candidates:
+                        raise ValueError("No participant table was detected in this workbook.")
+                    self._import_state.update({"path":path,"inspection":inspection,"sheet":None,"mapping":{},"validation":None})
+                    selected_path.text=f"Selected: {inspection['file_name']} • {len(candidates)} candidate sheet(s)"
+                    status.text="Workbook inspected. Select a sheet and review its column mapping."
+                    sheet.values=tuple(s["sheet"] for s in candidates)
+                    sheet.text=sheet.values[0]
+                    popup.dismiss()
+                    load_sheet()
+                except Exception as exc:
+                    self.report_error(status,exc)
+            actions.add_widget(self.action("CANCEL",lambda *_:popup.dismiss()))
+            actions.add_widget(self.action("USE WORKBOOK",select))
+            container.add_widget(actions)
+            popup.open()
+        sheet=self.picker((),"Choose worksheet")
+        mapping_box=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(5))
+        mapping_box.bind(minimum_height=mapping_box.setter("height"))
+        mapping_controls=[]
+        def load_sheet(*_):
+            inspection=self._import_state.get("inspection")
+            if not inspection or sheet.text not in sheet.values:return
+            data=next(s for s in inspection["sheets"] if s["sheet"]==sheet.text)
+            self._import_state["sheet"]=data
+            mapping_box.clear_widgets()
+            mapping_controls.clear()
+            suggestions=ParticipantMappingService.suggested_index_mapping(data["source_columns"],data["mappings"])
+            targets=[""]+[f for f in FIELD_LABELS]
+            mapping_box.add_widget(self.line(f"Worksheet: {data['sheet']} • Header row: {data['header_row']} • {len(data['source_rows'])} data rows",52))
+            for column in data["source_columns"]:
+                index=column["index"]
+                label=column["header"] or f"Column {index+1}"
+                control=self.picker(targets,"Ignore this column")
+                suggested=suggestions.get(index,"")
+                control.text=suggested
+                mapping_controls.append((index,control))
+                mapping_box.add_widget(self.line(f"Column: {label}",32))
+                mapping_box.add_widget(control)
+            self._import_state["mapping_controls"]=mapping_controls
+            status.text="Check every mapping. PIN Number and Participant Name are required."
+        sheet.bind(text=load_sheet)
+        def validate(*_):
+            try:
+                if college.text not in college_map:raise ValueError("Choose the submitting college.")
+                data=self._import_state.get("sheet")
+                if not data:raise ValueError("Choose a workbook and worksheet first.")
+                mapping={index:control.text for index,control in self._import_state["mapping_controls"]}
+                records=ParticipantMappingService().map_rows(data["source_rows"],mapping)
+                result=ParticipantDataValidator().validate(records)
+                self._import_state.update({"mapping":mapping,"validation":result,"records":records})
+                preview.clear_widgets()
+                summary=result["summary"]
+                preview.add_widget(self.line(
+                    f"Rows: {summary['total']} • Valid: {summary['valid']} • Invalid: {summary['invalid']} • Warnings: {summary['warnings']}",56,16))
+                for index,item in enumerate(result["records"][:30],start=1):
+                    record=item["record"]
+                    message=f"{index}. {record.get('participant_name','(no name)')} • {record.get('pin_number','(no PIN)')} • {item['status']}"
+                    if item["errors"]:message+=" • "+"; ".join(item["errors"])
+                    elif item["warnings"]:message+=" • "+"; ".join(item["warnings"])
+                    preview.add_widget(self.line(message,58))
+                status.text="Review complete. Invalid rows will be skipped; valid rows can be imported."
+            except Exception as exc:self.report_error(status,exc)
+        def import_valid(*_):
+            try:
+                if college.text not in college_map:raise ValueError("Choose the submitting college.")
+                result=self._import_state.get("validation")
+                data=self._import_state.get("sheet")
+                if not result or not data:raise ValueError("Validate the workbook before importing.")
+                valid=[item["record"] for item in result["records"] if not item["errors"]]
+                invalid=result["summary"]["invalid"]
+                if not valid:raise ValueError("No valid participant rows are available to import.")
+                with get_connection() as db:
+                    outcome=ParticipantImportService(db).import_records(
+                        college_id=college_map[college.text],
+                        source_file=self._import_state["inspection"]["file_name"],
+                        source_sheet=data["sheet"],records=valid,invalid_count=invalid)
+                status.text=(f"Import {outcome['status']}: inserted {outcome['inserted']}, "
+                             f"duplicates {len(outcome['duplicates'])}, invalid {outcome['invalid']}. "
+                             f"Event choices matched {outcome['event_preferences']['matched']}, "
+                             f"unmatched {outcome['event_preferences']['unmatched']}.")
+                preview.clear_widgets()
+                preview.add_widget(self.line(status.text,80))
+                preview.add_widget(self.line("Imported event choices are retained for later review.",52))
+            except Exception as exc:self.report_error(status,exc)
+        widgets=[self.line("Import participants from college Excel workbook",46,17),college,
+                 self.action("SELECT EXCEL WORKBOOK",choose_file),selected_path,sheet,
+                 mapping_box,self.action("VALIDATE & PREVIEW",validate),preview,
+                 self.action("IMPORT VALID ROWS",import_valid),status]
+        self.set_screen("Excel participant import",widgets)
 
     def show_colleges(self, *_):
         search = self.field("Search college code, name or district")
