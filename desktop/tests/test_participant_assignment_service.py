@@ -142,6 +142,38 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         )
         self.assertTrue(state["chest_number"].startswith("010-100m-"))
 
+    def test_state_relay_requires_regional_first_place_not_second(self):
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='ath-b-100x4'"
+        ).fetchone()["id"]
+        regional = self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="Regional"
+        )
+        from ipsgm.services.event_points_service import EventPointsService
+        EventPointsService(self.connection).record_result(
+            assignment_id=regional["assignment_id"], place=2
+        )
+        with self.assertRaisesRegex(ValueError, "1st place"):
+            self.assignments.assign(
+                student_id=self.student_id, event_id=event_id, competition_level="State"
+            )
+
+    def test_state_relay_first_place_qualifies_for_state(self):
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='ath-b-100x4'"
+        ).fetchone()["id"]
+        regional = self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="Regional"
+        )
+        from ipsgm.services.event_points_service import EventPointsService
+        EventPointsService(self.connection).record_result(
+            assignment_id=regional["assignment_id"], place=1
+        )
+        state = self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="State"
+        )
+        self.assertTrue(state["chest_number"].startswith("010-100x4-"))
+
     def test_state_games_requires_same_student_to_win_regionally(self):
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
