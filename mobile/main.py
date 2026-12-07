@@ -54,7 +54,7 @@ class IPSGMMobileApp(App):
                                 do_scroll_x=True, bar_width=dp(2))
         self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
         tabs = [
-            ("Home", self.show_dashboard), ("Import", self.show_import), ("Colleges", self.show_colleges),
+            ("Home", self.show_dashboard), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
             ("Students", self.show_students), ("Events", self.show_events),
             ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
             ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff),
@@ -240,6 +240,52 @@ class IPSGMMobileApp(App):
                  mapping_box,self.action("VALIDATE & PREVIEW",validate),preview,
                  self.action("IMPORT VALID ROWS",import_valid),status]
         self.set_screen("Excel participant import",widgets)
+
+    def show_import_review(self, *_):
+        colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
+        college_map={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
+        college=self.picker(["All colleges"]+list(college_map),"Filter import history by college")
+        batches_box=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(4))
+        batches_box.bind(minimum_height=batches_box.setter("height"))
+        def refresh_batches(*_):
+            batches_box.clear_widgets()
+            with get_connection() as db:
+                service=ParticipantImportService(db)
+                rows=service.list_batches(college_map.get(college.text) if college.text!="All colleges" else None)
+            if not rows:batches_box.add_widget(self.line("No import batches recorded.",48))
+            for row in rows:
+                batches_box.add_widget(self.line(
+                    f"{row['source_file']} • {row['source_sheet']} • {row['status']} • "
+                    f"total {row['total_rows']} / inserted {row['inserted_rows']} / "
+                    f"duplicates {row['duplicate_rows']} / invalid {row['invalid_rows']}",64))
+        college.bind(text=refresh_batches)
+        refresh_batches()
+
+        with get_connection() as db:
+            pending=[dict(r) for r in ParticipantImportService(db).list_event_preferences(match_status="UNMATCHED")]
+        preference_map={
+            f"{r['participant_name']} • {r['pin_number']} • {r['source_event_name']}":r
+            for r in pending
+        }
+        preference=self.picker(preference_map,"Choose unmatched imported event choice")
+        events=self.rows("SELECT id,event_code,event_name,gender_category FROM events WHERE is_active=1 ORDER BY event_name")
+        event_map={f"{r['event_code']} • {r['event_name']} • {r['gender_category']}":r['id'] for r in events}
+        event=self.picker(event_map,"Link to official event")
+        status=self.line(f"{len(pending)} unmatched event choice(s) need review.",58)
+        def resolve(*_):
+            try:
+                row=preference_map.get(preference.text)
+                if not row or event.text not in event_map:
+                    raise ValueError("Choose an imported choice and an official event.")
+                with get_connection() as db:
+                    ParticipantImportService(db).resolve_event_preference(row["id"],event_map[event.text])
+                status.text="Event choice linked to official event."
+                self.show_import_review()
+            except Exception as exc:self.report_error(status,exc)
+        widgets=[self.line("Import history",44,17),college,batches_box,
+                 self.line("Unmatched event choices",44,17),preference,event,
+                 self.action("LINK SELECTED EVENT CHOICE",resolve),status]
+        self.set_screen("Import review",widgets)
 
     def show_colleges(self, *_):
         search = self.field("Search college code, name or district")
