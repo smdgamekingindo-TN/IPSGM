@@ -73,7 +73,21 @@ class IPSGMMobileApp(App):
         self.show_dashboard()
         return self.root_layout
 
+    def _cleanup_import_temp(self):
+        state = getattr(self, "_import_state", None)
+        if not isinstance(state, dict):
+            return
+        temporary = state.pop("temporary_path", None)
+        if temporary:
+            try:
+                Path(temporary).unlink(missing_ok=True)
+            except OSError:
+                pass
+        state["path"] = None
+
     def set_screen(self, title, widgets):
+        if title != "Excel participant import":
+            self._cleanup_import_temp()
         self.header.text = f"[b]{title}[/b]"
         self.content.clear_widgets()
         scroll = ScrollView(do_scroll_x=False, bar_width=dp(3))
@@ -1118,6 +1132,9 @@ class IPSGMMobileApp(App):
 
     def on_pause(self):
         return True
+
+    def on_stop(self):
+        self._cleanup_import_temp()
 
 
 if __name__ == "__main__":
