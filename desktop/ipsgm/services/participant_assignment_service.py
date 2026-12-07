@@ -61,6 +61,31 @@ class ParticipantAssignmentService:
     def assign(
         self, *, student_id: int, event_id: int, competition_level: str
     ) -> dict[str, Any]:
+        # Acquire SQLite's write reservation before reading capacity or generating
+        # a chest number. Locking the college serializes competing assignments
+        # from different students at the same college.
+        self.connection.execute("SAVEPOINT participant_assignment")
+        try:
+            self.connection.execute(
+                """UPDATE colleges SET updated_at=updated_at
+                   WHERE id=(SELECT college_id FROM students WHERE id=?)""",
+                (student_id,),
+            )
+            result = self._assign_locked(
+                student_id=student_id,
+                event_id=event_id,
+                competition_level=competition_level,
+            )
+            self.connection.execute("RELEASE SAVEPOINT participant_assignment")
+            return result
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT participant_assignment")
+            self.connection.execute("RELEASE SAVEPOINT participant_assignment")
+            raise
+
+    def _assign_locked(
+        self, *, student_id: int, event_id: int, competition_level: str
+    ) -> dict[str, Any]:
         student = self.students.get(student_id)
         if student is None or not student["is_active"]:
             raise ValueError("Active participant not found. Import the college data or reactivate the participant.")
