@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ class IPSGMMobileApp(App):
     title = "IPSGM"
 
     def build(self):
+        os.environ.setdefault("IPSGM_DATA_DIR", self.user_data_dir)
         self.root_layout = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(10))
         self.header = Label(text="[b]IPSGM[/b]  |  Sports & Games Meet", markup=True,
                             size_hint_y=None, height=dp(48), font_size="20sp",
