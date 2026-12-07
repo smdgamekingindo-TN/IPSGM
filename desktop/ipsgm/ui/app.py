@@ -33,7 +33,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         super().__init__()
         self.title("IPSGM Management")
         self.geometry("1180x760")
-        self.minsize(980, 650)
+        self.minsize(760, 560)
         self.colleges = CollegeService()
         self.selected_college_id: int | None = None
         self.entries: dict[str, object] = {}
@@ -42,6 +42,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             ctk.set_appearance_mode("System")
             ctk.set_default_color_theme("blue")
             self._build_ui()
+            self.bind("<Configure>", self._handle_responsive_layout)
+            self.after(120, self._handle_responsive_layout)
             self.refresh_colleges()
         else:
             tk.Label(self, text="IPSGM MANAGEMENT", font=("Arial", 22, "bold")).pack(pady=30)
@@ -61,7 +63,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         shell = ctk.CTkFrame(self, fg_color="transparent")
         shell.pack(fill="both", expand=True)
 
-        sidebar = ctk.CTkFrame(shell, width=220, corner_radius=0, fg_color=("#17243A", "#101827"))
+        self.sidebar = ctk.CTkFrame(shell, width=220, corner_radius=0, fg_color=("#17243A", "#101827"))
+        sidebar = self.sidebar
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
         ctk.CTkLabel(sidebar, text="IPSGM", font=ctk.CTkFont(size=27, weight="bold"), text_color="#FFFFFF").pack(anchor="w", padx=22, pady=(25, 0))
