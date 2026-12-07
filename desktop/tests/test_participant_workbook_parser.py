@@ -28,6 +28,33 @@ class ParticipantWorkbookParserTests(unittest.TestCase):
             self.assertEqual(sheet["records"][0]["pin_number"], "26010-CM-001")
             self.assertEqual(sheet["records"][0]["event_name"], "100m")
 
+    def test_rejects_workbooks_with_too_many_columns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wide.xlsx"
+            workbook = Workbook()
+            ws = workbook.active
+            ws.cell(row=1, column=101, value="Extra")
+            workbook.save(path)
+            with self.assertRaisesRegex(ValueError, "100-column import limit"):
+                ParticipantWorkbookParser().inspect(path)
+
+    def test_rejects_workbooks_with_too_many_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "long.xlsx"
+            workbook = Workbook()
+            ws = workbook.active
+            ws.cell(row=50001, column=1, value="Beyond limit")
+            workbook.save(path)
+            with self.assertRaisesRegex(ValueError, "50000-row import limit"):
+                ParticipantWorkbookParser().inspect(path)
+
+    def test_rejects_empty_workbook_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.xlsx"
+            path.write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, "empty"):
+                ParticipantWorkbookParser().inspect(path)
+
     def test_does_not_guess_unknown_columns(self):
         parser = ParticipantWorkbookParser()
         matches = parser.suggest_mappings(["Mystery Column", "Name of Student"])
