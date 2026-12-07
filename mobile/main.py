@@ -49,8 +49,8 @@ class IPSGMMobileApp(App):
         self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
         tabs = [
             ("Home", self.show_dashboard), ("Colleges", self.show_colleges),
-            ("Students", self.show_students), ("Assign", self.show_assignments),
-            ("Points", self.show_points), ("Standings", self.show_standings),
+            ("Students", self.show_students), ("Events", self.show_events),
+            ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
             ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff),
         ]
         self.nav.width = dp(94 * len(tabs))
