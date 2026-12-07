@@ -69,6 +69,8 @@ class ParticipantWorkbookParser:
             with zipfile.ZipFile(source) as archive:
                 members = archive.infolist()
                 expanded_size = sum(member.file_size for member in members)
+                if len(members) > 10_000:
+                    raise ValueError("Workbook contains too many internal file entries.")
                 if expanded_size > MAX_UNCOMPRESSED_SIZE:
                     raise ValueError("Workbook expands beyond the 100 MB safety limit.")
                 if any(member.file_size > 0 and member.compress_size == 0 for member in members):
@@ -80,7 +82,12 @@ class ParticipantWorkbookParser:
                     raise ValueError("Workbook contains an unusually highly-compressed entry.")
         except zipfile.BadZipFile as exc:
             raise ValueError("Could not open this workbook. It may be damaged or password-protected.") from exc
-        workbook = load_workbook(source, read_only=True, data_only=True)
+        try:
+            workbook = load_workbook(source, read_only=True, data_only=True)
+        except Exception as exc:
+            raise ValueError(
+                "Could not read this workbook. It may be damaged, encrypted, or not a valid Excel file."
+            ) from exc
         try:
             sheets = []
             if len(workbook.worksheets) > MAX_SHEETS:
