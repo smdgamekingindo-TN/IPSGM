@@ -398,9 +398,9 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             warnings = validation["summary"]["warnings"]
             confirmed = messagebox.askyesno(
                 "Confirm participant import",
-                f"College: {college_var.get()}\\nWorksheet: {selected_data()['sheet']}\\n"
-                f"Valid rows: {len(valid_records)}\\nInvalid rows skipped: {invalid_count}\\n"
-                f"Rows with warnings: {warnings}\\n\\n"
+                f"College: {college_var.get()}\nWorksheet: {selected_data()['sheet']}\n"
+                f"Valid rows: {len(valid_records)}\nInvalid rows skipped: {invalid_count}\n"
+                f"Rows with warnings: {warnings}\n\n"
                 "Existing PINs will be skipped. Import the valid rows?",
                 parent=dialog,
             )
@@ -417,17 +417,17 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                     )
                 messagebox.showinfo(
                     "Import completed",
-                    f"Inserted: {outcome['inserted']}\\n"
-                    f"Existing PINs skipped: {len(outcome['duplicates'])}\\n"
-                    f"Invalid rows skipped: {outcome['invalid']}\\n"
-                    f"Event choices matched: {outcome['event_preferences']['matched']}\\n"
-                    f"Event choices need review: {outcome['event_preferences']['unmatched']}\\n"
+                    f"Inserted: {outcome['inserted']}\n"
+                    f"Existing PINs skipped: {len(outcome['duplicates'])}\n"
+                    f"Invalid rows skipped: {outcome['invalid']}\n"
+                    f"Event choices matched: {outcome['event_preferences']['matched']}\n"
+                    f"Event choices need review: {outcome['event_preferences']['unmatched']}\n"
                     f"Batch ID: {outcome['batch_id']}",
                     parent=dialog,
                 )
                 preview_box.configure(state="normal")
-                preview_box.insert("end", f"\\nIMPORT COMPLETE · {outcome['inserted']} inserted · "
-                    f"{len(outcome['duplicates'])} duplicates skipped · {outcome['invalid']} invalid skipped\\n")
+                preview_box.insert("end", f"\nIMPORT COMPLETE · {outcome['inserted']} inserted · "
+                    f"{len(outcome['duplicates'])} duplicates skipped · {outcome['invalid']} invalid skipped\n")
                 preview_box.configure(state="disabled")
                 import_button.configure(state="disabled")
             except Exception as exc:
