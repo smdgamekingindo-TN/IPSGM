@@ -19,7 +19,7 @@ class DatabaseFoundationTests(unittest.TestCase):
     def test_initial_schema_and_seed_levels(self):
         with get_connection(self.database_path) as connection:
             applied = run_migrations(connection, self.migrations_dir)
-            self.assertEqual(applied, ["0001_initial_schema.sql", "0002_students_events_eligibility.sql", "0003_participant_import_batches.sql", "0004_operator_event_assignments.sql", "0005_official_event_catalogue_and_limits.sql", "0006_participant_event_preferences.sql", "0007_staff_and_fee_rules.sql", "0008_rooms_and_event_results.sql", "0009_individual_result_entries.sql"])
+            self.assertEqual(applied, ["0001_initial_schema.sql", "0002_students_events_eligibility.sql", "0003_participant_import_batches.sql", "0004_operator_event_assignments.sql", "0005_official_event_catalogue_and_limits.sql", "0006_participant_event_preferences.sql", "0007_staff_and_fee_rules.sql", "0008_rooms_and_event_results.sql", "0009_individual_result_entries.sql", "0010_split_singles_doubles_events.sql"])
             rows = connection.execute("SELECT code FROM competition_levels ORDER BY id").fetchall()
             self.assertEqual([row["code"] for row in rows], ["REGIONAL", "STATE"])
             self.assertIsNotNone(connection.execute("SELECT name FROM sqlite_master WHERE name='colleges'").fetchone())
@@ -35,8 +35,8 @@ class DatabaseFoundationTests(unittest.TestCase):
             self.assertIsNotNone(connection.execute("SELECT name FROM sqlite_master WHERE name='event_results'").fetchone())
             self.assertIsNotNone(connection.execute("SELECT name FROM sqlite_master WHERE name='event_result_participants'").fetchone())
             self.assertIsNotNone(connection.execute("SELECT name FROM sqlite_master WHERE name='event_result_entries'").fetchone())
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM events").fetchone()[0], 36)
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM event_participation_limits").fetchone()[0], 36)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM events").fetchone()[0], 44)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM event_participation_limits").fetchone()[0], 44)
             athletics_limits = connection.execute(
                 "SELECT gender_category, event_group, max_total FROM college_category_limits ORDER BY gender_category, event_group"
             ).fetchall()
@@ -61,6 +61,38 @@ class DatabaseFoundationTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual((table_tennis["max_on_field"], table_tennis["max_substitutes"]), (3, 0))
 
+            split_events = connection.execute(
+                """SELECT event_code, is_active FROM events
+                   WHERE event_code IN (
+                     'game-b-table-tennis','game-g-table-tennis',
+                     'game-b-badminton','game-g-badminton',
+                     'game-b-table-tennis-singles','game-b-table-tennis-doubles',
+                     'game-g-table-tennis-singles','game-g-table-tennis-doubles',
+                     'game-b-badminton-singles','game-b-badminton-doubles',
+                     'game-g-badminton-singles','game-g-badminton-doubles'
+                   ) ORDER BY event_code"""
+            ).fetchall()
+            self.assertEqual(sum(row["is_active"] for row in split_events), 8)
+            self.assertEqual(len(split_events), 12)
+            racket_limits = connection.execute(
+                """SELECT e.event_code, l.max_on_field, l.max_substitutes
+                   FROM events e JOIN event_participation_limits l ON l.event_id=e.id
+                   WHERE e.event_code LIKE '%-table-tennis-%'
+                      OR e.event_code LIKE '%-badminton-%'
+                   ORDER BY e.event_code"""
+            ).fetchall()
+            self.assertEqual(len(racket_limits), 8)
+            self.assertTrue(all(row["max_substitutes"] == 0 for row in racket_limits))
+            self.assertEqual(
+                {row["event_code"]: row["max_on_field"] for row in racket_limits},
+                {
+                    "game-b-table-tennis-singles": 1, "game-b-table-tennis-doubles": 2,
+                    "game-g-table-tennis-singles": 1, "game-g-table-tennis-doubles": 2,
+                    "game-b-badminton-singles": 1, "game-b-badminton-doubles": 2,
+                    "game-g-badminton-singles": 1, "game-g-badminton-doubles": 2,
+                },
+            )
+
     def test_missing_migrations_fail_without_creating_schema(self):
         missing_dir = Path(self.temp_dir.name) / "missing_migrations"
         missing_dir.mkdir()
@@ -73,7 +105,7 @@ class DatabaseFoundationTests(unittest.TestCase):
 
     def test_migrations_are_idempotent(self):
         with get_connection(self.database_path) as connection:
-            self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 9)
+            self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 10)
             self.assertEqual(run_migrations(connection, self.migrations_dir), [])
 
 
