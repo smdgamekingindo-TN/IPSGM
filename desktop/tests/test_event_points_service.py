@@ -88,6 +88,30 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(self.service.list_event_results(), [])
         self.assertEqual(self.service.college_standings(), [])
 
+    def test_batch_result_save_rolls_back_every_row_on_failure(self):
+        valid_assignment = self.add_assignment(self.college_id, "game-b-kabaddi", "P21")
+        with self.assertRaisesRegex(ValueError, "active participant assignment"):
+            self.service.record_results(
+                assignment_ids=[valid_assignment, 999999],
+                place=1,
+            )
+        count = self.connection.execute(
+            "SELECT COUNT(*) FROM event_result_entries"
+        ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_batch_result_save_rejects_duplicate_assignment_ids(self):
+        assignment_id = self.add_assignment(self.college_id, "game-b-kabaddi", "P22")
+        with self.assertRaisesRegex(ValueError, "only be selected once"):
+            self.service.record_results(
+                assignment_ids=[assignment_id, assignment_id],
+                place=1,
+            )
+        self.assertEqual(
+            self.connection.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0],
+            0,
+        )
+
     def test_editing_result_updates_only_that_participant(self):
         first = self.add_assignment(self.college_id, "game-b-kabaddi", "P11")
         second = self.add_assignment(self.other_college_id, "game-b-kabaddi", "P12")
