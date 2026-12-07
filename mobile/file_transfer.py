@@ -143,14 +143,20 @@ def import_workbook_from_document(on_complete: Callable[[str | None, str | None]
         try:
             resolver = PythonActivity.mActivity.getContentResolver()
             uri = data.getData()
-            mime = str(resolver.getType(uri) or "")
-            if mime not in {
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "application/vnd.ms-excel.sheet.macroEnabled.12",
-                "application/octet-stream",
-                "application/zip",
-            }:
-                raise ValueError("Choose an .xlsx or .xlsm workbook.")
+            OpenableColumns = autoclass("android.provider.OpenableColumns")
+            cursor = resolver.query(uri, None, None, None, None)
+            display_name = ""
+            if cursor is not None:
+                try:
+                    if cursor.moveToFirst():
+                        name_index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if name_index >= 0:
+                            display_name = str(cursor.getString(name_index) or "")
+                finally:
+                    cursor.close()
+            suffix = Path(display_name).suffix.lower()
+            if suffix not in {".xlsx", ".xlsm"}:
+                raise ValueError("Choose a file with an .xlsx or .xlsm extension.")
             descriptor = resolver.openFileDescriptor(uri, "r")
             if descriptor is None:
                 raise OSError("Android could not open the selected workbook.")
@@ -158,7 +164,7 @@ def import_workbook_from_document(on_complete: Callable[[str | None, str | None]
             cache = Path(PythonActivity.mActivity.getCacheDir().getAbsolutePath())
             cache.mkdir(parents=True, exist_ok=True)
             handle = tempfile.NamedTemporaryFile(
-                prefix="ipsgm-workbook-", suffix=".xlsx", dir=cache, delete=False
+                prefix="ipsgm-workbook-", suffix=suffix, dir=cache, delete=False
             )
             temporary_path = Path(handle.name)
             with os.fdopen(fd, "rb") as origin, handle as destination:
@@ -180,7 +186,7 @@ def import_workbook_from_document(on_complete: Callable[[str | None, str | None]
         _choose_document(
             REQUEST_IMPORT_WORKBOOK,
             Intent.ACTION_OPEN_DOCUMENT,
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "*/*",
         )
     except Exception:
         activity.unbind(on_activity_result=on_result)
