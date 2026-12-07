@@ -160,9 +160,9 @@ class IPSGMMobileApp(App):
                     "FROM event_assignments a JOIN students s ON s.id=a.student_id "
                     "JOIN colleges c ON c.id=s.college_id "
                     "JOIN competition_levels cl ON cl.id=a.competition_level_id "
-                    "WHERE a.event_id=? AND a.is_active=1 AND s.is_active=1 "
+                    "WHERE a.event_id=? AND cl.code=? AND a.is_active=1 AND s.is_active=1 "
                     "ORDER BY s.participant_name",
-                    (selected_event["id"],),
+                    (selected_event["id"], level_spinner.text.upper()),
                 ).fetchall()
             for row in rows:
                 label = f"{row['participant_name']} • {row['pin_number']} • {row['college_code']} • {row['level_name']}"
@@ -170,6 +170,7 @@ class IPSGMMobileApp(App):
             assignment_spinner.values = list(assignment_items)
 
         event_spinner.bind(text=load_assignments)
+        level_spinner.bind(text=load_assignments)
 
         def save_result(*_):
             selected = assignment_items.get(assignment_spinner.text)
