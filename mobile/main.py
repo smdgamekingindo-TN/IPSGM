@@ -176,6 +176,14 @@ class IPSGMMobileApp(App):
         preview.bind(minimum_height=preview.setter("height"))
         self._import_state={"path":None,"inspection":None,"sheet":None,"mapping":{},"validation":None}
         def choose_file(*_):
+            # Do not allow a failed/new picker attempt to leave an older
+            # workbook validation eligible for accidental import.
+            self._import_state.update({
+                "path":None,"temporary_path":None,"inspection":None,
+                "sheet":None,"mapping":{},"validation":None,"records":[],
+            })
+            selected_path.text="No workbook selected. Choose an .xlsx or .xlsm file."
+            preview.clear_widgets()
             status.text="Choose an .xlsx or .xlsm workbook..."
             def selected(path,error):
                 if error:
