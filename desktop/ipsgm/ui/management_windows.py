@@ -1020,13 +1020,12 @@ class EventResultsWindow(WorkspaceWindow):
         try:
             with get_connection() as connection:
                 service = EventPointsService(connection)
-                for assignment_id in assignment_ids:
-                    service.record_result(
-                        assignment_id=assignment_id,
-                        place=int(self.place_var.get()),
-                        tied=self.tied_var.get(),
-                        result_note=self.note_entry.get() or None,
-                    )
+                service.record_results(
+                    assignment_ids=assignment_ids,
+                    place=int(self.place_var.get()),
+                    tied=self.tied_var.get(),
+                    result_note=self.note_entry.get() or None,
+                )
             messagebox.showinfo(
                 "Results saved",
                 f"Saved an individual result for each of {len(assignment_ids)} selected participant(s).",
