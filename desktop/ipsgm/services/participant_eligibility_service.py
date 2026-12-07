@@ -15,7 +15,10 @@ class EligibilityRules:
         "Male": {"track": 4, "field": 2},
         "Female": {"track": 2, "field": 2},
     })
-    athletics_total_limits: dict[str, int] = field(default_factory=lambda: {\n        "Male": 5,\n        "Female": 4,\n    })\n    version: str = "IPSGM-2026-27-guidelines-transcribed-v2"
+    athletics_total_limits: dict[str, int] = field(default_factory=lambda: {
+        "Male": 5,
+        "Female": 4,
+    })\n    version: str = "IPSGM-2026-27-guidelines-transcribed-v2"
     participation_history_requires_review: bool = True
     regional_to_state_requires_review: bool = True
 
