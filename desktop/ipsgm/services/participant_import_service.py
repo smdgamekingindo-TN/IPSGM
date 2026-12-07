@@ -112,7 +112,7 @@ class ParticipantImportService:
 
             seen_pins: set[str] = set()
             for index, record in enumerate(records, start=1):
-                pin = re.sub(r"\\s+", "", str(record.get("pin_number") or "")).upper()
+                pin = re.sub(r"\s+", "", str(record.get("pin_number") or "")).upper()
                 name = " ".join(str(record.get("participant_name") or "").split())
                 if not pin or not name:
                     raise ValueError(f"Record {index} is missing a required PIN or participant name.")
