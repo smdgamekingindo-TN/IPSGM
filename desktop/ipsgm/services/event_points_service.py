@@ -26,6 +26,29 @@ class EventPointsService:
 
     def record_result(self, *, assignment_id: int, place: int,
                       tied: bool = False, result_note: str | None = None) -> int:
+        # Reserve the SQLite write lock before checking for an existing result.
+        # The unique assignment_id constraint remains the final integrity guard.
+        self.connection.execute("SAVEPOINT event_result")
+        try:
+            self.connection.execute(
+                "UPDATE event_assignments SET updated_at=updated_at WHERE id=?",
+                (int(assignment_id),),
+            )
+            result_id = self._record_result_locked(
+                assignment_id=assignment_id,
+                place=place,
+                tied=tied,
+                result_note=result_note,
+            )
+            self.connection.execute("RELEASE SAVEPOINT event_result")
+            return result_id
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT event_result")
+            self.connection.execute("RELEASE SAVEPOINT event_result")
+            raise
+
+    def _record_result_locked(self, *, assignment_id: int, place: int,
+                              tied: bool = False, result_note: str | None = None) -> int:
         if int(place) not in {1, 2, 3, 4}:
             raise ValueError("Place must be 1st, 2nd, 3rd or 4th.")
         row = self.connection.execute(
@@ -66,7 +89,7 @@ class EventPointsService:
 
     def list_event_results(self, *, competition_level: str | None = None,
                            event_id: int | None = None, college_id: int | None = None):
-        clauses = []
+        clauses = ["a.is_active=1", "s.is_active=1"]
         params = []
         if competition_level:
             clauses.append("cl.code=?")
@@ -109,7 +132,7 @@ class EventPointsService:
                           gender_category: str | None = None,
                           event_id: int | None = None,
                           event_group: str | None = None):
-        clauses = []
+        clauses = ["a.is_active=1", "s.is_active=1"]
         params = []
         if competition_level:
             clauses.append("cl.code=?")
