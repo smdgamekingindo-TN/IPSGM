@@ -176,7 +176,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                                   height=12)
         headings = {
             "code": ("Code", 85), "name": ("College", 220),
-            "district": ("District", 120), "strength": ("Strength", 85),
+            "district": ("District", 120), "strength": ("Imported Strength (Students + Staff)", 245),
             "contact": ("Coordinator", 140), "phone": ("Phone", 115),
         }
         for column, (label, width) in headings.items():
