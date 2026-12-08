@@ -180,13 +180,34 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for child in self.review.winfo_children():
                 child.destroy()
             self.header_row_vars = {}
+            if self.expected_dataset:
+                ctk.CTkLabel(
+                    self.review, text="Select the worksheet to import:",
+                    anchor="w", font=ctk.CTkFont(weight="bold")
+                ).pack(fill="x", padx=12, pady=(8, 4))
+                sheet_names = [sheet["sheet"] for sheet in self.result["sheets"]]
+                if not hasattr(self, "sheet_choice"):
+                    self.sheet_choice = tk.StringVar(value=sheet_names[0] if sheet_names else "")
+                self.sheet_picker = ctk.CTkOptionMenu(
+                    self.review, values=sheet_names or ["No worksheets"],
+                    variable=self.sheet_choice, width=360)
+                self.sheet_picker.pack(anchor="w", padx=12, pady=(0, 10))
+            ctk.CTkLabel(
+                self.review, text="Worksheet header rows (edit and apply again if needed):",
+                anchor="w", font=ctk.CTkFont(weight="bold")
+            ).pack(fill="x", padx=12, pady=(8, 4))
             for sheet in self.result["sheets"]:
                 line = ctk.CTkFrame(self.review, fg_color="transparent")
                 line.pack(fill="x", padx=8, pady=3)
-                ctk.CTkLabel(
-                    line,
-                    text=f"{sheet['sheet']} · header row {sheet.get('header_row') or 'not detected'} · {sheet.get('record_count', 0)} rows",
-                    anchor="w").pack(fill="x", expand=True, padx=8)
+                ctk.CTkLabel(line, text=sheet["sheet"], anchor="w").pack(side="left", fill="x", expand=True)
+                variable = tk.StringVar(value=str(sheet.get("header_row") or 1))
+                self.header_row_vars[sheet["sheet"]] = variable
+                ctk.CTkLabel(line, text="Header row #").pack(side="left", padx=(8, 4))
+                ctk.CTkEntry(line, textvariable=variable, width=70).pack(side="left", padx=5)
+            ctk.CTkButton(
+                self.review, text="Apply Header Rows / Refresh Preview",
+                command=self.apply_header_rows, width=260
+            ).pack(anchor="e", padx=12, pady=10)
             self.sheet_results = []
             self.include_vars = {}
             self.import_button.configure(state="disabled")
