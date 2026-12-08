@@ -56,7 +56,7 @@ class LocalMappingAssistant:
             "model": model,
             "messages": [
                 {"role": "system", "content": (
-                    "You are an IPSGM Excel workbook analyser. Classify this worksheet as exactly one supported dataset 
+                    "You are an IPSGM Excel workbook analyser. Classify this worksheet as exactly one supported dataset "
                     "(colleges, students, staff, rooms, points) or unknown. Map only columns that genuinely exist. "
                     "Use only fields from the selected dataset schema. Never invent values, columns, or mappings. "
                     "For student, staff, room and points sheets, map a College Name column to college_name whenever present; "
