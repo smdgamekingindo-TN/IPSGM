@@ -182,8 +182,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
             include = tk.BooleanVar(value=item["dataset_type"] != "unknown" and bool(item["mappings"]))
             self.include_vars[sheet["sheet"]] = include
-            ctk.CTkCheckBox(row, text="Import", variable=include, width=80).grid(
-                row=0, column=0, padx=10, pady=8, sticky="nw")
+            ctk.CTkCheckBox(
+                row, text="Import", variable=include, width=80,
+                command=self._refresh_import_button).grid(
+                    row=0, column=0, padx=10, pady=8, sticky="nw")
 
             type_var = tk.StringVar(value=DATASET_LABELS.get(item["dataset_type"], "Unknown / skip"))
             type_picker = ctk.CTkOptionMenu(
@@ -250,6 +252,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 reason.configure(text="Dataset type changed manually; mappings were re-evaluated from column headers.")
                 render_mapping_controls(current, target)
                 include.set(kind != "unknown" and bool(current["mappings"]))
+                self._refresh_import_button()
 
             type_picker.configure(command=dataset_changed)
             render_mapping_controls()
@@ -267,6 +270,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.analyze_button.configure(state="normal")
         self.import_button.configure(
             state="normal" if any(value.get() for value in self.include_vars.values()) else "disabled")
+
+    def _refresh_import_button(self):
+        if not hasattr(self, "import_button"):
+            return
+        selected = any(variable.get() for variable in self.include_vars.values())
+        self.import_button.configure(state="normal" if selected else "disabled")
 
     @staticmethod
     def _field_label(field):
