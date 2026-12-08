@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import zipfile
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import load_workbook
+
+from ipsgm.config import get_data_dir
 
 
 # Canonical participant fields and common labels seen in registration sheets.
@@ -67,7 +70,49 @@ class ParticipantWorkbookParser:
     """Detects likely participant tables and proposes field mappings."""
 
     def __init__(self, aliases: dict[str, tuple[str, ...]] | None = None):
-        self.aliases = aliases or FIELD_ALIASES
+        self.aliases = {key: tuple(values) for key, values in (aliases or FIELD_ALIASES).items()}
+        self.alias_store = Path(get_data_dir()) / "import_header_aliases.json"
+        self._load_custom_aliases()
+
+    def _load_custom_aliases(self):
+        try:
+            stored = json.loads(self.alias_store.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return
+        if not isinstance(stored, dict):
+            return
+        for field, aliases in stored.items():
+            if field not in self.aliases or not isinstance(aliases, list):
+                continue
+            merged = list(self.aliases[field])
+            for alias in aliases:
+                text = str(alias).strip()
+                if text and normalize_header(text) not in {normalize_header(item) for item in merged}:
+                    merged.append(text)
+            self.aliases[field] = tuple(merged)
+
+    def add_custom_alias(self, alias: str, field: str):
+        if field not in self.aliases:
+            raise ValueError(f"Unknown IPSGM destination field: {field}")
+        alias = str(alias or "").strip()
+        normalized = normalize_header(alias)
+        if len(normalized) < 2:
+            raise ValueError("Enter a meaningful Excel header alias.")
+        custom = {}
+        try:
+            custom = json.loads(self.alias_store.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            pass
+        if not isinstance(custom, dict):
+            custom = {}
+        values = custom.setdefault(field, [])
+        if not isinstance(values, list):
+            values = custom[field] = []
+        if normalized not in {normalize_header(item) for item in values}:
+            values.append(alias)
+        self.alias_store.parent.mkdir(parents=True, exist_ok=True)
+        self.alias_store.write_text(json.dumps(custom, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._load_custom_aliases()
 
     def inspect(self, path: str | Path, scan_rows: int = 30) -> dict[str, Any]:
         source = Path(path)
