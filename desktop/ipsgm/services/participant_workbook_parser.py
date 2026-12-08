@@ -146,6 +146,11 @@ class ParticipantWorkbookParser:
                 or (score == best[2] and nonempty > best[3])
             ):
                 best = (row_index, values, score, nonempty)
+        # A title, instruction paragraph, or note row can contain more
+        # non-empty cells than the real table header. Never treat such a row
+        # as a header unless at least two distinct known fields are detected.
+        if best is None or best[2] < 2:
+            return None
         return best
 
     def suggest_mappings(self, headers: list[str]) -> list[ColumnMatch]:
