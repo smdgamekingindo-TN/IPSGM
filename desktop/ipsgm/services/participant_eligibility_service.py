@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
+import re
 from typing import Any, Iterable
 
 
@@ -9,8 +10,7 @@ from typing import Any, Iterable
 class EligibilityRules:
     """Transcribed IPSGM rule values; unresolved rules remain review-only."""
 
-    reference_date: date = date(2026, 6, 1)
-    maximum_age_exclusive: int = 21
+    current_ipsm_year: int = 2026
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
         "Male": {"track": 4, "field": 2},
         "Female": {"track": 2, "field": 2},
@@ -19,31 +19,13 @@ class EligibilityRules:
         "Male": 5,
         "Female": 4,
     })
-    version: str = "IPSGM-2026-27-guidelines-transcribed-v2"
-    participation_history_requires_review: bool = True
-    regional_to_state_requires_review: bool = True
+    version: str = "IPSGM-2026-27-guidelines-transcribed-v3"
 
 
-def _as_date(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    if not value:
-        return None
-    text = str(value).strip()
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
-def _age_on(birth_date: date, reference_date: date) -> int:
-    return reference_date.year - birth_date.year - (
-        (reference_date.month, reference_date.day) < (birth_date.month, birth_date.day)
-    )
+def _pin_admission_year(pin_number: Any) -> int | None:
+    """Read the first two PIN digits as the admission year (e.g. 24 -> 2024)."""
+    match = re.match(r"^(\d{2})", str(pin_number or "").strip())
+    return 2000 + int(match.group(1)) if match else None
 
 
 class ParticipantEligibilityService:
@@ -63,20 +45,19 @@ class ParticipantEligibilityService:
         reviews: list[str] = []
         passed: list[str] = []
 
-        dob = _as_date(student.get("date_of_birth"))
-        if dob is None:
-            reviews.append("Date of birth is missing or cannot be parsed.")
-        elif dob > self.rules.reference_date:
-            errors.append("Date of birth is after the eligibility reference date.")
+        admission_year = _pin_admission_year(student.get("pin_number"))
+        first_eligible_year = self.rules.current_ipsm_year - 2
+        if admission_year is None:
+            errors.append("PIN format is invalid; the first two digits must identify the admission year.")
+        elif admission_year < first_eligible_year or admission_year > self.rules.current_ipsm_year:
+            errors.append(
+                f"PIN admission year {admission_year} is outside the eligible range "
+                f"{first_eligible_year}-{self.rules.current_ipsm_year} for IPSGM {self.rules.current_ipsm_year}."
+            )
         else:
-            age = _age_on(dob, self.rules.reference_date)
-            if age >= self.rules.maximum_age_exclusive:
-                errors.append(
-                    f"Age is {age} on {self.rules.reference_date.isoformat()}; "
-                    f"the rule requires under {self.rules.maximum_age_exclusive}."
-                )
-            else:
-                passed.append(f"Age requirement satisfied ({age} on {self.rules.reference_date.isoformat()}).")
+            study_year = self.rules.current_ipsm_year - admission_year + 1
+            suffix = "st" if study_year == 1 else "nd" if study_year == 2 else "rd"
+            passed.append(f"PIN admission year {admission_year} is eligible as a {study_year}{suffix}-year student.")
 
         regular = student.get("regular_student")
         training = student.get("industrial_training")
@@ -146,23 +127,19 @@ class ParticipantEligibilityService:
                 passed.append(
                     f"{gender} athletics total is within the limit ({total_events}/{total_limit})."
                 )
-            if gender == "Male" and total_events > 0:
-                valid_compositions = {(3, 2), (4, 1)}
-                if (counts["track"], counts["field"]) not in valid_compositions:
+            if total_events > 0:
+                required = (3, 2) if gender == "Male" else (2, 2)
+                if (counts["track"], counts["field"]) != required:
                     reviews.append(
-                        "Confirm the boys athletics event mix against the official "
-                        "3-track/2-field or 4-track/1-field combination."
+                        f"{gender} athletics participation must total {required[0]} track "
+                        f"and {required[1]} field events; current entries are "
+                        f"{counts['track']} track and {counts['field']} field."
                     )
             if unknown_types:
                 reviews.append(
                     "Athletics event type must be classified as track or field: "
                     + ", ".join(unknown_types)
                 )
-
-        if self.rules.participation_history_requires_review:
-            reviews.append("Previous participation-history rule requires official interpretation.")
-        if self.rules.regional_to_state_requires_review and competition_level.casefold() == "state":
-            reviews.append("Regional-to-State qualification must be confirmed.")
 
         status = "INELIGIBLE" if errors else ("NEEDS_REVIEW" if reviews else "ELIGIBLE")
         return {
@@ -171,6 +148,6 @@ class ParticipantEligibilityService:
             "reviews": reviews,
             "passed": passed,
             "rule_version": self.rules.version,
-            "reference_date": self.rules.reference_date.isoformat(),
+            "ipsm_year": self.rules.current_ipsm_year,
             "competition_level": competition_level,
         }
