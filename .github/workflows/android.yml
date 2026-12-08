@@ -79,6 +79,13 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install "Cython==0.29.34" "buildozer==1.6.0"
 
+      # python-for-android creates an isolated build venv and upgrades pip in it.
+      # Keep that upgrade below pip 26 until its generated environment is compatible.
+      - name: Constrain pip in Android build environment
+        run: |
+          echo "pip<26" > "$RUNNER_TEMP/pip-constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/pip-constraints.txt" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         working-directory: mobile
         env:
