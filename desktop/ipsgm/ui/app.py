@@ -366,7 +366,17 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
         dialog_content = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
         dialog_content.pack(fill="both", expand=True)
-        ctk.CTkLabel(dialog_content, text="Import Students from Excel", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        top_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
+        top_bar.pack(fill="x", padx=18, pady=(10, 4))
+        ctk.CTkButton(
+            top_bar, text="← Back to Dashboard",
+            command=lambda: (dialog.destroy(), self.deiconify(), self.lift()),
+            width=175, height=34, fg_color="gray",
+        ).pack(side="left")
+        ctk.CTkLabel(
+            top_bar, text="Import Students from Excel",
+            font=ctk.CTkFont(size=21, weight="bold"),
+        ).pack(side="right")
         ctk.CTkLabel(dialog_content, text="Map the spreadsheet columns and review the rows. If you map a College Code column, each row is assigned to that college; otherwise the selected source college is applied to every row.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
 
         sheet_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
@@ -621,7 +631,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
         import_button = ctk.CTkButton(controls, text="Import Valid Rows", command=import_valid_rows, width=160)
         import_button.pack(side="left", padx=8)
-        ctk.CTkButton(controls, text="Back to Dashboard", command=lambda: (dialog.destroy(), self.deiconify(), self.lift()), width=160, fg_color="gray").pack(side="right")
         sheet_picker.configure(command=lambda _value: (build_mapping_rows(), validate_preview()))
         build_mapping_rows()
         validate_preview()
