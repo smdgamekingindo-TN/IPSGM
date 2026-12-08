@@ -112,7 +112,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
         ctk.CTkButton(content, text="Back to Dashboard", command=self.close, width=180).pack(anchor="e", padx=24, pady=(0, 20))
 
     def open_all_in_one(self):
-        AllInOneWorkbookWindow(self, handlers=self)
+        self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
 
     def close(self):
         self.destroy()
