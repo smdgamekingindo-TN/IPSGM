@@ -479,8 +479,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 mapping_vars = item.get("_mapping_vars", {})
                 allowed_fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
-                    "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
+                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
@@ -554,7 +554,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for row_number, record in enumerate(records, start=2):
                 college = self._college_for_reference(
                     connection, record.get("college_code"), record.get("college_name"),
-                    create_if_missing=create_missing)
+                    create_if_missing=create_missing, district=record.get("district"))
                 if college is None:
                     if not default_code:
                         raise ValueError(
@@ -576,7 +576,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 row = dict(record)
                 college = self._college_for_reference(
                     connection, row.get("college_code"), row.get("college_name"),
-                    create_if_missing=True)
+                    create_if_missing=True, district=row.get("district"))
                 if college is None and default_code:
                     college = self._college_for_reference(connection, code=default_code)
                 if college is None:
@@ -595,7 +595,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 code = str(record.get("college_code") or "").strip()
                 college = self._college_for_reference(
                     connection, code, record.get("college_name"),
-                    create_if_missing=True)
+                    create_if_missing=True, district=record.get("district"))
                 if college is None:
                     raise ValueError(
                         f"Student worksheet '{item['sheet']['sheet']}' contains a row without a resolvable college.")
