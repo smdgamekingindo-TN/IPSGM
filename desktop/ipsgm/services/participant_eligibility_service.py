@@ -149,5 +149,6 @@ class ParticipantEligibilityService:
             "passed": passed,
             "rule_version": self.rules.version,
             "ipsm_year": self.rules.current_ipsm_year,
+            "reference_date": str(self.rules.current_ipsm_year),
             "competition_level": competition_level,
         }
