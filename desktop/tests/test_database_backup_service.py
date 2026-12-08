@@ -1,9 +1,11 @@
+import shutil
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
 from ipsgm.database.connection import get_connection
-from ipsgm.database.migrations import run_migrations
+from ipsgm.database.migrations import MIGRATIONS_DIR, run_migrations
 from ipsgm.services.database_backup_service import DatabaseBackupService
 
 
@@ -68,6 +70,48 @@ class DatabaseBackupServiceTests(unittest.TestCase):
     def test_restore_cannot_use_active_database_as_backup(self):
         with self.assertRaisesRegex(ValueError, "already the active database"):
             self.service.restore_backup(self.database_path)
+
+    def test_restore_of_older_backup_runs_missing_migrations(self):
+        old_dir = Path(self.temp_dir.name) / "old-migrations"
+        old_dir.mkdir()
+        for migration in sorted(MIGRATIONS_DIR.glob("[0-9]*.sql")):
+            if migration.name >= "0011_payment_records.sql":
+                continue
+            shutil.copy2(migration, old_dir / migration.name)
+        old_backup = Path(self.temp_dir.name) / "old-backup.sqlite3"
+        with sqlite3.connect(old_backup) as connection:
+            connection.row_factory = sqlite3.Row
+            run_migrations(connection, old_dir)
+            connection.execute(
+                "INSERT INTO colleges (college_code, name) VALUES ('030', 'Old Backup College')"
+            )
+        self.service.restore_backup(old_backup)
+        with sqlite3.connect(self.database_path) as connection:
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            applied = {
+                row[0] for row in connection.execute(
+                    "SELECT version FROM schema_migrations"
+                )
+            }
+        self.assertIn("payment_records", tables)
+        self.assertIn("0011_payment_records.sql", applied)
+        self.assertIn("0015_staff_approval_status.sql", applied)
+
+    def test_restore_rejects_backup_with_unknown_future_migration(self):
+        future_backup = Path(self.temp_dir.name) / "future-backup.sqlite3"
+        self.service.create_backup(future_backup)
+        with sqlite3.connect(future_backup) as connection:
+            connection.execute(
+                "INSERT INTO schema_migrations(version) VALUES ('0099_from_future.sql')"
+            )
+        before = self.college_names(self.database_path)
+        with self.assertRaisesRegex(ValueError, "newer or incompatible"):
+            self.service.restore_backup(future_backup)
+        self.assertEqual(self.college_names(self.database_path), before)
 
 
 if __name__ == "__main__":
