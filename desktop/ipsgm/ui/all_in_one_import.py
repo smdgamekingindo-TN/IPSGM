@@ -328,10 +328,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 mapping_vars = item.get("_mapping_vars", {})
                 allowed_fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
-                    "staff": ["college_code", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
-                    "rooms": ["college_code", "room_number", "capacity", "room_type"],
-                    "points": ["college_code", "pin_number", "event_name", "score"],
+                    "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+                    "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
+                    "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
                 reverse_fields = {self._field_label(field): field for field in allowed_fields}
                 item["mappings"] = [
@@ -340,11 +340,18 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     if variable.get() in reverse_fields
                 ]
                 records = self._mapped_records(item)
-                required = REQUIRED_FIELDS.get(kind, set())
-                if not records or not required.issubset(set(item_field for record in records for item_field in record)):
+                mapped_fields = set(item_field for record in records for item_field in record)
+                required = set(REQUIRED_FIELDS.get(kind, set()))
+                if kind in {"students", "staff", "rooms", "points"}:
+                    required.discard("college_code")
+                    if not ({"college_code", "college_name"} & mapped_fields):
+                        raise ValueError(
+                            f"Worksheet '{item['sheet']['sheet']}' needs a College Name or College Code column.")
+                missing = required - mapped_fields
+                if not records or missing:
                     raise ValueError(
                         f"Worksheet '{item['sheet']['sheet']}' is missing required mapped fields: "
-                        + ", ".join(sorted(required - set(k for record in records for k in record)))
+                        + ", ".join(sorted(missing))
                     )
                 if kind == "colleges":
                     result = self.handlers._import_colleges(records)
