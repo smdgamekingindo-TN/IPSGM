@@ -13,7 +13,7 @@ FIELD_LABELS = {
     "gender": "Gender",
     "date_of_birth": "Date of Birth",
     "year_or_branch": "Year / Branch",
-    "college_name": "College Name",
+    "college_name": "College Name",\n    "college_code": "College Code",
     "event_name": "Event / Game",
     "mobile": "Mobile Number",
 }
