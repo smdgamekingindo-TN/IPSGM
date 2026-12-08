@@ -189,7 +189,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
     def inspect_excel_workbook(self):
         path = filedialog.askopenfilename(
             parent=self,
-            title="Select a college participant workbook",
+            title="Select a STUDENTS Excel file (one data type per file)",
             filetypes=[("Excel workbooks", "*.xlsx *.xlsm"), ("All files", "*.*")],
         )
         if not path:
@@ -200,9 +200,18 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             messagebox.showerror("Workbook inspection failed", str(exc), parent=self)
             return
 
-        usable_sheets = [sheet for sheet in result["sheets"] if sheet.get("source_columns")]
+        # This screen imports STUDENTS only. Do not offer unrelated worksheets
+        # (e.g. Colleges, Rooms, Money, Points) as participant tables.
+        required_student_fields = {"participant_name", "pin_number"}
+        usable_sheets = [
+            sheet for sheet in result["sheets"]
+            if sheet.get("source_columns")
+            and required_student_fields.issubset({
+                item.get("target_field") for item in sheet.get("mappings", [])
+            })
+        ]
         if not usable_sheets:
-            messagebox.showwarning("No participant table", "No worksheet with a detectable table was found.", parent=self)
+            messagebox.showwarning("Wrong Excel file", "This import action accepts a STUDENTS Excel file only. The selected workbook has no worksheet with both Participant Name and PIN columns. Import Colleges, Staff, Rooms and Points using their own separate Excel import actions.", parent=self)
             return
 
         dialog = ctk.CTkToplevel(self)
@@ -212,7 +221,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         dialog.geometry("1100x780")
         dialog.grab_set()
 
-        ctk.CTkLabel(dialog, text="Import Data · Students", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        ctk.CTkLabel(dialog, text="Import Students from Excel", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
         ctk.CTkLabel(dialog, text="Choose the source college, map the spreadsheet columns, review the rows, then import. The selected college is applied to every row even when the workbook has no college-name column.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
 
         sheet_bar = ctk.CTkFrame(dialog, fg_color="transparent")
