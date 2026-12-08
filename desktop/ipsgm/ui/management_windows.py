@@ -717,6 +717,98 @@ class FeeSummaryWindow(WorkspaceWindow):
             wraplength=840, text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=20, pady=(0, 16))
 
+    def _load_person_rows(self, college_id):
+        level = self.level_var.get().upper()
+        with get_connection() as connection:
+            level_row = connection.execute("SELECT id FROM competition_levels WHERE code=?", (level,)).fetchone()
+            if level_row is None:
+                raise ValueError("Competition level is not configured.")
+            level_id = int(level_row["id"])
+            student_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code=?", (f"STUDENT_{level}",)).fetchone()["amount_paise"])
+            faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
+            students = connection.execute(
+                """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
+                          s.mobile, c.name AS college_name, GROUP_CONCAT(e.event_name, ', ') AS events
+                   FROM event_assignments a JOIN students s ON s.id=a.student_id
+                   JOIN colleges c ON c.id=s.college_id JOIN events e ON e.id=a.event_id
+                   WHERE s.college_id=? AND s.is_active=1 AND a.is_active=1 AND a.competition_level_id=?
+                   GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
+                (college_id, level_id),
+            ).fetchall()
+            staff = connection.execute(
+                """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
+                          f.full_name AS person_name, f.mobile, c.name AS college_name,
+                          COUNT(*) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS events
+                   FROM staff_event_assignments a JOIN staff_members f ON f.id=a.staff_id
+                   JOIN colleges c ON c.id=f.college_id JOIN staff_events e ON e.id=a.staff_event_id
+                   WHERE f.college_id=? AND f.is_active=1 AND f.staff_category='PARTICIPATING_FACULTY'
+                     AND a.competition_level_id=?
+                   GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
+                (college_id, level_id),
+            ).fetchall()
+            payment_rows = connection.execute(
+                "SELECT notes FROM payment_records WHERE college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'",
+                (college_id, level),
+            ).fetchall()
+        paid_markers = {row["notes"] for row in payment_rows}
+        people = []
+        for row in students:
+            marker = f"PERSON_PAYMENT|STUDENT|{int(row['id'])}|{level}"
+            people.append({
+                "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
+                "code": row["person_code"], "name": row["person_name"],
+                "college": row["college_name"], "mobile": row["mobile"] or "",
+                "events": row["events"] or "", "amount": student_rate,
+                "marker": marker, "paid": marker in paid_markers,
+            })
+        for row in staff:
+            marker = f"PERSON_PAYMENT|STAFF|{int(row['id'])}|{level}"
+            people.append({
+                "iid": f"STAFF-{row['id']}", "charge": "FACULTY_EVENT",
+                "code": row["person_code"], "name": row["person_name"],
+                "college": row["college_name"], "mobile": row["mobile"] or "",
+                "events": row["events"] or "", "amount": faculty_rate * int(row["event_count"]),
+                "marker": marker, "paid": marker in paid_markers,
+            })
+        self.person_records = {person["iid"]: person for person in people}
+        self.person_table.delete(*self.person_table.get_children())
+        for person in people:
+            self.person_table.insert("", "end", iid=person["iid"], values=(
+                person["code"], person["name"], person["college"], person["mobile"],
+                person["events"], f"{person['amount'] / 100:,.2f}",
+                "PAID" if person["paid"] else "UNPAID",
+            ))
+        total = sum(person["amount"] for person in people)
+        paid = sum(person["amount"] for person in people if person["paid"])
+        self.person_total_label.configure(text=f"Total: ₹{total / 100:,.2f} | Paid: ₹{paid / 100:,.2f}")
+
+    def mark_person_paid(self):
+        selected = self.person_table.selection()
+        if not selected:
+            messagebox.showwarning("Select a person", "Select one student or staff member first.", parent=self)
+            return
+        person = self.person_records.get(selected[0])
+        if not person:
+            return
+        if person["paid"]:
+            messagebox.showinfo("Already paid", "This person is already marked as paid.", parent=self)
+            return
+        college_id = self.college_options.get(self.college_var.get())
+        if not messagebox.askyesno("Confirm payment", f"Record ₹{person['amount'] / 100:,.2f} as paid for {person['name']} ({person['code']})?", parent=self):
+            return
+        try:
+            with get_connection() as connection:
+                receipt = PaymentService(connection).record_payment(
+                    college_id=college_id, charge_code=person["charge"],
+                    level_code=self.level_var.get().upper(),
+                    amount=person["amount"] / 100, payment_method="UPI",
+                    notes=person["marker"],
+                )
+            self.calculate()
+            messagebox.showinfo("Payment recorded", f"Receipt: {receipt['receipt_number']}\nAmount: ₹{receipt['amount']:,.2f}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Payment not recorded", str(exc), parent=self)
+
     def open_payment_dialog(self):
         college_id = self.college_options.get(self.college_var.get())
         if college_id is None:
