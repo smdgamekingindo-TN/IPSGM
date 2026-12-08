@@ -30,6 +30,34 @@ class LocalMappingAssistantTests(unittest.TestCase):
         with self.assertRaises(LocalModelError):
             LocalMappingAssistant().suggest([{"index": 0, "header": "Name"}], [], "local-model")
 
+    def test_dedicated_dataset_mapping_does_not_depend_on_classifier_winner(self):
+        columns = [
+            {"index": 0, "header": "PIN Number"},
+            {"index": 1, "header": "Name"},
+            {"index": 2, "header": "College Name"},
+            {"index": 3, "header": "Sports"},
+        ]
+        result = LocalMappingAssistant._fallback_sheet_analysis(
+            columns, dataset_type="students")
+        self.assertEqual(result["dataset_type"], "students")
+        self.assertEqual(
+            {item["index"]: item["target_field"] for item in result["mappings"]},
+            {0: "pin_number", 1: "participant_name", 2: "college_name", 3: "sports"},
+        )
+
+    def test_dedicated_room_mapping_uses_room_fields(self):
+        columns = [
+            {"index": 0, "header": "Host College Code"},
+            {"index": 1, "header": "Room No."},
+            {"index": 2, "header": "Room Capacity"},
+        ]
+        result = LocalMappingAssistant._fallback_sheet_analysis(
+            columns, dataset_type="rooms")
+        self.assertEqual(
+            {item["index"]: item["target_field"] for item in result["mappings"]},
+            {0: "college_code", 1: "room_number", 2: "capacity"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
