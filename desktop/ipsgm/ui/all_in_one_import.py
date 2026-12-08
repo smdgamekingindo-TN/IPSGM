@@ -456,7 +456,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 mapping_vars = item.get("_mapping_vars", {})
                 allowed_fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+                    "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
                     "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
