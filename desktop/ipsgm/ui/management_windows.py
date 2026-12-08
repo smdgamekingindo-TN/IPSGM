@@ -318,12 +318,24 @@ class StudentManagementWindow(WorkspaceWindow):
             with get_connection() as connection:
                 college_id = self.college_lookup.get(self.student_filter_var.get()) if self.student_filter_var.get() != "All Colleges" else None
                 rows = StudentRepository(connection).list(college_id=college_id, search=self.search_entry.get())
+                assignments = connection.execute(
+                    """SELECT a.student_id, e.event_name, cl.code AS level_code
+                       FROM event_assignments a JOIN events e ON e.id=a.event_id
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.is_active=1 ORDER BY e.event_name"""
+                ).fetchall()
+                event_labels = {}
+                for assignment in assignments:
+                    event_labels.setdefault(int(assignment["student_id"]), []).append(
+                        f'{assignment["event_name"]} ({assignment["level_code"]})')
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "", row["date_of_birth"] or "",
-                    row["year_or_branch"] or "", row["mobile"] or "", row["approval_status"],
+                    row["year_or_branch"] or "", row["mobile"] or "",
+                    ", ".join(event_labels.get(int(row["id"]), [])) or "Not assigned",
+                    row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} participants")
             with get_connection() as connection:
@@ -589,12 +601,24 @@ class StaffManagementWindow(WorkspaceWindow):
             with get_connection() as connection:
                 college_id = self.college_options.get(self.staff_filter_var.get()) if self.staff_filter_var.get() != "All Colleges" else None
                 rows = StaffService(connection).list_staff(college_id=college_id)
+                assignments = connection.execute(
+                    """SELECT a.staff_id, e.event_name, cl.code AS level_code
+                       FROM staff_event_assignments a JOIN staff_events e ON e.id=a.staff_event_id
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       ORDER BY e.event_name"""
+                ).fetchall()
+                staff_event_labels = {}
+                for assignment in assignments:
+                    staff_event_labels.setdefault(int(assignment["staff_id"]), []).append(
+                        f'{assignment["event_name"]} ({assignment["level_code"]})')
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
-                    row["designation"] or "", row["mobile"] or "", row["approval_status"],
+                    row["designation"] or "", row["mobile"] or "",
+                    ", ".join(staff_event_labels.get(int(row["id"]), [])) or "Not assigned",
+                    row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
             self.refresh_staff_events()
