@@ -388,7 +388,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                         command=save_alias).grid(row=position, column=2, padx=5, pady=3)
                 target.grid_columnconfigure(0, weight=1)
 
-            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var):
+            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var, include=include):
                 reverse = {label: key for key, label in DATASET_LABELS.items()}
                 kind = reverse.get(value, "unknown")
                 if self.expected_dataset and kind not in {self.expected_dataset, "unknown"}:
