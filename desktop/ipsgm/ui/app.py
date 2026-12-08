@@ -143,6 +143,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.result_stat = self._stat_card(cards, "RESULT AWARDS", "0", 3)
 
         body = ctk.CTkFrame(content, fg_color="transparent")
+        self.dashboard_body = body
         body.grid(row=2, column=0, sticky="nsew")
         body.grid_rowconfigure(0, weight=1)
         body.grid_columnconfigure(0, weight=1)
@@ -190,6 +191,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.table.bind("<<TreeviewSelect>>", self.on_select)
 
         editor = ctk.CTkFrame(body, width=290)
+        self.college_editor = editor
         editor.grid(row=0, column=1, sticky="ns")
         editor.grid_propagate(False)
         ctk.CTkLabel(editor, text="College Details",
@@ -258,27 +260,24 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             self.stat_cards[0].master.grid_columnconfigure(
                 column, weight=1 if (not compact or column < 2) else 0)
 
-        body = self.table.master.master
+        body = self.dashboard_body
+        editor = self.college_editor
         if compact:
             body.grid_columnconfigure(0, weight=1)
             body.grid_columnconfigure(1, weight=0)
             body.grid_rowconfigure(0, weight=3)
             body.grid_rowconfigure(1, weight=2)
-            self.table.master.master.grid_slaves(row=0, column=1)
-            editor = body.grid_slaves(row=0, column=1)
-            if editor:
-                editor[0].grid_forget()
-                editor[0].grid(row=1, column=0, sticky="ew", pady=(10, 0))
-                editor[0].configure(width=max(280, width - sidebar_width - 55))
+            editor.grid_forget()
+            editor.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+            editor.configure(width=max(280, width - sidebar_width - 55))
         else:
             body.grid_columnconfigure(0, weight=1)
             body.grid_columnconfigure(1, weight=0)
             body.grid_rowconfigure(0, weight=1)
-            editor = body.grid_slaves(row=1, column=0)
-            if editor:
-                editor[0].grid_forget()
-                editor[0].grid(row=0, column=1, sticky="ns")
-                editor[0].configure(width=290)
+            body.grid_rowconfigure(1, weight=0)
+            editor.grid_forget()
+            editor.grid(row=0, column=1, sticky="ns")
+            editor.configure(width=290)
 
     def _stat_card(self, parent, label, value, column):
         card = ctk.CTkFrame(parent, height=82)
