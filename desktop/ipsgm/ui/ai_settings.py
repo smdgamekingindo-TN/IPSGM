@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from tkinter import messagebox
 from urllib.request import Request, urlopen
@@ -108,7 +109,10 @@ class AIAssistantSettingsWindow(ctk.CTkToplevel):
         actions = ctk.CTkFrame(content, fg_color="transparent")
         actions.pack(fill="x", padx=24, pady=(0, 20))
         ctk.CTkButton(actions, text="Save Configuration", command=self.save, width=170).pack(side="left")
-        ctk.CTkButton(actions, text="Test Connection", command=self.test_connection, width=150, fg_color="#276749", hover_color="#1F5139").pack(side="left", padx=8)
+        self.test_button = ctk.CTkButton(
+            actions, text="Test Connection", command=self.test_connection,
+            width=150, fg_color="#276749", hover_color="#1F5139")
+        self.test_button.pack(side="left", padx=8)
         ctk.CTkButton(actions, text="Close", command=self.close, width=100, fg_color="gray").pack(side="right")
 
     def _collect(self):
@@ -131,25 +135,59 @@ class AIAssistantSettingsWindow(ctk.CTkToplevel):
         try:
             settings = self._collect()
             save_ai_settings(settings)
-            payload = {
-                "model": settings["model"],
-                "messages": [{"role": "user", "content": "Reply with OK only."}],
-                "max_tokens": 8,
-                "temperature": 0,
-            }
-            request = Request(
-                settings["endpoint"],
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urlopen(request, timeout=int(settings["timeout_seconds"])) as response:
-                data = json.loads(response.read().decode("utf-8"))
-            reply = data["choices"][0]["message"]["content"]
-            self.status_label.configure(text=f"Connection successful. Model response: {str(reply)[:120]}")
+            timeout = int(settings["timeout_seconds"])
         except Exception as exc:
-            self.status_label.configure(text=f"Connection failed: {exc}")
-            messagebox.showerror("AI connection failed", str(exc), parent=self)
+            messagebox.showerror("Invalid AI configuration", str(exc), parent=self)
+            return
+
+        self.test_button.configure(state="disabled", text="Testing…")
+        self.status_label.configure(
+            text=f"Connecting to {settings['endpoint']} using model {settings['model']}…")
+
+        def worker():
+            error = None
+            reply = None
+            try:
+                payload = {
+                    "model": settings["model"],
+                    "messages": [{"role": "user", "content": "Reply with OK only."}],
+                    "max_tokens": 16,
+                    "temperature": 0,
+                }
+                request = Request(
+                    settings["endpoint"],
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urlopen(request, timeout=timeout) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                choices = data.get("choices") or []
+                if not choices or not isinstance(choices[0].get("message"), dict):
+                    raise ValueError("Server responded, but no chat completion was returned.")
+                reply = str(choices[0]["message"].get("content") or "").strip()
+                if not reply:
+                    raise ValueError("Server returned an empty model response.")
+            except Exception as exc:
+                error = str(exc)
+
+            def finish():
+                if not self.winfo_exists():
+                    return
+                self.test_button.configure(state="normal", text="Test Connection")
+                if error:
+                    self.status_label.configure(text=f"Connection failed: {error}")
+                    messagebox.showerror("AI connection failed", error, parent=self)
+                else:
+                    self.status_label.configure(
+                        text=f"Connection successful · Model: {settings['model']} · Response: {reply[:100]}")
+
+            try:
+                self.after(0, finish)
+            except tk.TclError:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def close(self):
         self.destroy()
