@@ -53,6 +53,14 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
     def _build_ui(self):
         self.configure(fg_color=("#F4F6FA", "#111827"))
+        # Start within the available display area instead of assuming a
+        # particular monitor resolution.
+        screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
+        initial_w = max(700, min(1280, int(screen_w * 0.92)))
+        initial_h = max(520, min(860, int(screen_h * 0.90)))
+        self.geometry(f"{initial_w}x{initial_h}")
+        self.minsize(700, 520)
+
         style = ttk.Style(self)
         style.configure("Treeview", rowheight=29, font=("Arial", 10),
                         background="#FFFFFF", fieldbackground="#FFFFFF",
@@ -62,22 +70,33 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                         padding=(8, 8))
         style.map("Treeview", background=[("selected", "#DCEBFF")],
                   foreground=[("selected", "#17243A")])
+
         shell = ctk.CTkFrame(self, fg_color="transparent")
         shell.pack(fill="both", expand=True)
+        shell.grid_rowconfigure(0, weight=1)
+        shell.grid_columnconfigure(1, weight=1)
 
-        self.sidebar = ctk.CTkFrame(shell, width=220, corner_radius=0, fg_color=("#17243A", "#101827"))
+        self.sidebar = ctk.CTkFrame(shell, width=205, corner_radius=0,
+                                    fg_color=("#17243A", "#101827"))
+        self.sidebar.grid(row=0, column=0, sticky="ns")
+        self.sidebar.grid_propagate(False)
         sidebar = self.sidebar
-        sidebar.pack(side="left", fill="y")
-        sidebar.pack_propagate(False)
-        ctk.CTkLabel(sidebar, text="IPSGM", font=ctk.CTkFont(size=27, weight="bold"), text_color="#FFFFFF").pack(anchor="w", padx=22, pady=(25, 0))
-        ctk.CTkLabel(sidebar, text="MEET MANAGEMENT · 2026–27", font=ctk.CTkFont(size=10), text_color="#AAB7CA").pack(anchor="w", padx=22, pady=(2, 22))
+        ctk.CTkLabel(sidebar, text="IPSGM",
+                     font=ctk.CTkFont(size=27, weight="bold"),
+                     text_color="#FFFFFF").pack(anchor="w", padx=18, pady=(22, 0))
+        ctk.CTkLabel(sidebar, text="MEET MANAGEMENT · 2026–27",
+                     font=ctk.CTkFont(size=9), text_color="#AAB7CA").pack(
+                         anchor="w", padx=18, pady=(2, 18))
 
+        self.nav_buttons = []
         def nav(label, callback):
-            ctk.CTkButton(
-                sidebar, text=label, command=callback, anchor="w", height=39,
-                corner_radius=8, fg_color="transparent", hover_color=("#2A3B57", "#25344C"),
-                text_color="#E8EEF7",
-            ).pack(fill="x", padx=12, pady=3)
+            button = ctk.CTkButton(
+                sidebar, text=label, command=callback, anchor="w", height=38,
+                corner_radius=8, fg_color="transparent",
+                hover_color=("#2A3B57", "#25344C"), text_color="#E8EEF7",
+            )
+            button.pack(fill="x", padx=9, pady=2)
+            self.nav_buttons.append(button)
 
         nav("Import Data", self.open_import_center)
         nav("Student Management", self.open_student_management)
@@ -89,76 +108,189 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Points Entry", self.open_event_results)
         nav("Winners & Results", self.open_event_results)
         nav("College Details", lambda: self.search_entry.focus_set())
-        spacer = ctk.CTkFrame(sidebar, fg_color="transparent")
-        spacer.pack(fill="both", expand=True)
-        ctk.CTkLabel(sidebar, text="OFFLINE DESKTOP\nSQLite · Local data", justify="left", text_color="#AAB7CA").pack(anchor="w", padx=22, pady=20)
+        ctk.CTkLabel(sidebar, text="OFFLINE DESKTOP\nSQLite · Local data",
+                     justify="left", text_color="#AAB7CA").pack(
+                         side="bottom", anchor="w", padx=18, pady=18)
 
         content = ctk.CTkFrame(shell, fg_color="transparent")
-        content.pack(side="left", fill="both", expand=True, padx=24, pady=20)
+        content.grid(row=0, column=1, sticky="nsew", padx=18, pady=16)
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_rowconfigure(2, weight=1)
+
         top = ctk.CTkFrame(content, fg_color="transparent")
-        top.pack(fill="x", pady=(0, 14))
-        ctk.CTkLabel(top, text="Meet Control Centre", font=ctk.CTkFont(size=27, weight="bold")).pack(side="left")
-        ctk.CTkButton(top, text="ADD POINTS", command=self.open_event_results, width=160, height=40, corner_radius=9, font=ctk.CTkFont(size=13, weight="bold")).pack(side="right", padx=(10, 0))
-        ctk.CTkLabel(top, text="29th Inter Polytechnic Sports & Games Meet", text_color=("gray40", "gray70")).pack(side="right", padx=8)
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        top.grid_columnconfigure(0, weight=1)
+        self.dashboard_title = ctk.CTkLabel(
+            top, text="Meet Control Centre",
+            font=ctk.CTkFont(size=26, weight="bold"))
+        self.dashboard_title.grid(row=0, column=0, sticky="w")
+        self.add_points_button = ctk.CTkButton(
+            top, text="ADD POINTS", command=self.open_event_results,
+            width=145, height=39, corner_radius=9,
+            font=ctk.CTkFont(size=12, weight="bold"))
+        self.add_points_button.grid(row=0, column=2, sticky="e", padx=(8, 0))
+        self.meet_subtitle = ctk.CTkLabel(
+            top, text="29th Inter Polytechnic Sports & Games Meet",
+            text_color=("gray40", "gray70"))
+        self.meet_subtitle.grid(row=0, column=1, sticky="e")
 
         cards = ctk.CTkFrame(content, fg_color="transparent")
-        cards.pack(fill="x", pady=(0, 14))
+        cards.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        self.stat_cards = []
         self.college_stat = self._stat_card(cards, "COLLEGES", "0", 0)
         self.participant_stat = self._stat_card(cards, "PARTICIPANTS", "0", 1)
         self.assignment_stat = self._stat_card(cards, "EVENT ENTRIES", "0", 2)
         self.result_stat = self._stat_card(cards, "RESULT AWARDS", "0", 3)
 
         body = ctk.CTkFrame(content, fg_color="transparent")
-        body.pack(fill="both", expand=True)
+        body.grid(row=2, column=0, sticky="nsew")
+        body.grid_rowconfigure(0, weight=1)
+        body.grid_columnconfigure(0, weight=1)
+
         left = ctk.CTkFrame(body)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        left.grid_rowconfigure(1, weight=1)
+        left.grid_columnconfigure(0, weight=1)
         toolbar = ctk.CTkFrame(left, fg_color="transparent")
-        toolbar.pack(fill="x", padx=12, pady=12)
-        ctk.CTkLabel(toolbar, text="Participating Colleges", font=ctk.CTkFont(size=19, weight="bold")).pack(side="left")
-        self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search colleges…", width=220)
-        self.search_entry.pack(side="right")
+        toolbar.grid(row=0, column=0, sticky="ew", padx=12, pady=12)
+        toolbar.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(toolbar, text="Participating Colleges",
+                     font=ctk.CTkFont(size=18, weight="bold")).grid(
+                         row=0, column=0, sticky="w")
+        self.search_entry = ctk.CTkEntry(
+            toolbar, placeholder_text="Search colleges…", width=220)
+        self.search_entry.grid(row=0, column=1, sticky="e")
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_colleges())
+
         table_frame = ctk.CTkFrame(left)
-        table_frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        table_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
+        table_frame.grid_rowconfigure(0, weight=1)
+        table_frame.grid_columnconfigure(0, weight=1)
         columns = ("code", "name", "district", "strength", "contact", "phone")
-        self.table = ttk.Treeview(table_frame, columns=columns, show="headings", height=16)
+        self.table = ttk.Treeview(table_frame, columns=columns, show="headings",
+                                  height=12)
         headings = {
-            "code": ("Code", 85), "name": ("College", 220), "district": ("District", 120),
-            "strength": ("Strength", 85), "contact": ("Coordinator", 140), "phone": ("Phone", 115),
+            "code": ("Code", 85), "name": ("College", 220),
+            "district": ("District", 120), "strength": ("Strength", 85),
+            "contact": ("Coordinator", 140), "phone": ("Phone", 115),
         }
         for column, (label, width) in headings.items():
             self.table.heading(column, text=label)
-            self.table.column(column, width=width, minwidth=65, anchor="w")
-        scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
-        self.table.configure(yscrollcommand=scrollbar.set)
-        self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
-        scrollbar.pack(side="right", fill="y", padx=(0, 8), pady=8)
+            self.table.column(column, width=width, minwidth=60,
+                              anchor="w", stretch=True)
+        vertical = ttk.Scrollbar(table_frame, orient="vertical",
+                                 command=self.table.yview)
+        horizontal = ttk.Scrollbar(table_frame, orient="horizontal",
+                                   command=self.table.xview)
+        self.table.configure(yscrollcommand=vertical.set,
+                             xscrollcommand=horizontal.set)
+        self.table.grid(row=0, column=0, sticky="nsew", padx=(7, 0), pady=(7, 0))
+        vertical.grid(row=0, column=1, sticky="ns", padx=(0, 7), pady=(7, 0))
+        horizontal.grid(row=1, column=0, sticky="ew", padx=(7, 0), pady=(0, 7))
         self.table.bind("<<TreeviewSelect>>", self.on_select)
 
-        editor = ctk.CTkFrame(body, width=300)
-        editor.pack(side="right", fill="y")
-        editor.pack_propagate(False)
-        ctk.CTkLabel(editor, text="College Details", font=ctk.CTkFont(size=19, weight="bold")).pack(anchor="w", padx=16, pady=(16, 2))
-        ctk.CTkLabel(editor, text="Use the details supplied by the institution.", wraplength=260, text_color=("gray40", "gray70")).pack(anchor="w", padx=16, pady=(0, 10))
+        editor = ctk.CTkFrame(body, width=290)
+        editor.grid(row=0, column=1, sticky="ns")
+        editor.grid_propagate(False)
+        ctk.CTkLabel(editor, text="College Details",
+                     font=ctk.CTkFont(size=18, weight="bold")).pack(
+                         anchor="w", padx=14, pady=(14, 2))
+        ctk.CTkLabel(
+            editor, text="Use the details supplied by the institution.",
+            wraplength=245, justify="left",
+            text_color=("gray40", "gray70")).pack(
+                anchor="w", padx=14, pady=(0, 8))
         self.entries = {}
         for key, label in COLLEGE_FORM_FIELDS:
-            ctk.CTkLabel(editor, text=label).pack(anchor="w", padx=16, pady=(7, 1))
-            entry = ctk.CTkEntry(editor, placeholder_text=label, height=35)
-            entry.pack(fill="x", padx=16)
+            ctk.CTkLabel(editor, text=label).pack(
+                anchor="w", padx=14, pady=(6, 1))
+            entry = ctk.CTkEntry(editor, placeholder_text=label, height=34)
+            entry.pack(fill="x", padx=14)
             self.entries[key] = entry
-        ctk.CTkButton(editor, text="Save College", command=self.save_college, height=39).pack(fill="x", padx=16, pady=(18, 6))
-        ctk.CTkButton(editor, text="Clear Form", command=self.clear_form, height=35, fg_color=("gray75", "gray25"), text_color=("gray10", "gray95")).pack(fill="x", padx=16, pady=4)
-        ctk.CTkButton(editor, text="Deactivate Selected", command=self.deactivate_selected, height=35, fg_color="#9B3B45", hover_color="#7C2E36").pack(fill="x", padx=16, pady=4)
-        ctk.CTkLabel(editor, text="Selecting a college loads its details for editing. Deactivation preserves historical records.", wraplength=260, text_color=("gray40", "gray70")).pack(anchor="w", padx=16, pady=(14, 8))
+        ctk.CTkButton(editor, text="Save College", command=self.save_college,
+                      height=38).pack(fill="x", padx=14, pady=(14, 5))
+        ctk.CTkButton(
+            editor, text="Clear Form", command=self.clear_form, height=34,
+            fg_color=("gray75", "gray25"),
+            text_color=("gray10", "gray95")).pack(fill="x", padx=14, pady=4)
+        ctk.CTkButton(
+            editor, text="Deactivate Selected", command=self.deactivate_selected,
+            height=34, fg_color="#9B3B45",
+            hover_color="#7C2E36").pack(fill="x", padx=14, pady=4)
+        ctk.CTkLabel(
+            editor,
+            text="Selecting a college loads its details for editing. Deactivation preserves historical records.",
+            wraplength=245, justify="left",
+            text_color=("gray40", "gray70")).pack(
+                anchor="w", padx=14, pady=(10, 8))
+
+        # Reflow panels and cards at breakpoints as the user resizes the
+        # window or moves it between monitors.
+        self.bind("<Configure>", self._on_dashboard_resize, add="+")
+        self.after(100, self._apply_responsive_layout)
+
+    def _on_dashboard_resize(self, event):
+        if event.widget is self:
+            self._apply_responsive_layout()
+
+    def _apply_responsive_layout(self):
+        if not self.winfo_exists() or not hasattr(self, "stat_cards"):
+            return
+        width = self.winfo_width()
+        compact = width < 1050
+        narrow = width < 850
+
+        sidebar_width = 145 if narrow else (175 if compact else 205)
+        self.sidebar.configure(width=sidebar_width)
+        self.dashboard_title.configure(
+            font=ctk.CTkFont(size=21 if narrow else (23 if compact else 26)))
+        self.search_entry.configure(width=155 if narrow else (185 if compact else 220))
+        self.add_points_button.configure(width=112 if narrow else 145)
+
+        # Four cards on wide screens; a two-column grid on compact screens.
+        for index, card in enumerate(self.stat_cards):
+            card.grid_forget()
+            columns = 2 if compact else 4
+            row, column = divmod(index, columns)
+            card.grid(row=row, column=column, sticky="ew",
+                      padx=(0 if column == 0 else 7, 0), pady=4)
+        for column in range(4):
+            self.stat_cards[0].master.grid_columnconfigure(
+                column, weight=1 if (not compact or column < 2) else 0)
+
+        body = self.table.master.master
+        if compact:
+            body.grid_columnconfigure(0, weight=1)
+            body.grid_columnconfigure(1, weight=0)
+            body.grid_rowconfigure(0, weight=3)
+            body.grid_rowconfigure(1, weight=2)
+            self.table.master.master.grid_slaves(row=0, column=1)
+            editor = body.grid_slaves(row=0, column=1)
+            if editor:
+                editor[0].grid_forget()
+                editor[0].grid(row=1, column=0, sticky="ew", pady=(10, 0))
+                editor[0].configure(width=max(280, width - sidebar_width - 55))
+        else:
+            body.grid_columnconfigure(0, weight=1)
+            body.grid_columnconfigure(1, weight=0)
+            body.grid_rowconfigure(0, weight=1)
+            editor = body.grid_slaves(row=1, column=0)
+            if editor:
+                editor[0].grid_forget()
+                editor[0].grid(row=0, column=1, sticky="ns")
+                editor[0].configure(width=290)
 
     def _stat_card(self, parent, label, value, column):
-        card = ctk.CTkFrame(parent, height=86)
-        card.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 0), pady=0)
+        card = ctk.CTkFrame(parent, height=82)
         card.grid_propagate(False)
-        ctk.CTkLabel(card, text=label, font=ctk.CTkFont(size=10, weight="bold"), text_color=("gray45", "gray65")).pack(anchor="w", padx=14, pady=(12, 0))
-        number = ctk.CTkLabel(card, text=value, font=ctk.CTkFont(size=25, weight="bold"))
-        number.pack(anchor="w", padx=14)
-        parent.grid_columnconfigure(column, weight=1)
+        ctk.CTkLabel(
+            card, text=label, font=ctk.CTkFont(size=10, weight="bold"),
+            text_color=("gray45", "gray65")).pack(
+                anchor="w", padx=13, pady=(10, 0))
+        number = ctk.CTkLabel(
+            card, text=value, font=ctk.CTkFont(size=24, weight="bold"))
+        number.pack(anchor="w", padx=13)
+        self.stat_cards.append(card)
         return number
 
     def open_import_center(self):
