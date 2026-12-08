@@ -19,6 +19,8 @@ from ipsgm.database.connection import get_connection
 from ipsgm.config import get_database_path
 from ipsgm.services.database_backup_service import DatabaseBackupService
 from ipsgm.services.local_mapping_assistant import LocalMappingAssistant, LocalModelError
+from ipsgm.ui.import_center import ImportCenterWindow
+from ipsgm.ui.ai_settings import AIAssistantSettingsWindow, load_ai_settings
 
 COLLEGE_FORM_FIELDS = (
     ("college_code", "College code"),
@@ -77,7 +79,10 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 text_color="#E8EEF7",
             ).pack(fill="x", padx=12, pady=3)
 
-        nav("Import Data", self.inspect_excel_workbook)
+        nav("Import Data", self.open_import_center)
+        nav("Student Management", self.open_student_management)
+        nav("Staff Management", self.open_staff_management)
+        nav("AI Assistant Settings", self.open_ai_settings)
         nav("Money Calculator", self.open_fee_summary)
         nav("Room Allocation", self.open_room_management)
         nav("Chest Number Allocation", self.open_assignments)
@@ -155,6 +160,12 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         number.pack(anchor="w", padx=14)
         parent.grid_columnconfigure(column, weight=1)
         return number
+
+    def open_import_center(self):
+        ImportCenterWindow(self)
+
+    def open_ai_settings(self):
+        AIAssistantSettingsWindow(self)
 
     def open_student_management(self):
         StudentManagementWindow(self)
@@ -336,13 +347,18 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             sheet = selected_data()
             columns = sheet["source_columns"]
             rows = sheet["source_rows"][:5]
-            model_id = "ggml-org/Qwen3.5-0.8B-GGUF"
-            ai_status.configure(text="Asking local model…")
+            ai_settings = load_ai_settings()
+            if not ai_settings.get("enabled", True):
+                messagebox.showinfo("AI Assistant disabled", "Enable AI-assisted column mapping in AI Assistant Settings first.", parent=dialog)
+                return
+            model_id = ai_settings["model"]
+            ai_status.configure(text=f"Asking local model: {model_id}…")
             ai_button.configure(state="disabled")
 
             def worker():
                 try:
-                    suggestions = LocalMappingAssistant().suggest(columns, rows, model_id)
+                    assistant = LocalMappingAssistant(endpoint=ai_settings['endpoint'], timeout=int(ai_settings['timeout_seconds']))
+                    suggestions = assistant.suggest(columns, rows, model_id)
                     dialog.after(0, lambda: apply_ai_suggestions(suggestions))
                 except LocalModelError as exc:
                     error_message = str(exc)
