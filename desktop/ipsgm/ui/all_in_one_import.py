@@ -209,7 +209,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     parent=self)
                 return
             fallback = LocalMappingAssistant._fallback_sheet_analysis(
-                selected_sheet["source_columns"])
+                selected_sheet["source_columns"], dataset_type=self.expected_dataset)
             analysis = {
                 "dataset_type": self.expected_dataset,
                 "mappings": fallback["mappings"],
@@ -263,7 +263,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         for sheet, analysis in analyzed:
             item = {"sheet": sheet, **analysis}
             if self.expected_dataset:
-                fallback = LocalMappingAssistant._fallback_sheet_analysis(sheet["source_columns"])
+                fallback = LocalMappingAssistant._fallback_sheet_analysis(
+                    sheet["source_columns"], dataset_type=self.expected_dataset)
                 item["dataset_type"] = self.expected_dataset
                 item["mappings"] = fallback["mappings"]
                 item["confidence"] = fallback["confidence"]
@@ -373,8 +374,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     kind = self.expected_dataset
                     type_variable.set(DATASET_LABELS[kind])
                 current["dataset_type"] = kind
-                fallback = LocalMappingAssistant._fallback_sheet_analysis(current["sheet"]["source_columns"])
-                current["mappings"] = fallback["mappings"] if fallback["dataset_type"] == kind else []
+                fallback = LocalMappingAssistant._fallback_sheet_analysis(
+                    current["sheet"]["source_columns"], dataset_type=kind)
+                current["mappings"] = fallback["mappings"]
                 current["confidence"] = fallback["confidence"] if current["mappings"] else 0.0
                 confidence.configure(text=f"Header confidence: {round(float(current['confidence']) * 100)}%")
                 reason.configure(text="Dataset type changed manually; mappings were re-evaluated from column headers.")
