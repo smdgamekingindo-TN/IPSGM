@@ -1323,6 +1323,7 @@ class EventResultsWindow(WorkspaceWindow):
                 rows = EventPointsService(connection).list_event_results(
                     competition_level=self.level_var.get(),
                     event_id=event_id,
+                    college_id=college_id,
                 )
             self.results_table.delete(*self.results_table.get_children())
             for index, row in enumerate(rows, start=1):
