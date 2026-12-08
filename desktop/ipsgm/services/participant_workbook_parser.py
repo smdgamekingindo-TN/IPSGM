@@ -114,7 +114,7 @@ class ParticipantWorkbookParser:
         self.alias_store.write_text(json.dumps(custom, ensure_ascii=False, indent=2), encoding="utf-8")
         self._load_custom_aliases()
 
-    def inspect(self, path: str | Path, scan_rows: int = 30) -> dict[str, Any]:
+    def inspect(self, path: str | Path, scan_rows: int = 30, header_row_overrides: dict[str, int] | None = None) -> dict[str, Any]:
         source = Path(path)
         if source.suffix.lower() not in {".xlsx", ".xlsm"}:
             raise ValueError("Only .xlsx and .xlsm workbooks are supported.")
@@ -160,7 +160,19 @@ class ParticipantWorkbookParser:
                     raise ValueError(
                         f"Worksheet '{ws.title}' exceeds the {MAX_ROWS}-row import limit."
                     )
-                header = self._find_header(ws, scan_rows)
+                override = (header_row_overrides or {}).get(ws.title)
+                if override is not None:
+                    if not isinstance(override, int) or isinstance(override, bool) or override < 1 or override > MAX_ROWS:
+                        raise ValueError(f"Worksheet '{ws.title}': header row must be between 1 and {MAX_ROWS}.")
+                    values = next(ws.iter_rows(min_row=override, max_row=override, max_col=MAX_COLUMNS, values_only=True), ())
+                    headers = [str(value).strip() if value is not None else "" for value in values]
+                    score = len({m.target_field for m in self.suggest_mappings(headers)})
+                    nonempty = sum(bool(value) for value in headers)
+                    if nonempty < 2:
+                        raise ValueError(f"Worksheet '{ws.title}': selected header row {override} is empty or has fewer than two columns.")
+                    header = (override, headers, score, nonempty)
+                else:
+                    header = self._find_header(ws, scan_rows)
                 if header is None:
                     sheets.append({"sheet": ws.title, "status": "no_table_detected", "header_row": None, "columns": [], "records": []})
                     continue
