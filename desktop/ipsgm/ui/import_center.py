@@ -126,36 +126,21 @@ class ImportCenterWindow(ctk.CTkToplevel):
             self.master_app.refresh_colleges()
 
     def choose_file(self, kind: str):
-        if kind == "student":
-            self.close()
-            self.master_app.inspect_excel_workbook()
+        # All one-file imports use the same reviewed workbook workflow as
+        # All-in-One: sheet selection, dataset classification, mapping,
+        # preview, validation and explicit import confirmation.
+        expected = {
+            "college": "colleges",
+            "student": "students",
+            "staff": "staff",
+            "room": "rooms",
+            "points": "points",
+        }.get(kind)
+        if not expected:
+            messagebox.showerror("Import type error", "Unsupported import type.", parent=self)
             return
-        path = filedialog.askopenfilename(
-            parent=self,
-            title=f"Select {kind.title()} Excel file",
-            filetypes=[("Excel workbooks", "*.xlsx *.xlsm")],
-        )
-        if not path:
-            return
-        try:
-            sheet_name, headers, records = _read_sheet(path)
-            if kind == "college":
-                outcome = self._import_colleges(records)
-            elif kind == "staff":
-                outcome = self._import_staff(records)
-            elif kind == "room":
-                outcome = self._import_rooms(records)
-            elif kind == "points":
-                outcome = self._import_points(records)
-            else:
-                raise ValueError("Unsupported import type.")
-            messagebox.showinfo(
-                f"{kind.title()} import completed",
-                f"File: {Path(path).name}\nWorksheet: {sheet_name}\nRows read: {len(records)}\nImported/updated: {outcome['imported']}\nSkipped: {outcome['skipped']}",
-                parent=self,
-            )
-        except Exception as exc:
-            messagebox.showerror(f"{kind.title()} import failed", str(exc), parent=self)
+        self.all_in_one_window = AllInOneWorkbookWindow(
+            self, handlers=self, expected_dataset=expected)
 
     def _import_colleges(self, records):
         service = CollegeService()
