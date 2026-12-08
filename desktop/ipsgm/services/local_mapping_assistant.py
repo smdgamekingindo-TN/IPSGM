@@ -155,8 +155,6 @@ class LocalMappingAssistant:
                 "gender": ("gender", "sex"), "date_of_birth": ("dob", "date of birth"),
                 "year_or_branch": ("year", "branch", "department"),
                 "college_code": ("college code", "institution code"),
-                "college_name": ("college name", "name of college", "institution name", "polytechnic name"),
-                "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "event_name": ("event", "event name", "game", "sports"),
                 "mobile": ("mobile", "phone", "contact number"),
@@ -164,6 +162,7 @@ class LocalMappingAssistant:
             "staff": {
                 "full_name": ("staff name", "faculty name", "employee name", "full name"),
                 "college_code": ("college code", "institution code"),
+                "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "staff_code": ("staff code", "employee id", "cfms id"),
                 "gender": ("gender", "sex"), "designation": ("designation", "role"),
                 "mobile": ("mobile", "phone"), "staff_category": ("staff category", "category"),
@@ -177,6 +176,7 @@ class LocalMappingAssistant:
             },
             "points": {
                 "college_code": ("college code", "institution code"),
+                "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "pin_number": ("participant pin", "pin", "pin number"),
                 "event_name": ("event", "event name", "game"),
                 "score": ("score", "points", "numerical score"),
@@ -199,10 +199,12 @@ class LocalMappingAssistant:
                 "colleges": {"college_code", "name"},
                 "students": {"pin_number", "participant_name"},
                 "staff": {"full_name"},
-                "rooms": {"college_code", "room_number", "capacity"},
-                "points": {"college_code", "pin_number", "event_name", "score"},
+                "rooms": {"room_number", "capacity"},
+                "points": {"pin_number", "event_name", "score"},
             }[kind]
             scores[kind] = len(mapped & required) / len(required)
+            if kind in {"staff", "rooms", "points"} and not ({"college_code", "college_name"} & mapped):
+                scores[kind] = 0.0
             candidates[kind] = mapping
         best = max(scores, key=scores.get)
         if scores[best] < 0.66:
