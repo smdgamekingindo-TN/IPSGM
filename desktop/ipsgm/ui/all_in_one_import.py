@@ -34,15 +34,16 @@ IMPORT_ORDER = {"colleges": 0, "students": 1, "staff": 2, "rooms": 3, "points": 
 class AllInOneWorkbookWindow(ctk.CTkToplevel):
     """AI-assisted multi-sheet workbook classification, mapping, review and import."""
 
-    def __init__(self, master, handlers):
+    def __init__(self, master, handlers, expected_dataset=None):
         super().__init__(master)
         self.handlers = handlers
+        self.expected_dataset = expected_dataset
         self.master_app = handlers.master_app
         self.result = None
         self.path = None
         self.sheet_results = []
         self.include_vars = {}
-        self.title("IPSGM · All-in-One Excel Import")
+        self.title("IPSGM · Workbook Import" if expected_dataset else "IPSGM · All-in-One Excel Import")
         fit_window(self, 1080, 780, 500, 380)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.transient(master)
