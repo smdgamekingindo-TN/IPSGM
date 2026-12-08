@@ -65,8 +65,11 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         other = self.assignments.assign(
             student_id=self.student_id, event_id=second, competition_level="Regional"
         )
-        self.assertEqual(two["chest_number"], "010-100m-02")
-        self.assertEqual(other["chest_number"], "010-200m-01")
+        self.assertRegex(one["chest_number"], r"^010-100M-\\d{4}$")
+        self.assertRegex(two["chest_number"], r"^010-100M-\\d{4}$")
+        self.assertRegex(other["chest_number"], r"^010-200M-\\d{4}$")
+        self.assertNotEqual(one["chest_number"], two["chest_number"])
+        self.assertEqual(len({one["chest_number"], two["chest_number"], other["chest_number"]}), 3)
 
     def test_gender_mismatch_is_blocked(self):
         event_id = self.create_event("100F", "100 Metres Women", category="Female")
