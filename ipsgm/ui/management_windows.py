@@ -699,7 +699,6 @@ class FeeSummaryWindow(WorkspaceWindow):
         person_toolbar = ctk.CTkFrame(self, fg_color="transparent")
         person_toolbar.pack(fill="x", padx=20, pady=(0, 5))
         ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection · PIN / Staff ID, name, college, mobile and amount", font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
-        ctk.CTkButton(person_toolbar, text="Mark Selected as Paid", command=self.mark_person_paid, width=175).pack(side="right")
         self.person_total_label = ctk.CTkLabel(person_toolbar, text="Total: ₹0.00", font=ctk.CTkFont(size=15, weight="bold"))
         self.person_total_label.pack(side="right", padx=14)
         person_frame = ctk.CTkFrame(self)
@@ -715,6 +714,13 @@ class FeeSummaryWindow(WorkspaceWindow):
             self.person_table.heading(key, text=label)
             self.person_table.column(key, width=width, minwidth=65)
         self.person_table.pack(fill="both", expand=True, padx=8, pady=8)
+        collection_footer = ctk.CTkFrame(self, fg_color="transparent")
+        collection_footer.pack(fill="x", padx=20, pady=(0, 8))
+        self.person_total_label.pack(in_=collection_footer, side="left", padx=8)
+        ctk.CTkButton(
+            collection_footer, text="Mark Selected as Paid",
+            command=self.mark_person_paid, width=190,
+        ).pack(side="right", padx=8)
         ctk.CTkLabel(
             self,
             text="The PDF provides free, unfurnished accommodation on request; room occupancy is for logistics and adds no fee. Officiating honorarium is a host expense, not a college fee.",
@@ -784,7 +790,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             ))
         total = sum(person["amount"] for person in people)
         paid = sum(person["amount"] for person in people if person["paid"])
-        self.person_total_label.configure(text=f"Total: ₹{total / 100:,.2f} | Paid: ₹{paid / 100:,.2f}")
+        self.person_total_label.configure(text=f"TOTAL DUE: ₹{total / 100:,.2f}   |   PAID: ₹{paid / 100:,.2f}   |   BALANCE: ₹{(total - paid) / 100:,.2f}")
 
     def mark_person_paid(self):
         selected = self.person_table.selection()
