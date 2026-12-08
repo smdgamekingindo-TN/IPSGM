@@ -24,6 +24,59 @@ class EventPointsService:
             return cls.GAMES_POINTS.get(position, 0)
         raise ValueError("Unknown event category.")
 
+    def record_result(self, *, assignment_id: int, place: int,
+                      tied: bool = False, result_note: str | None = None) -> int:
+        """Compatibility path for old placement-based records and qualification history."""
+        if int(place) not in {1, 2, 3, 4}:
+            raise ValueError("Place must be 1st, 2nd, 3rd or 4th.")
+        row = self.connection.execute(
+            """SELECT e.sport_type FROM event_assignments a
+               JOIN events e ON e.id=a.event_id WHERE a.id=?""",
+            (int(assignment_id),),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Select an active participant assignment.")
+        if int(place) == 4 and row["sport_type"] == "games":
+            raise ValueError("The official games points table does not award fourth-place points.")
+        if int(place) == 4 and row["sport_type"] == "athletics" and not tied:
+            raise ValueError("Fourth place in athletics is scored only in case of a tie.")
+        points = self.GAMES_POINTS.get(int(place), 0) if row["sport_type"] == "games" else self.SPORTS_POINTS[int(place)]
+        existing = self.connection.execute(
+            "SELECT id FROM event_result_entries WHERE assignment_id=?",
+            (int(assignment_id),),
+        ).fetchone()
+        if existing:
+            self.connection.execute(
+                """UPDATE event_result_entries
+                   SET place=?, tied=?, points=?, result_note=?, recorded_at=CURRENT_TIMESTAMP
+                   WHERE assignment_id=?""",
+                (int(place), int(bool(tied)), points, result_note, int(assignment_id)),
+            )
+            return int(existing["id"])
+        cursor = self.connection.execute(
+            """INSERT INTO event_result_entries
+               (assignment_id, place, tied, points, result_note)
+               VALUES (?, ?, ?, ?, ?)""",
+            (int(assignment_id), int(place), int(bool(tied)), points, result_note),
+        )
+        return int(cursor.lastrowid)
+
+    def record_results(self, *, assignment_ids: list[int], place: int,
+                       tied: bool = False, result_note: str | None = None) -> list[int]:
+        if not assignment_ids or len(assignment_ids) != len(set(assignment_ids)):
+            raise ValueError("Select unique participant assignments.")
+        self.connection.execute("SAVEPOINT legacy_result_batch")
+        try:
+            ids = [self.record_result(
+                assignment_id=value, place=place, tied=tied, result_note=result_note
+            ) for value in assignment_ids]
+            self.connection.execute("RELEASE SAVEPOINT legacy_result_batch")
+            return ids
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT legacy_result_batch")
+            self.connection.execute("RELEASE SAVEPOINT legacy_result_batch")
+            raise
+
     def record_score(self, *, assignment_id: int, points: int) -> int:
         """Save the operator-entered numeric score for one participant/event."""
         try:
