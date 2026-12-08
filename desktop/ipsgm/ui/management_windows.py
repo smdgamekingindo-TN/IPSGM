@@ -618,7 +618,8 @@ class StaffManagementWindow(WorkspaceWindow):
         self.category_var = tk.StringVar(value="Participating Faculty")
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=1, padx=6, pady=(0, 10))
         ctk.CTkOptionMenu(form, values=["Participating Faculty", "Officiating"], variable=self.category_var, width=190).grid(row=1, column=2, padx=6, pady=(0, 10))
-        ctk.CTkButton(form, text="Save Staff Record", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")\n        ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=1, column=4, padx=6, pady=(0, 10), sticky="w")
+        ctk.CTkButton(form, text="Save Staff Record", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")
+        ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=1, column=4, padx=6, pady=(0, 10), sticky="w")
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
@@ -647,7 +648,8 @@ class StaffManagementWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
-        self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)\n        ctk.CTkButton(toolbar, text="Deactivate Selected", command=self.deactivate_selected_staff, fg_color="#A33B3B", width=155).pack(side="left", padx=6)
+        self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)
+        ctk.CTkButton(toolbar, text="Deactivate Selected", command=self.deactivate_selected_staff, fg_color="#A33B3B", width=155).pack(side="left", padx=6)
 
     def add_staff(self):
         college_id = self.college_options.get(self.college_var.get())
