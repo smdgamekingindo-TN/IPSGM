@@ -19,7 +19,7 @@ class DatabaseFoundationTests(unittest.TestCase):
     def test_initial_schema_and_seed_levels(self):
         with get_connection(self.database_path) as connection:
             applied = run_migrations(connection, self.migrations_dir)
-            self.assertEqual(applied, ["0001_initial_schema.sql", "0002_students_events_eligibility.sql", "0003_participant_import_batches.sql", "0004_operator_event_assignments.sql", "0005_official_event_catalogue_and_limits.sql", "0006_participant_event_preferences.sql", "0007_staff_and_fee_rules.sql", "0008_rooms_and_event_results.sql", "0009_individual_result_entries.sql", "0010_split_singles_doubles_events.sql", "0011_payment_records.sql", "0012_correct_event_catalogue_limits.sql", "0013_direct_numeric_points.sql", "0014_student_approval_status.sql"])
+            self.assertEqual(applied, ["0001_initial_schema.sql", "0002_students_events_eligibility.sql", "0003_participant_import_batches.sql", "0004_operator_event_assignments.sql", "0005_official_event_catalogue_and_limits.sql", "0006_participant_event_preferences.sql", "0007_staff_and_fee_rules.sql", "0008_rooms_and_event_results.sql", "0009_individual_result_entries.sql", "0010_split_singles_doubles_events.sql", "0011_payment_records.sql", "0012_correct_event_catalogue_limits.sql", "0013_direct_numeric_points.sql", "0014_student_approval_status.sql", "0015_staff_approval_status.sql"])
             rows = connection.execute("SELECT code FROM competition_levels ORDER BY id").fetchall()
             self.assertEqual([row["code"] for row in rows], ["REGIONAL", "STATE"])
             self.assertIsNotNone(connection.execute("SELECT name FROM sqlite_master WHERE name='colleges'").fetchone())
@@ -166,7 +166,7 @@ class DatabaseFoundationTests(unittest.TestCase):
 
     def test_migrations_are_idempotent(self):
         with get_connection(self.database_path) as connection:
-            self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 14)
+            self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 15)
             self.assertEqual(run_migrations(connection, self.migrations_dir), [])
 
 
