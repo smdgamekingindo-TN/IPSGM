@@ -474,8 +474,8 @@ class ParticipantAssignmentWindow(WorkspaceWindow):
         self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search PIN, name or chest number", width=230)
         self.search_entry.pack(side="left", padx=6)
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_assignments())
+        ctk.CTkButton(toolbar, text="Allocate Chest Numbers", command=self.allocate_chest_numbers, width=175).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_assignments, width=85).pack(side="left", padx=6)
-        ctk.CTkButton(toolbar, text="Unassign Selected", command=self.unassign_selected, fg_color="#A33B3B", width=140).pack(side="left", padx=6)
         self.count_label = ctk.CTkLabel(toolbar, text="0 assignments")
         self.count_label.pack(side="right")
 
@@ -517,6 +517,49 @@ class ParticipantAssignmentWindow(WorkspaceWindow):
             self.count_label.configure(text=f"{len(rows)} assignments")
         except Exception as exc:
             messagebox.showerror("Assignment list failed", str(exc), parent=self)
+
+    def allocate_chest_numbers(self):
+        college_id = self.college_options.get(self.college_var.get())
+        level = None if self.level_var.get() == "All levels" else self.level_var.get()
+        if college_id is None or level is None:
+            messagebox.showwarning(
+                "Select college and level",
+                "Choose one college and either Regional or State before allocating chest numbers.",
+                parent=self,
+            )
+            return
+        try:
+            with get_connection() as connection:
+                preferences = connection.execute(
+                    """SELECT DISTINCT p.student_id, p.event_id
+                       FROM participant_event_preferences p
+                       JOIN students s ON s.id=p.student_id
+                       WHERE s.college_id=? AND s.is_active=1
+                         AND p.event_id IS NOT NULL
+                         AND p.match_status IN ('MATCHED','ASSIGNED')
+                       ORDER BY p.student_id, p.event_id""",
+                    (college_id,),
+                ).fetchall()
+                service = ParticipantAssignmentService(connection)
+                created = 0
+                skipped = []
+                for item in preferences:
+                    try:
+                        service.assign(
+                            student_id=int(item["student_id"]),
+                            event_id=int(item["event_id"]),
+                            competition_level=level,
+                        )
+                        created += 1
+                    except ValueError as exc:
+                        skipped.append(str(exc))
+            details = f"Created {created} assignment(s) with random chest numbers."
+            if skipped:
+                details += f"\nSkipped: {len(skipped)} record(s).\n" + "\n".join(skipped[:5])
+            messagebox.showinfo("Chest number allocation", details, parent=self)
+            self.refresh_assignments()
+        except Exception as exc:
+            messagebox.showerror("Chest allocation failed", str(exc), parent=self)
 
     def unassign_selected(self):
         selection = self.table.selection()
