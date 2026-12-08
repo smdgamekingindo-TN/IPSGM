@@ -69,6 +69,15 @@ class StudentRepository:
         return cursor.rowcount == 1
 
 
+    def set_approval_status(self, student_id: int, status: str) -> bool:
+        if status not in {"PENDING", "APPROVED", "REJECTED"}:
+            raise ValueError("Invalid student approval status.")
+        cursor = self.connection.execute(
+            "UPDATE students SET approval_status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND is_active=1",
+            (status, student_id),
+        )
+        return cursor.rowcount == 1
+
     def deactivate(self, student_id: int) -> bool:
         cursor = self.connection.execute(
             """UPDATE students SET is_active=0, updated_at=CURRENT_TIMESTAMP
