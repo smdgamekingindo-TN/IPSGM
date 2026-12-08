@@ -8,6 +8,8 @@ import tkinter as tk
 
 import customtkinter as ctk
 
+from ipsgm.ui.window_utils import fit_window
+
 from ipsgm.config import get_data_dir
 
 
@@ -65,21 +67,22 @@ class AIAssistantSettingsWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.master_app = master
         self.title("IPSGM · AI Assistant Configuration")
-        self.geometry("760x590")
-        self.minsize(620, 500)
+        fit_window(self, 760, 590, 540, 420)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.protocol("WM_DELETE_WINDOW", self.close)
         master.withdraw()
         settings = load_ai_settings()
 
-        ctk.CTkLabel(self, text="AI Assistant Configuration", font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=24, pady=(22, 4))
+        content = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        content.pack(fill="both", expand=True)
+        ctk.CTkLabel(content, text="AI Assistant Configuration", font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=24, pady=(22, 4))
         ctk.CTkLabel(
-            self,
+            content,
             text="Configure the local model used for spreadsheet column suggestions. AI suggestions never import data automatically; review mappings before importing.",
             wraplength=700, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 18))
 
-        body = ctk.CTkFrame(self)
+        body = ctk.CTkFrame(content)
         body.pack(fill="both", expand=True, padx=24, pady=(0, 16))
         self.enabled_var = tk.BooleanVar(value=bool(settings["enabled"]))
         ctk.CTkCheckBox(body, text="Enable AI-assisted column mapping", variable=self.enabled_var).pack(anchor="w", padx=18, pady=(18, 12))
@@ -102,7 +105,7 @@ class AIAssistantSettingsWindow(ctk.CTkToplevel):
         self.status_label = ctk.CTkLabel(body, text=f"Settings file: {_settings_path()}", wraplength=680, justify="left", text_color=("gray40", "gray70"))
         self.status_label.pack(anchor="w", padx=18, pady=(18, 8))
 
-        actions = ctk.CTkFrame(self, fg_color="transparent")
+        actions = ctk.CTkFrame(content, fg_color="transparent")
         actions.pack(fill="x", padx=24, pady=(0, 20))
         ctk.CTkButton(actions, text="Save Configuration", command=self.save, width=170).pack(side="left")
         ctk.CTkButton(actions, text="Test Connection", command=self.test_connection, width=150, fg_color="#276749", hover_color="#1F5139").pack(side="left", padx=8)
