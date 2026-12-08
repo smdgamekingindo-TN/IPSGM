@@ -217,18 +217,15 @@ class LocalMappingAssistant:
             })
 
         system_prompt = (
-            "You map spreadsheet columns to a fixed schema. Return JSON only. "
-            "Never invent a column or a target field. If uncertain, use an empty target_field. "
-            "Do not infer eligibility or alter source data."
+            "Map each spreadsheet column to the closest field in the allowed list. "
+            "Return ONLY compact JSON in this exact shape: "
+            '{"mappings":[{"index":0,"target_field":"pin_number","confidence":0.95,"reason":"PIN header"}]}. '
+            "Do not repeat the input, allowed fields, headers, or sample values. "
+            "Use only supplied indexes and allowed field names. Skip uncertain columns."
         )
         user_payload = {
             "allowed_target_fields": allowed_fields,
             "columns": payload_columns,
-            "required_output": {
-                "mappings": [
-                    {"index": 0, "target_field": "participant_name", "confidence": 0.9, "reason": "column label and examples"}
-                ]
-            },
         }
         request_body = {
             "model": model,
@@ -237,7 +234,7 @@ class LocalMappingAssistant:
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
             ],
             "temperature": 0,
-            "max_tokens": 350,
+            "max_tokens": 700,
         }
         request = Request(
             self.endpoint,
