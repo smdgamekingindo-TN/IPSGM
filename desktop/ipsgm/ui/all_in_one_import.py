@@ -212,10 +212,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 kind = current["dataset_type"]
                 fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
-                    "staff": ["college_code", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
-                    "rooms": ["college_code", "room_number", "capacity", "room_type"],
-                    "points": ["college_code", "pin_number", "event_name", "score"],
+                    "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+                    "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
+                    "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
                 existing = {entry["index"]: entry["target_field"] for entry in current["mappings"]}
                 current["_mapping_vars"] = {}
@@ -377,15 +377,50 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         messagebox.showinfo("All-in-one import completed", summary or "No records were imported.", parent=self)
         self.import_button.configure(state="disabled")
 
+    @staticmethod
+    def _college_for_reference(connection, code=None, name=None):
+        code = str(code or "").strip()
+        name = " ".join(str(name or "").split())
+        if code:
+            row = connection.execute(
+                "SELECT id, college_code, name FROM colleges WHERE upper(trim(college_code))=upper(?) AND is_active=1",
+                (code,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"College Code '{code}' does not match an active college.")
+            if name and " ".join(str(row["name"]).split()).casefold() != name.casefold():
+                raise ValueError(
+                    f"College Code '{code}' belongs to '{row['name']}', not the Excel college name '{name}'.")
+            return row
+        if name:
+            rows = connection.execute(
+                "SELECT id, college_code, name FROM colleges WHERE lower(trim(name))=lower(?) AND is_active=1",
+                (name,),
+            ).fetchall()
+            if len(rows) == 1:
+                return rows[0]
+            if len(rows) > 1:
+                raise ValueError(f"College name '{name}' matches multiple active colleges. Add College Code to the Excel file.")
+            raise ValueError(
+                f"College name '{name}' from Excel was not found in the college master list. Import the Colleges sheet first.")
+        return None
+
     def _apply_default_college(self, records):
         default_code = self.college_options.get(self.default_college.get())
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
-        for record in records:
-            if not record.get("college_code"):
-                if not default_code:
-                    raise ValueError("A row is missing College Code. Select a default college or map College Code in the sheet.")
-                record["college_code"] = default_code
+        with get_connection() as connection:
+            for row_number, record in enumerate(records, start=2):
+                college = self._college_for_reference(
+                    connection, record.get("college_code"), record.get("college_name"))
+                if college is None:
+                    if not default_code:
+                        raise ValueError(
+                            f"Row {row_number}: Excel has no College Name or College Code. "
+                            "Add one of those columns or select a default college.")
+                    college = self._college_for_reference(connection, code=default_code)
+                record["college_code"] = college["college_code"]
+                record["college_name"] = college["name"]
         return records
 
     def _import_students(self, item, records):
@@ -394,11 +429,20 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             default_code = self.workbook_college_codes[0]
         validator = ParticipantDataValidator()
         prepared = []
-        for record in records:
-            row = dict(record)
-            if not row.get("college_code"):
-                row["college_code"] = default_code
-            prepared.append(row)
+        with get_connection() as connection:
+            for row_number, record in enumerate(records, start=2):
+                row = dict(record)
+                college = self._college_for_reference(
+                    connection, row.get("college_code"), row.get("college_name"))
+                if college is None and default_code:
+                    college = self._college_for_reference(connection, code=default_code)
+                if college is None:
+                    raise ValueError(
+                        f"Student worksheet '{item['sheet']['sheet']}', row {row_number}: "
+                        "College Name or College Code is missing in Excel and no default college was selected.")
+                row["college_code"] = college["college_code"]
+                row["college_name"] = college["name"]
+                prepared.append(row)
         validation = validator.validate(prepared)
         grouped = {}
         invalid_by_college = {}
@@ -406,14 +450,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for checked in validation["records"]:
                 record = checked["record"]
                 code = str(record.get("college_code") or "").strip()
-                college = connection.execute(
-                    "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
-                    (code,),
-                ).fetchone() if code else None
+                college = self._college_for_reference(
+                    connection, code, record.get("college_name"))
                 if college is None:
                     raise ValueError(
-                        f"Student worksheet '{item['sheet']['sheet']}' contains missing or unknown College Code '{code}'. "
-                        "Import the Colleges sheet first or select a valid default college.")
+                        f"Student worksheet '{item['sheet']['sheet']}' contains a row without a resolvable college.")
                 college_id = int(college["id"])
                 if checked["errors"]:
                     invalid_by_college[college_id] = invalid_by_college.get(college_id, 0) + 1
