@@ -72,7 +72,10 @@ class StudentManagementWindow(WorkspaceWindow):
         ctk.CTkLabel(self, text="Participant Management", font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w", padx=20, pady=(18, 3))
         ctk.CTkLabel(self, text="Manage participant records imported from college workbooks.").pack(anchor="w", padx=20, pady=(0, 12))
 
-        form = ctk.CTkFrame(self)
+        # The participant editor has several fields; keep it horizontally
+        # scrollable on compact displays instead of letting controls overlap.
+        form = ctk.CTkScrollableFrame(
+            self, orientation="horizontal", height=190)
         form.pack(fill="x", padx=20, pady=(0, 12))
         self.college_var = tk.StringVar(value=next(iter(self.college_lookup), ""))
         self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number")
@@ -108,7 +111,9 @@ class StudentManagementWindow(WorkspaceWindow):
         ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B").pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear", command=self.clear_form, fg_color="gray").pack(side="left", padx=4)
 
-        toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        toolbar = ctk.CTkScrollableFrame(
+            self, orientation="horizontal", height=58,
+            fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
         self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search PIN or participant name", width=320)
         self.search_entry.pack(side="left")
