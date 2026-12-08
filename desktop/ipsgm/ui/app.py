@@ -10,7 +10,7 @@ except ImportError:
     ctk = None
 
 from ipsgm.services.college_service import CollegeService
-from ipsgm.ui.management_windows import FeeSummaryWindow, PaymentManagementWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow
+from ipsgm.ui.management_windows import FeeSummaryWindow, PaymentManagementWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow, ChestNumberAllocatorWindow
 from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
@@ -102,6 +102,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
         nav("Import Data", self.open_import_center)
         nav("Student Management", self.open_student_management)
+        nav("Chest Number Allocator", self.open_chest_number_allocator)
         nav("Staff Management", self.open_staff_management)
         nav("AI Assistant Settings", self.open_ai_settings)
         nav("Money Calculator", self.open_fee_summary)
@@ -312,6 +313,9 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
     def open_student_management(self):
         StudentManagementWindow(self)
+
+    def open_chest_number_allocator(self):
+        ChestNumberAllocatorWindow(self)
 
     def open_event_preferences(self):
         EventPreferenceReviewWindow(self)
