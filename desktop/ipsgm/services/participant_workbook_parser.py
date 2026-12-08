@@ -16,6 +16,7 @@ from ipsgm.config import get_data_dir
 # Canonical participant fields and common labels seen in registration sheets.
 # This is a starter vocabulary, not a fixed workbook template.
 FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "name": ("college name", "institution", "institute name", "polytechnic name"),
     "pin_number": ("pin", "pin no", "pin number", "student pin", "roll no", "roll number", "enrollment no", "enrolment no", "admission number", "పిన్ నంబర్"),
     "participant_name": ("name", "student name", "name of student", "name of the student", "participant", "participant name", "competitor name", "పేరు"),
     "gender": ("gender", "sex", "boy girl", "boys/girls", "పురుషుడు స్త్రీ"),
