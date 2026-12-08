@@ -22,6 +22,101 @@ class LocalMappingAssistant:
         self.endpoint = endpoint
         self.timeout = timeout
 
+    def analyze_sheet(self, sheet_name: str, columns: list[dict], sample_rows: list[list], model: str) -> dict:
+        """Classify one workbook sheet and map its columns to a supported IPSGM dataset."""
+        schemas = {
+            "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
+            "students": ["college_code", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+            "staff": ["college_code", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+            "rooms": ["college_code", "room_number", "capacity", "room_type"],
+            "points": ["college_code", "pin_number", "event_name", "score"],
+        }
+        payload_columns = []
+        for column in columns:
+            index = int(column["index"])
+            samples = []
+            for row in sample_rows[:4]:
+                if index < len(row):
+                    value = row[index]
+                    if value is not None and str(value).strip():
+                        samples.append(str(value)[:60])
+            payload_columns.append({"index": index, "header": str(column.get("header") or ""), "samples": samples})
+        request_payload = {
+            "sheet_name": str(sheet_name),
+            "supported_datasets": schemas,
+            "columns": payload_columns,
+            "required_output": {
+                "dataset_type": "students",
+                "confidence": 0.95,
+                "mappings": [{"index": 0, "target_field": "participant_name", "confidence": 0.95, "reason": "header and sample values"}],
+                "reason": "brief explanation"
+            }
+        }
+        request_body = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": (
+                    "You are an IPSGM Excel workbook analyser. Classify this worksheet as exactly one supported dataset "
+                    "(colleges, students, staff, rooms, points) or unknown. Map only columns that genuinely exist. "
+                    "Use only fields from the selected dataset schema. Never invent values, columns, or mappings. "
+                    "If uncertain, return unknown or an empty mapping. Return one valid JSON object only."
+                )},
+                {"role": "user", "content": json.dumps(request_payload, ensure_ascii=False)}
+            ],
+            "temperature": 0,
+            "max_tokens": 650,
+        }
+        request = Request(self.endpoint, data=json.dumps(request_body).encode("utf-8"),
+                          headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                response_data = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:700]
+            raise LocalModelError(f"AI server returned HTTP {exc.code}: {detail}") from exc
+        except TimeoutError as exc:
+            raise LocalModelError(f"AI request timed out after {self.timeout} seconds.") from exc
+        except URLError as exc:
+            raise LocalModelError(f"Could not connect to {self.endpoint}: {exc.reason}") from exc
+        except OSError as exc:
+            raise LocalModelError(f"Network error while contacting the AI server: {exc}") from exc
+        try:
+            message = str(response_data["choices"][0]["message"]["content"]).strip()
+            if message.startswith("```"):
+                message = message.split("\\n", 1)[-1]
+                if message.endswith("```"):
+                    message = message[:-3].strip()
+            decoded = json.loads(message)
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            raise LocalModelError("The model did not return valid workbook-analysis JSON.") from exc
+        kind = str(decoded.get("dataset_type") or "unknown").casefold().strip()
+        if kind not in schemas:
+            kind = "unknown"
+        valid_indexes = {int(column["index"]) for column in columns}
+        allowed = set(schemas.get(kind, []))
+        mappings = []
+        used_fields = set()
+        for item in decoded.get("mappings", []):
+            if not isinstance(item, dict):
+                continue
+            try:
+                index = int(item.get("index"))
+                field = str(item.get("target_field") or "")
+                confidence = max(0.0, min(1.0, float(item.get("confidence", 0))))
+            except (TypeError, ValueError):
+                continue
+            if index not in valid_indexes or field not in allowed or field in used_fields:
+                continue
+            mappings.append({"index": index, "target_field": field, "confidence": confidence,
+                             "reason": str(item.get("reason") or "")[:160]})
+            used_fields.add(field)
+        try:
+            confidence = max(0.0, min(1.0, float(decoded.get("confidence", 0))))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        return {"dataset_type": kind, "confidence": confidence, "mappings": mappings,
+                "reason": str(decoded.get("reason") or "")[:240]}
+
     def suggest(self, columns: list[dict], sample_rows: list[list], model: str) -> list[dict]:
         allowed_fields = list(FIELD_ALIASES)
         payload_columns = []
