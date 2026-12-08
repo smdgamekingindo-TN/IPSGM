@@ -22,6 +22,18 @@ from ipsgm.ui.window_utils import fit_window
 
 
 
+def _add_horizontal_scrollbar(tree, parent):
+    """Add horizontal scrolling without changing the existing vertical scrollbar."""
+    try:
+        tree.pack_forget()
+        horizontal = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
+        tree.configure(xscrollcommand=horizontal.set)
+        horizontal.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+        tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+    except tk.TclError:
+        pass
+
+
 class WorkspaceWindow(ctk.CTkToplevel):
     """Single-workspace navigation: hide the dashboard and restore it on Back/close."""
 
@@ -140,6 +152,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
         self.table.bind("<<TreeviewSelect>>", self.on_student_selected)
 
     def _bool_value(self, value):
@@ -338,6 +351,7 @@ class EventManagementWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
 
     def refresh_events(self):
         if not hasattr(self, "table"):
@@ -427,6 +441,7 @@ class ImportHistoryWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
 
     def refresh_batches(self):
         selected_college = self.college_options.get(self.college_var.get())
@@ -503,6 +518,7 @@ class ParticipantAssignmentWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
 
     def refresh_assignments(self):
         college_id = self.college_options.get(self.college_var.get())
@@ -649,6 +665,7 @@ class StaffManagementWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
         self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)
         ctk.CTkButton(toolbar, text="Deactivate Selected", command=self.deactivate_selected_staff, fg_color="#A33B3B", width=155).pack(side="left", padx=6)
 
@@ -1049,6 +1066,8 @@ class PaymentManagementWindow(WorkspaceWindow):
             self.receipt_table.heading(key, text=label)
             self.receipt_table.column(key, width=width, minwidth=75)
         self.receipt_table.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        _add_horizontal_scrollbar(self.balance_table, body)
+        _add_horizontal_scrollbar(self.receipt_table, body)
 
     def _selected_college_id(self):
         return self.college_options.get(self.college_var.get())
@@ -1235,6 +1254,7 @@ class RoomManagementWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
 
     def add_room(self):
         host_id = self.college_options.get(self.host_var.get())
@@ -1306,8 +1326,7 @@ class EventResultsWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Points Entry & Winners")
-        self.geometry("1180x760")
-        self.minsize(760, 500)
+        fit_window(self, 1180, 760, 520, 380)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"]
@@ -1375,6 +1394,7 @@ class EventResultsWindow(WorkspaceWindow):
             self.participant_table.heading(key, text=label)
             self.participant_table.column(key, width=width, minwidth=70)
         self.participant_table.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        _add_horizontal_scrollbar(self.participant_table, entry)
         self.participant_table.bind("<<TreeviewSelect>>", self.on_participant_selected)
         controls = ctk.CTkFrame(entry, fg_color="transparent")
         controls.pack(fill="x", padx=12, pady=(0, 12))
@@ -1403,6 +1423,7 @@ class EventResultsWindow(WorkspaceWindow):
             self.results_table.heading(key, text=label)
             self.results_table.column(key, width=width, minwidth=60)
         self.results_table.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        _add_horizontal_scrollbar(self.results_table, results)
 
     def on_participant_selected(self, _event=None):
         selected = self.participant_table.selection()
@@ -1537,6 +1558,7 @@ class EventPreferenceReviewWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        _add_horizontal_scrollbar(self.table, frame)
 
     def refresh_preferences(self):
         status = None if self.status_var.get() == "All" else self.status_var.get()
