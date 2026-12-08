@@ -166,9 +166,9 @@ class StudentManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "approval")
+        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "events", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
-        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "approval": ("Approval", 110)}
+        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "events": ("Events", 220), "approval": ("Approval", 110)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -446,12 +446,12 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile", "approval")
+        columns = ("name", "college", "gender", "category", "designation", "mobile", "events", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
-            ("designation", "Designation", 160), ("mobile", "Mobile", 130), ("approval", "Approval", 110),
+            ("designation", "Designation", 160), ("mobile", "Mobile", 130), ("events", "Events", 220), ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
