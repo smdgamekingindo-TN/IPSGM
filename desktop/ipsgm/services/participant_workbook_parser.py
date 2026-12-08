@@ -22,6 +22,19 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "college_code": ("college code", "institution code", "college id", "institution id"),
     "event_name": ("event", "game", "sports", "sport", "event name", "game name", "discipline", "పోటీ"),
     "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
+    # Shared IPSGM workbook fields used by the multi-sheet importer.
+    "full_name": ("staff name", "faculty name", "employee name", "full name", "name of staff"),
+    "staff_code": ("staff code", "employee id", "staff id", "cfms id"),
+    "designation": ("designation", "job title"),
+    "staff_category": ("staff category", "employee category"),
+    "room_number": ("room number", "room no", "room"),
+    "capacity": ("capacity", "room capacity", "room limit"),
+    "room_type": ("room type", "accommodation type"),
+    "score": ("score", "points", "numerical score"),
+    "district": ("district",),
+    "student_strength": ("student strength", "total strength"),
+    "contact_person": ("contact person", "coordinator"),
+    "contact_phone": ("contact phone", "coordinator phone"),
 }
 
 REQUIRED_FIELDS = ("participant_name", "pin_number")
