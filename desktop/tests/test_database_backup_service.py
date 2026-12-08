@@ -79,14 +79,20 @@ class DatabaseBackupServiceTests(unittest.TestCase):
                 continue
             shutil.copy2(migration, old_dir / migration.name)
         old_backup = Path(self.temp_dir.name) / "old-backup.sqlite3"
-        with sqlite3.connect(old_backup) as connection:
+        connection = sqlite3.connect(old_backup)
+        try:
             connection.row_factory = sqlite3.Row
             run_migrations(connection, old_dir)
             connection.execute(
                 "INSERT INTO colleges (college_code, name) VALUES ('030', 'Old Backup College')"
             )
+            connection.commit()
+        finally:
+            connection.close()
+
         self.service.restore_backup(old_backup)
-        with sqlite3.connect(self.database_path) as connection:
+        connection = sqlite3.connect(self.database_path)
+        try:
             tables = {
                 row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -97,6 +103,8 @@ class DatabaseBackupServiceTests(unittest.TestCase):
                     "SELECT version FROM schema_migrations"
                 )
             }
+        finally:
+            connection.close()
         self.assertIn("payment_records", tables)
         self.assertIn("0011_payment_records.sql", applied)
         self.assertIn("0015_staff_approval_status.sql", applied)
@@ -104,10 +112,14 @@ class DatabaseBackupServiceTests(unittest.TestCase):
     def test_restore_rejects_backup_with_unknown_future_migration(self):
         future_backup = Path(self.temp_dir.name) / "future-backup.sqlite3"
         self.service.create_backup(future_backup)
-        with sqlite3.connect(future_backup) as connection:
+        connection = sqlite3.connect(future_backup)
+        try:
             connection.execute(
                 "INSERT INTO schema_migrations(version) VALUES ('0099_from_future.sql')"
             )
+            connection.commit()
+        finally:
+            connection.close()
         before = self.college_names(self.database_path)
         with self.assertRaisesRegex(ValueError, "newer or incompatible"):
             self.service.restore_backup(future_backup)
