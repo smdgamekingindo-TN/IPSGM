@@ -378,7 +378,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             top_bar, text="Import Students from Excel",
             font=ctk.CTkFont(size=21, weight="bold"),
         ).pack(side="right")
-        ctk.CTkLabel(dialog_content, text="Map the spreadsheet columns and review the rows. If you map a College Code column, each row is assigned to that college; otherwise the selected source college is applied to every row.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
+        ctk.CTkLabel(dialog_content, text="Map the spreadsheet columns and review the rows. College Name or College Code columns in Excel automatically identify the owning college row by row. The selected source college is only a fallback when neither is present.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
 
         sheet_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
         sheet_bar.pack(fill="x", padx=18, pady=(0, 8))
@@ -390,7 +390,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
         college_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
         college_bar.pack(fill="x", padx=18, pady=(0, 8))
-        ctk.CTkLabel(college_bar, text="Source college (applies to every imported row)").pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(college_bar, text="Fallback college (used only when Excel has no College Name or Code)").pack(side="left", padx=(0, 10))
         college_rows = self.colleges.list_colleges()
         college_options = {
             f"{row['college_code']} · {row['name']}": row["id"] for row in college_rows
@@ -543,9 +543,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
         def import_valid_rows():
             college_id = college_options.get(college_var.get())
-            if college_id is None:
-                messagebox.showwarning("Select college", "Add and select an active college first.", parent=dialog)
-                return
             # Rebuild from current selectors so changed mappings cannot import a stale preview.
             try:
                 current_records = apply_sheet_gender(ParticipantMappingService().map_rows(
@@ -557,8 +554,14 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             except ValueError as exc:
                 messagebox.showerror("Mapping error", str(exc), parent=dialog)
                 return
-            if college_id is None:
-                messagebox.showwarning("Select default college", "Select a default college for rows that do not contain a College Code.", parent=dialog)
+            has_row_college = any(
+                item["record"].get("college_code") or item["record"].get("college_name")
+                for item in validation["records"])
+            if college_id is None and not has_row_college:
+                messagebox.showwarning(
+                    "Select fallback college",
+                    "This Excel file has no College Name or College Code values. Select a fallback college.",
+                    parent=dialog)
                 return
             valid_records = [item["record"] for item in validation["records"] if not item["errors"]]
             invalid_count = validation["summary"]["invalid"]
@@ -568,10 +571,10 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             warnings = validation["summary"]["warnings"]
             confirmed = messagebox.askyesno(
                 "Confirm participant import",
-                f"Default college: {college_var.get()}\nWorksheet: {selected_data()['sheet']}\n"
+                f"Fallback college: {college_var.get()}\nWorksheet: {selected_data()['sheet']}\n"
                 f"Valid rows: {len(valid_records)}\nInvalid rows skipped: {invalid_count}\n"
                 f"Rows with warnings: {warnings}\n\n"
-                "A mapped College Code overrides the default college for that row. Existing PINs will be skipped. Import?",
+                "College Name or College Code from each Excel row takes priority. The fallback college is used only when both are missing. Existing PINs will be skipped. Import?",
                 parent=dialog,
             )
             if not confirmed:
@@ -584,15 +587,36 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                     for item in validation["records"]:
                         record = item["record"]
                         code = str(record.get("college_code") or "").strip()
+                        name = " ".join(str(record.get("college_name") or "").split())
                         target_college_id = college_id
+                        college_row = None
                         if code:
                             college_row = connection.execute(
-                                "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
+                                "SELECT id, name FROM colleges WHERE upper(trim(college_code))=upper(?) AND is_active=1",
                                 (code,),
                             ).fetchone()
                             if college_row is None:
                                 raise ValueError(f"College Code '{code}' does not match an active college. Import cancelled; no rows were saved.")
+                        elif name:
+                            matches = connection.execute(
+                                "SELECT id, name FROM colleges WHERE lower(trim(name))=lower(?) AND is_active=1",
+                                (name,),
+                            ).fetchall()
+                            if len(matches) != 1:
+                                reason = "matches multiple active colleges" if matches else "was not found in the active college list"
+                                raise ValueError(
+                                    f"Excel College Name '{name}' {reason}. "
+                                    "Import the Colleges sheet first or add College Code.")
+                            college_row = matches[0]
+                        if college_row is not None:
+                            if name and " ".join(str(college_row["name"]).split()).casefold() != name.casefold():
+                                raise ValueError(
+                                    f"College Code '{code}' belongs to '{college_row['name']}', "
+                                    f"but this row says '{name}'. Import cancelled.")
                             target_college_id = int(college_row["id"])
+                        if target_college_id is None:
+                            raise ValueError(
+                                "A row has no College Name or College Code and no fallback college was selected.")
                         if item["errors"]:
                             invalid_by_college[target_college_id] = invalid_by_college.get(target_college_id, 0) + 1
                         else:
