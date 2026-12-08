@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import sqlite3
 from typing import Any
 
@@ -42,21 +43,20 @@ class ParticipantAssignmentService:
         return result
 
     def _next_chest_number(self, college_code: str, event_code: str) -> str:
-        college_part = re.sub(r"[^a-zA-Z0-9]+", "", college_code).lower()
-        event_part = re.sub(r"[^a-zA-Z0-9]+", "-", event_code).strip("-").lower()
+        college_part = re.sub(r"[^a-zA-Z0-9]+", "", college_code).upper()
+        event_part = re.sub(r"[^a-zA-Z0-9]+", "", event_code).upper()
         if not college_part or not event_part:
             raise ValueError("College code and event short code are required for chest-number generation.")
         prefix = f"{college_part}-{event_part}-"
-        existing = self.connection.execute(
-            "SELECT chest_number FROM event_assignments WHERE chest_number LIKE ?",
-            (prefix + "%",),
-        ).fetchall()
-        used = []
-        for row in existing:
-            suffix = str(row["chest_number"] or "")[len(prefix):]
-            if suffix.isdigit():
-                used.append(int(suffix))
-        return f"{prefix}{max(used, default=0) + 1:02d}"
+        for _ in range(100):
+            candidate = f"{prefix}{secrets.randbelow(9999) + 1:04d}"
+            exists = self.connection.execute(
+                "SELECT 1 FROM event_assignments WHERE chest_number=?",
+                (candidate,),
+            ).fetchone()
+            if exists is None:
+                return candidate
+        raise RuntimeError("Could not generate a unique random chest number. Try again.")
 
     def assign(
         self, *, student_id: int, event_id: int, competition_level: str
