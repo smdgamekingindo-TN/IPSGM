@@ -782,11 +782,23 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         query = self.search_entry.get() if hasattr(self, "search_entry") else ""
         try:
             rows = self.colleges.list_colleges(query)
+            with get_connection() as connection:
+                strength_rows = connection.execute(
+                    """SELECT c.id,
+                              (SELECT COUNT(*) FROM students s WHERE s.college_id=c.id AND s.is_active=1) AS students,
+                              (SELECT COUNT(*) FROM staff_members f WHERE f.college_id=c.id AND f.is_active=1) AS staff
+                       FROM colleges c WHERE c.is_active=1"""
+                ).fetchall()
+            imported_strength = {
+                int(item["id"]): (int(item["students"]), int(item["staff"]))
+                for item in strength_rows
+            }
             self.table.delete(*self.table.get_children())
             for row in rows:
+                student_count, staff_count = imported_strength.get(int(row["id"]), (0, 0))
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["college_code"], row["name"], row["district"] or "",
-                    row["student_strength"] if row["student_strength"] is not None else "",
+                    f"{student_count} students + {staff_count} staff = {student_count + staff_count}",
                     row["contact_person"] or "", row["contact_phone"] or "",
                 ))
             with get_connection() as connection:
