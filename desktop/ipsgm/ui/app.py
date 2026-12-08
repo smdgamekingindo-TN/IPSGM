@@ -196,37 +196,46 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.college_editor = editor
         editor.grid(row=0, column=1, sticky="ns")
         editor.grid_propagate(False)
-        ctk.CTkLabel(editor, text="College Details",
+        editor.grid_rowconfigure(0, weight=1)
+        editor.grid_columnconfigure(0, weight=1)
+
+        # Keep the College Details panel usable on short screens and when
+        # additional form fields are added: the panel scrolls independently.
+        details_scroll = ctk.CTkScrollableFrame(
+            editor, orientation="vertical", corner_radius=8)
+        details_scroll.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        details_scroll.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(details_scroll, text="College Details",
                      font=ctk.CTkFont(size=18, weight="bold")).pack(
-                         anchor="w", padx=14, pady=(14, 2))
+                         anchor="w", padx=10, pady=(10, 2))
         ctk.CTkLabel(
-            editor, text="Use the details supplied by the institution.",
+            details_scroll, text="Use the details supplied by the institution.",
             wraplength=245, justify="left",
             text_color=("gray40", "gray70")).pack(
-                anchor="w", padx=14, pady=(0, 8))
+                anchor="w", padx=10, pady=(0, 8))
         self.entries = {}
         for key, label in COLLEGE_FORM_FIELDS:
-            ctk.CTkLabel(editor, text=label).pack(
-                anchor="w", padx=14, pady=(6, 1))
-            entry = ctk.CTkEntry(editor, placeholder_text=label, height=34)
-            entry.pack(fill="x", padx=14)
+            ctk.CTkLabel(details_scroll, text=label).pack(
+                anchor="w", padx=10, pady=(6, 1))
+            entry = ctk.CTkEntry(details_scroll, placeholder_text=label, height=34)
+            entry.pack(fill="x", padx=10)
             self.entries[key] = entry
-        ctk.CTkButton(editor, text="Save College", command=self.save_college,
-                      height=38).pack(fill="x", padx=14, pady=(14, 5))
+        ctk.CTkButton(details_scroll, text="Save College", command=self.save_college,
+                      height=38).pack(fill="x", padx=10, pady=(14, 5))
         ctk.CTkButton(
-            editor, text="Clear Form", command=self.clear_form, height=34,
+            details_scroll, text="Clear Form", command=self.clear_form, height=34,
             fg_color=("gray75", "gray25"),
-            text_color=("gray10", "gray95")).pack(fill="x", padx=14, pady=4)
+            text_color=("gray10", "gray95")).pack(fill="x", padx=10, pady=4)
         ctk.CTkButton(
-            editor, text="Deactivate Selected", command=self.deactivate_selected,
+            details_scroll, text="Deactivate Selected", command=self.deactivate_selected,
             height=34, fg_color="#9B3B45",
-            hover_color="#7C2E36").pack(fill="x", padx=14, pady=4)
+            hover_color="#7C2E36").pack(fill="x", padx=10, pady=4)
         ctk.CTkLabel(
-            editor,
+            details_scroll,
             text="Selecting a college loads its details for editing. Deactivation preserves historical records.",
             wraplength=245, justify="left",
             text_color=("gray40", "gray70")).pack(
-                anchor="w", padx=14, pady=(10, 8))
+                anchor="w", padx=10, pady=(10, 8))
 
         # Reflow panels and cards at breakpoints as the user resizes the
         # window or moves it between monitors.
