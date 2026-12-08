@@ -10,7 +10,7 @@ except ImportError:
     ctk = None
 
 from ipsgm.services.college_service import CollegeService
-from ipsgm.ui.management_windows import EventManagementWindow, FeeSummaryWindow, PaymentManagementWindow, ImportHistoryWindow, ParticipantAssignmentWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow
+from ipsgm.ui.management_windows import FeeSummaryWindow, PaymentManagementWindow, ImportHistoryWindow, ParticipantAssignmentWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow
 from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
@@ -311,9 +311,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
     def open_student_management(self):
         StudentManagementWindow(self)
-
-    def open_event_management(self):
-        EventManagementWindow(self)
 
     def open_import_history(self):
         ImportHistoryWindow(self)
