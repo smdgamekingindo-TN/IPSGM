@@ -211,7 +211,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             })
         ]
         if not usable_sheets:
-            messagebox.showwarning("Wrong Excel file", "This import action accepts a STUDENTS Excel file only. The selected workbook has no worksheet with both Participant Name and PIN columns. Import Colleges, Staff, Rooms and Points using their own separate Excel import actions.", parent=self)
+            messagebox.showwarning("Wrong Excel file", "This import action accepts STUDENTS data only. Select a Students Excel file with both Participant Name and PIN columns. Do not select the Colleges, Staff, Rooms, Money or Points files here.", parent=self)
             return
 
         dialog = ctk.CTkToplevel(self)
