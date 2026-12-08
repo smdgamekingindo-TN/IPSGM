@@ -27,7 +27,7 @@ COLLEGE_FORM_FIELDS = (
     ("college_code", "College code"),
     ("name", "College name"),
     ("district", "District"),
-    ("student_strength", "Total student strength"),
+    ("student_strength", "Imported strength (students + staff)"),
     ("contact_person", "Coordinator / contact person"),
     ("contact_phone", "Contact phone"),
 )
@@ -221,6 +221,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 anchor="w", padx=10, pady=(6, 1))
             entry = ctk.CTkEntry(details_scroll, placeholder_text=label, height=34)
             entry.pack(fill="x", padx=10)
+            if key == "student_strength":
+                entry.configure(state="readonly")
             self.entries[key] = entry
         ctk.CTkButton(details_scroll, text="Save College", command=self.save_college,
                       height=38).pack(fill="x", padx=10, pady=(14, 5))
@@ -750,8 +752,12 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
     def _set_form(self, data):
         for key, entry in self.entries.items():
+            if key == "student_strength":
+                entry.configure(state="normal")
             entry.delete(0, "end")
             entry.insert(0, data.get(key) or "")
+            if key == "student_strength":
+                entry.configure(state="readonly")
 
     def clear_form(self):
         self.selected_college_id = None
