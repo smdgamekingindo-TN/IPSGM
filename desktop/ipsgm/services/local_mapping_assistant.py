@@ -4,7 +4,7 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from ipsgm.services.participant_workbook_parser import FIELD_ALIASES
+from ipsgm.services.participant_workbook_parser import FIELD_ALIASES, ParticipantWorkbookParser
 
 
 class LocalModelError(RuntimeError):
@@ -182,6 +182,10 @@ class LocalMappingAssistant:
                 "score": ("score", "points", "numerical score"),
             },
         }
+        custom_aliases = ParticipantWorkbookParser().aliases
+        for field_map in aliases.values():
+            for field, values in list(field_map.items()):
+                field_map[field] = tuple(dict.fromkeys((*values, *custom_aliases.get(field, ()))))
         headers = [(int(c["index"]), str(c.get("header") or "").strip().casefold().replace("_", " ")) for c in columns]
         scores, candidates = {}, {}
         for kind, fields in aliases.items():
