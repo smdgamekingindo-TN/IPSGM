@@ -94,6 +94,64 @@ class RoomAllocationService:
         )
         return int(cursor.lastrowid)
 
+    def allocate_college(self, *, host_college_id: int, participant_college_id: int,
+                         competition_level: str) -> list[int]:
+        """Spread a college's students and staff across available host-college rooms."""
+        level = self._level_id(competition_level)
+        counts = self.connection.execute(
+            """SELECT
+                 (SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1) AS students,
+                 (SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1) AS staff""",
+            (participant_college_id, participant_college_id),
+        ).fetchone()
+        required = int(counts["students"]) + int(counts["staff"])
+        if required <= 0:
+            raise ValueError("This college has no active students or staff to allocate.")
+        existing = int(self.connection.execute(
+            """SELECT COALESCE(SUM(allocated_beds),0) FROM room_allocations
+               WHERE participant_college_id=? AND competition_level_id=?""",
+            (participant_college_id, level),
+        ).fetchone()[0])
+        remaining = max(0, required - existing)
+        if remaining == 0:
+            return []
+        rooms = self.connection.execute(
+            """SELECT r.id, r.capacity,
+                      r.capacity - COALESCE((
+                        SELECT SUM(a.allocated_beds) FROM room_allocations a
+                        WHERE a.room_id=r.id AND a.competition_level_id=?
+                      ),0) AS available
+               FROM accommodation_rooms r
+               WHERE r.host_college_id=? AND r.is_active=1
+               ORDER BY r.room_number""",
+            (level, host_college_id),
+        ).fetchall()
+        allocation_ids = []
+        self.connection.execute("SAVEPOINT allocate_college_rooms")
+        try:
+            for room in rooms:
+                available = max(0, int(room["available"]))
+                if not available or not remaining:
+                    continue
+                amount = min(available, remaining)
+                allocation_ids.append(self.allocate_room(
+                    room_id=int(room["id"]),
+                    participant_college_id=participant_college_id,
+                    competition_level=competition_level,
+                    allocated_beds=amount,
+                ))
+                remaining -= amount
+            if remaining:
+                raise ValueError(
+                    f"Not enough room capacity. {remaining} additional places are required."
+                )
+            self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
+            return allocation_ids
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT allocate_college_rooms")
+            self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
+            raise
+
     def set_occupancy(self, allocation_id: int, occupied_beds: int) -> None:
         row = self.connection.execute(
             "SELECT allocated_beds FROM room_allocations WHERE id=?", (allocation_id,)
