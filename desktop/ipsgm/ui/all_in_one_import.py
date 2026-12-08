@@ -1,0 +1,321 @@
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+
+from ipsgm.config import get_data_dir
+from ipsgm.database.connection import get_connection
+from ipsgm.services.local_mapping_assistant import LocalMappingAssistant, LocalModelError
+from ipsgm.services.participant_data_validator import ParticipantDataValidator
+from ipsgm.services.participant_import_service import ParticipantImportService
+from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
+from ipsgm.ui.ai_settings import load_ai_settings
+from ipsgm.ui.window_utils import fit_window
+
+
+DATASET_LABELS = {
+    "colleges": "Colleges", "students": "Students", "staff": "Staff",
+    "rooms": "Rooms", "points": "Points", "unknown": "Unknown / skip",
+}
+REQUIRED_FIELDS = {
+    "colleges": {"college_code", "name"},
+    "students": {"pin_number", "participant_name"},
+    "staff": {"full_name"},
+    "rooms": {"college_code", "room_number", "capacity"},
+    "points": {"college_code", "pin_number", "event_name", "score"},
+}
+IMPORT_ORDER = {"colleges": 0, "students": 1, "staff": 2, "rooms": 3, "points": 4}
+
+
+class AllInOneWorkbookWindow(ctk.CTkToplevel):
+    """AI-assisted multi-sheet workbook classification, mapping, review and import."""
+
+    def __init__(self, master, handlers):
+        super().__init__(master)
+        self.handlers = handlers
+        self.master_app = handlers.master_app
+        self.result = None
+        self.path = None
+        self.sheet_results = []
+        self.include_vars = {}
+        self.title("IPSGM · All-in-One Excel Import")
+        fit_window(self, 1080, 780, 500, 380)
+        self.configure(fg_color=("#F4F6FA", "#111827"))
+        self.transient(master)
+
+        self.content = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.content.pack(fill="both", expand=True, padx=8, pady=8)
+        ctk.CTkLabel(self.content, text="All-in-One Excel Import",
+                     font=ctk.CTkFont(size=24, weight="bold")).pack(
+                         anchor="w", padx=18, pady=(14, 3))
+        ctk.CTkLabel(
+            self.content,
+            text="Choose one workbook containing multiple worksheets. AI identifies supported IPSGM data types and maps columns. Review every sheet before importing.",
+            wraplength=980, justify="left",
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+
+        file_row = ctk.CTkFrame(self.content, fg_color="transparent")
+        file_row.pack(fill="x", padx=18, pady=5)
+        self.file_label = ctk.CTkLabel(file_row, text="No workbook selected", anchor="w")
+        self.file_label.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(file_row, text="Choose Excel Workbook",
+                      command=self.choose_file, width=190).pack(side="right")
+
+        colleges = self.handlers.master_app.colleges.list_colleges()
+        self.college_options = {
+            f"{row['college_code']} · {row['name']}": row["college_code"]
+            for row in colleges
+        }
+        self.default_college = tk.StringVar(value=next(iter(self.college_options), ""))
+        college_row = ctk.CTkFrame(self.content, fg_color="transparent")
+        college_row.pack(fill="x", padx=18, pady=5)
+        ctk.CTkLabel(college_row, text="Default college for rows without College Code:").pack(side="left", padx=(0, 10))
+        self.college_picker = ctk.CTkOptionMenu(
+            college_row, values=list(self.college_options) or ["No colleges available"],
+            variable=self.default_college, width=300,
+            state="normal" if self.college_options else "disabled")
+        self.college_picker.pack(side="left")
+
+        actions = ctk.CTkFrame(self.content, fg_color="transparent")
+        actions.pack(fill="x", padx=18, pady=8)
+        self.analyze_button = ctk.CTkButton(
+            actions, text="Analyze All Sheets with AI",
+            command=self.analyze_workbook, width=210)
+        self.analyze_button.pack(side="left")
+        self.import_button = ctk.CTkButton(
+            actions, text="Import Selected Sheets",
+            command=self.import_selected, width=190, state="disabled")
+        self.import_button.pack(side="left", padx=8)
+        self.status = ctk.CTkLabel(self.content, text="Select an .xlsx or .xlsm workbook.",
+                                   anchor="w", justify="left", wraplength=980)
+        self.status.pack(fill="x", padx=18, pady=(4, 10))
+        self.review = ctk.CTkFrame(self.content)
+        self.review.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+
+    def choose_file(self):
+        path = filedialog.askopenfilename(
+            parent=self, title="Select all-in-one IPSGM workbook",
+            filetypes=[("Excel workbooks", "*.xlsx *.xlsm")])
+        if not path:
+            return
+        try:
+            result = ParticipantWorkbookParser().inspect(path)
+        except Exception as exc:
+            messagebox.showerror("Workbook inspection failed", str(exc), parent=self)
+            return
+        self.path = path
+        self.result = result
+        self.sheet_results = []
+        self.file_label.configure(text=Path(path).name)
+        self.status.configure(
+            text=f"Found {len(result['sheets'])} worksheets. Press Analyze All Sheets with AI.")
+        self.import_button.configure(state="disabled")
+        for child in self.review.winfo_children():
+            child.destroy()
+        for sheet in result["sheets"]:
+            ctk.CTkLabel(
+                self.review,
+                text=f"• {sheet['sheet']} — {sheet.get('record_count', 0)} data rows — awaiting AI classification",
+                anchor="w").pack(fill="x", padx=12, pady=5)
+
+    def analyze_workbook(self):
+        if not self.result:
+            messagebox.showwarning("Select workbook", "Choose an Excel workbook first.", parent=self)
+            return
+        settings = load_ai_settings()
+        if not settings.get("enabled", True):
+            messagebox.showwarning("AI disabled", "Enable AI-assisted mapping in AI Assistant Settings first.", parent=self)
+            return
+        candidates = [sheet for sheet in self.result["sheets"] if sheet.get("source_columns")]
+        if not candidates:
+            messagebox.showwarning("No data tables", "No worksheets with usable table headers were detected.", parent=self)
+            return
+        self.analyze_button.configure(state="disabled")
+        self.import_button.configure(state="disabled")
+        self.status.configure(text=f"Analyzing {len(candidates)} worksheets with {settings['model']}…")
+
+        def worker():
+            analyzed = []
+            errors = []
+            assistant = LocalMappingAssistant(
+                endpoint=settings["endpoint"], timeout=int(settings["timeout_seconds"]))
+            for sheet in candidates:
+                try:
+                    analysis = assistant.analyze_sheet(
+                        sheet["sheet"], sheet["source_columns"],
+                        sheet.get("source_rows", [])[:4], settings["model"])
+                    analyzed.append((sheet, analysis))
+                except Exception as exc:
+                    errors.append(f"{sheet['sheet']}: {exc}")
+            self.after(0, lambda: self._show_analysis(analyzed, errors))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_analysis(self, analyzed, errors):
+        self.sheet_results = []
+        for child in self.review.winfo_children():
+            child.destroy()
+        for sheet, analysis in analyzed:
+            item = {"sheet": sheet, **analysis}
+            self.sheet_results.append(item)
+            kind = analysis["dataset_type"]
+            confidence = round(analysis["confidence"] * 100)
+            row = ctk.CTkFrame(self.review)
+            row.pack(fill="x", padx=8, pady=6)
+            include = tk.BooleanVar(value=kind != "unknown" and bool(analysis["mappings"]))
+            self.include_vars[sheet["sheet"]] = include
+            ctk.CTkCheckBox(row, text="Import", variable=include, width=80).grid(
+                row=0, column=0, padx=10, pady=8, sticky="w")
+            ctk.CTkLabel(
+                row, text=f"{sheet['sheet']}  →  {DATASET_LABELS.get(kind, kind)} ({confidence}%)",
+                font=ctk.CTkFont(weight="bold"), anchor="w").grid(
+                    row=0, column=1, sticky="w", padx=6, pady=(8, 2))
+            mapping_text = ", ".join(
+                f"{self._field_label(m['target_field'])} ← {sheet['source_columns'][m['index']]['header']}"
+                for m in analysis["mappings"])
+            ctk.CTkLabel(
+                row, text=mapping_text or "No confident column mappings; this sheet will be skipped.",
+                anchor="w", justify="left", wraplength=850,
+                text_color=("gray35", "gray70")).grid(
+                    row=1, column=1, sticky="ew", padx=6, pady=(0, 8))
+            row.grid_columnconfigure(1, weight=1)
+        for sheet in self.result["sheets"]:
+            if not sheet.get("source_columns"):
+                ctk.CTkLabel(self.review, text=f"{sheet['sheet']} → No table detected; skipped.",
+                             anchor="w").pack(fill="x", padx=12, pady=4)
+        message = f"AI analyzed {len(analyzed)} worksheets. Review the detected type and column mappings before importing."
+        if errors:
+            message += "\nSome sheets could not be analyzed: " + " | ".join(errors)
+        self.status.configure(text=message)
+        self.analyze_button.configure(state="normal")
+        self.import_button.configure(state="normal" if any(v.get() for v in self.include_vars.values()) else "disabled")
+
+    @staticmethod
+    def _field_label(field):
+        return field.replace("_", " ").title()
+
+    def _mapped_records(self, item):
+        index_to_field = {m["index"]: m["target_field"] for m in item["mappings"]}
+        records = []
+        for row in item["sheet"].get("source_rows", []):
+            record = {}
+            for index, field in index_to_field.items():
+                if index < len(row) and row[index] is not None:
+                    record[field] = row[index]
+            if record:
+                records.append(record)
+        return records
+
+    def import_selected(self):
+        selected = [
+            item for item in self.sheet_results
+            if self.include_vars.get(item["sheet"]["sheet"]) and self.include_vars[item["sheet"]["sheet"]].get()
+        ]
+        if not selected:
+            messagebox.showwarning("Nothing selected", "Select at least one recognized worksheet.", parent=self)
+            return
+        selected.sort(key=lambda item: IMPORT_ORDER.get(item["dataset_type"], 99))
+        if not messagebox.askyesno(
+            "Confirm all-in-one import",
+            f"Import {len(selected)} selected worksheets from {Path(self.path).name}?\n"
+            "Colleges are processed first, then students, staff, rooms and points. "
+            "Each worksheet is validated before its records are saved. If a later sheet fails, earlier completed sheets may already be imported.",
+            parent=self,
+        ):
+            return
+        outcomes = []
+        try:
+            for item in selected:
+                kind = item["dataset_type"]
+                records = self._mapped_records(item)
+                required = REQUIRED_FIELDS.get(kind, set())
+                if not records or not required.issubset(set(item_field for record in records for item_field in record)):
+                    raise ValueError(
+                        f"Worksheet '{item['sheet']['sheet']}' is missing required mapped fields: "
+                        + ", ".join(sorted(required - set(k for record in records for k in record)))
+                    )
+                if kind == "colleges":
+                    result = self.handlers._import_colleges(records)
+                elif kind == "students":
+                    result = self._import_students(item, records)
+                elif kind == "staff":
+                    records = self._apply_default_college(records)
+                    result = self.handlers._import_staff(records)
+                elif kind == "rooms":
+                    records = self._apply_default_college(records)
+                    result = self.handlers._import_rooms(records)
+                elif kind == "points":
+                    records = self._apply_default_college(records)
+                    result = self.handlers._import_points(records)
+                else:
+                    continue
+                outcomes.append((item["sheet"]["sheet"], kind, result))
+        except Exception as exc:
+            summary = "\n".join(
+                f"{name} ({kind}): {result}" for name, kind, result in outcomes)
+            messagebox.showerror(
+                "Import stopped",
+                f"{exc}\n\nCompleted sheets before this error:\n{summary or 'None'}",
+                parent=self)
+            return
+        summary = "\n".join(
+            f"{name} [{kind}]: imported {result.get('imported', result.get('inserted', 0))}, "
+            f"skipped {result.get('skipped', result.get('duplicates', 0))}"
+            for name, kind, result in outcomes)
+        messagebox.showinfo("All-in-one import completed", summary or "No records were imported.", parent=self)
+        self.import_button.configure(state="disabled")
+
+    def _apply_default_college(self, records):
+        default_code = self.college_options.get(self.default_college.get())
+        for record in records:
+            if not record.get("college_code"):
+                if not default_code:
+                    raise ValueError("A row is missing College Code. Select a default college or map College Code in the sheet.")
+                record["college_code"] = default_code
+        return records
+
+    def _import_students(self, item, records):
+        default_code = self.college_options.get(self.default_college.get())
+        validator = ParticipantDataValidator()
+        prepared = []
+        for record in records:
+            row = dict(record)
+            if not row.get("college_code"):
+                row["college_code"] = default_code
+            prepared.append(row)
+        validation = validator.validate(prepared)
+        grouped = {}
+        invalid_by_college = {}
+        with get_connection() as connection:
+            for checked in validation["records"]:
+                record = checked["record"]
+                code = str(record.get("college_code") or "").strip()
+                college = connection.execute(
+                    "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
+                    (code,),
+                ).fetchone() if code else None
+                if college is None:
+                    raise ValueError(
+                        f"Student worksheet '{item['sheet']['sheet']}' contains missing or unknown College Code '{code}'. "
+                        "Import the Colleges sheet first or select a valid default college.")
+                college_id = int(college["id"])
+                if checked["errors"]:
+                    invalid_by_college[college_id] = invalid_by_college.get(college_id, 0) + 1
+                else:
+                    grouped.setdefault(college_id, []).append(record)
+            importer = ParticipantImportService(connection)
+            results = []
+            for college_id, group in grouped.items():
+                results.append(importer.import_records(
+                    college_id=college_id, source_file=Path(self.path).name,
+                    source_sheet=item["sheet"]["sheet"], records=group,
+                    invalid_count=invalid_by_college.get(college_id, 0)))
+        return {
+            "inserted": sum(result["inserted"] for result in results),
+            "duplicates": sum(len(result["duplicates"]) for result in results),
+            "invalid": validation["summary"]["invalid"],
+        }
