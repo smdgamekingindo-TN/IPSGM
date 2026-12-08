@@ -109,6 +109,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Points Entry", self.open_event_results)
         nav("Winners & Results", self.open_event_results)
         nav("College Details", lambda: self.search_entry.focus_set())
+        nav("Database Backup & Restore", self.manage_database_backup)
         ctk.CTkLabel(sidebar, text="OFFLINE DESKTOP\nSQLite · Local data",
                      justify="left", text_color="#AAB7CA").pack(
                          side="bottom", anchor="w", padx=18, pady=18)
