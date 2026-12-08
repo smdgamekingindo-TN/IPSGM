@@ -45,7 +45,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^010-KBD-\\d{4}$")
+        self.assertRegex(outcome["chest_number"], r"^010-KBD-\d{4}$")
         row = self.connection.execute(
             "SELECT chest_number FROM event_assignments WHERE id=?",
             (outcome["assignment_id"],),
@@ -65,9 +65,9 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         other = self.assignments.assign(
             student_id=self.student_id, event_id=second, competition_level="Regional"
         )
-        self.assertRegex(one["chest_number"], r"^010-100M-\\d{4}$")
-        self.assertRegex(two["chest_number"], r"^010-100M-\\d{4}$")
-        self.assertRegex(other["chest_number"], r"^010-200M-\\d{4}$")
+        self.assertRegex(one["chest_number"], r"^010-100M-\d{4}$")
+        self.assertRegex(two["chest_number"], r"^010-100M-\d{4}$")
+        self.assertRegex(other["chest_number"], r"^010-200M-\d{4}$")
         self.assertNotEqual(one["chest_number"], two["chest_number"])
         self.assertEqual(len({one["chest_number"], two["chest_number"], other["chest_number"]}), 3)
 
@@ -108,7 +108,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^010-KBD-\\d{4}$")
+        self.assertRegex(outcome["chest_number"], r"^010-KBD-\d{4}$")
 
     def test_college_event_capacity_includes_substitutes(self):
         event_id = self.connection.execute(
