@@ -68,10 +68,11 @@ class EventPointsServiceTests(unittest.TestCase):
         self.service.record_score(assignment_id=second, points=7)
         self.service.record_score(assignment_id=other, points=15)
         standings = self.service.college_standings(competition_level="Regional")
-        self.assertEqual(standings[0]["college_id"], self.other_college_id)
-        self.assertEqual(standings[0]["total_points"], 15)
-        self.assertEqual(standings[1]["total_points"], 17)
-        self.assertEqual(standings[1]["student_event_awards"], 2)
+        self.assertEqual(standings[0]["college_id"], self.college_id)
+        self.assertEqual(standings[0]["total_points"], 17)
+        self.assertEqual(standings[0]["student_event_awards"], 2)
+        self.assertEqual(standings[1]["college_id"], self.other_college_id)
+        self.assertEqual(standings[1]["total_points"], 15)
 
     def test_negative_points_are_rejected(self):
         assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
