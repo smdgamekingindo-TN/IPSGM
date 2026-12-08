@@ -155,7 +155,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_students())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_lookup.keys()], variable=self.student_filter_var, command=lambda _value: self.refresh_students(), width=250).pack(side="left", padx=6)
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
+        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate()).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
         self.event_var = tk.StringVar(value="No events available")
         self.event_menu = ctk.CTkOptionMenu(toolbar, values=["No events available"], variable=self.event_var, width=230)
@@ -686,7 +686,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         toolbar.pack(fill="x", padx=20, pady=(0, 10))
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled").pack(side="left")
+        ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled", command=lambda _v: self.calculate()).pack(side="left")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
         ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
@@ -874,6 +874,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 result = FeeCalculationService(connection).calculate_college(
                     college_id=college_id, competition_level=self.level_var.get(),
                 )
+            self._load_person_rows(college_id)
             self.output.delete("1.0", "end")
             self.output.insert("end", f'COLLEGE: {result["college_name"]}\n')
             self.output.insert("end", f'LEVEL: {result["competition_level"]}\n')
