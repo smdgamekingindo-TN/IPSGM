@@ -60,6 +60,50 @@ class ParticipantWorkbookParserTests(unittest.TestCase):
         matches = parser.suggest_mappings(["Mystery Column", "Name of Student"])
         self.assertEqual([m.target_field for m in matches], ["participant_name"])
 
+    def test_manual_header_row_override(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "manual-header.xlsx"
+            workbook = Workbook()
+            ws = workbook.active
+            ws.append(["IPSGM Annual Sports Meet", "Registration Form", ""])
+            ws.append(["PIN Number", "Participant Name", "College Name"])
+            ws.append(["26010-CM-001", "Student One", "Andhra Polytechnic, Kakinada"])
+            workbook.save(path)
+            result = ParticipantWorkbookParser().inspect(
+                path, header_row_overrides={ws.title: 2})
+            sheet = result["sheets"][0]
+            self.assertEqual(sheet["header_row"], 2)
+            self.assertEqual(sheet["source_columns"][0]["header"], "PIN Number")
+            self.assertEqual(sheet["record_count"], 1)
+
+    def test_rejects_instruction_rows_without_recognized_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "instructions.xlsx"
+            workbook = Workbook()
+            ws = workbook.active
+            ws.append(["Please fill all columns carefully", "Submit before deadline", ""])
+            ws.append(["Random note", "More notes", ""])
+            workbook.save(path)
+            result = ParticipantWorkbookParser().inspect(path)
+            self.assertEqual(result["sheets"][0]["status"], "no_table_detected")
+
+    def test_custom_alias_is_persisted_and_used(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            old_value = os.environ.get("IPSGM_DATA_DIR")
+            os.environ["IPSGM_DATA_DIR"] = directory
+            try:
+                parser = ParticipantWorkbookParser()
+                parser.add_custom_alias("Hall Ticket", "pin_number")
+                reloaded = ParticipantWorkbookParser()
+                matches = reloaded.suggest_mappings(["Hall Ticket"])
+                self.assertEqual(matches[0].target_field, "pin_number")
+            finally:
+                if old_value is None:
+                    os.environ.pop("IPSGM_DATA_DIR", None)
+                else:
+                    os.environ["IPSGM_DATA_DIR"] = old_value
+
 
 if __name__ == "__main__":
     unittest.main()
