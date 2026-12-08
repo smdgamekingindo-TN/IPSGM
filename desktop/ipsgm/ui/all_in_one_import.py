@@ -509,7 +509,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 elif kind == "students":
                     result = self._import_students(item, records)
                 elif kind == "staff":
-                    records = self._apply_default_college(records)
+                    records = self._apply_default_college(records, create_missing=True)
                     result = self.handlers._import_staff(records)
                 elif kind == "rooms":
                     records = self._apply_default_college(records)
@@ -535,46 +535,26 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         messagebox.showinfo("All-in-one import completed", summary or "No records were imported.", parent=self)
         self.import_button.configure(state="disabled")
 
-    @staticmethod
-    def _college_for_reference(connection, code=None, name=None):
-        code = str(code or "").strip()
-        name = " ".join(str(name or "").split())
-        if code:
-            row = connection.execute(
-                "SELECT id, college_code, name FROM colleges WHERE upper(trim(college_code))=upper(?) AND is_active=1",
-                (code,),
-            ).fetchone()
-            if row is None:
-                raise ValueError(f"College Code '{code}' does not match an active college.")
-            if name and " ".join(str(row["name"]).split()).casefold() != name.casefold():
-                raise ValueError(
-                    f"College Code '{code}' belongs to '{row['name']}', not the Excel college name '{name}'.")
-            return row
-        if name:
-            rows = connection.execute(
-                "SELECT id, college_code, name FROM colleges WHERE lower(trim(name))=lower(?) AND is_active=1",
-                (name,),
-            ).fetchall()
-            if len(rows) == 1:
-                return rows[0]
-            if len(rows) > 1:
-                raise ValueError(f"College name '{name}' matches multiple active colleges. Add College Code to the Excel file.")
-            raise ValueError(
-                f"College name '{name}' from Excel was not found in the college master list. Import the Colleges sheet first.")
-        return None
+    def _college_for_reference(self, connection, code=None, name=None, create_if_missing=False):
+        # Student/staff workbooks may be the first place a college appears.
+        # Create it from the explicitly mapped code + name instead of requiring
+        # a separate Colleges worksheet to have been imported first.
+        return self.handlers._college_reference(
+            code, name, connection, create_if_missing=create_if_missing)
 
     def _selected_default_college_code(self):
         """Return the explicitly selected workbook college, if any."""
         return self.college_options.get(self.default_college.get())
 
-    def _apply_default_college(self, records):
+    def _apply_default_college(self, records, create_missing=False):
         default_code = self._selected_default_college_code()
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         with get_connection() as connection:
             for row_number, record in enumerate(records, start=2):
                 college = self._college_for_reference(
-                    connection, record.get("college_code"), record.get("college_name"))
+                    connection, record.get("college_code"), record.get("college_name"),
+                    create_if_missing=create_missing)
                 if college is None:
                     if not default_code:
                         raise ValueError(
@@ -595,7 +575,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for row_number, record in enumerate(records, start=2):
                 row = dict(record)
                 college = self._college_for_reference(
-                    connection, row.get("college_code"), row.get("college_name"))
+                    connection, row.get("college_code"), row.get("college_name"),
+                    create_if_missing=True)
                 if college is None and default_code:
                     college = self._college_for_reference(connection, code=default_code)
                 if college is None:
@@ -613,7 +594,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 record = checked["record"]
                 code = str(record.get("college_code") or "").strip()
                 college = self._college_for_reference(
-                    connection, code, record.get("college_name"))
+                    connection, code, record.get("college_name"),
+                    create_if_missing=True)
                 if college is None:
                     raise ValueError(
                         f"Student worksheet '{item['sheet']['sheet']}' contains a row without a resolvable college.")
