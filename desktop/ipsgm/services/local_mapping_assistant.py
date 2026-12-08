@@ -87,8 +87,10 @@ class LocalMappingAssistant:
                 if message.endswith("```"):
                     message = message[:-3].strip()
             decoded = json.loads(message)
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-            raise LocalModelError("The model did not return valid workbook-analysis JSON.") from exc
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError):
+            fallback = self._fallback_sheet_analysis(columns)
+            fallback["reason"] = "The local model response was not valid JSON; recognized headers were used instead."
+            return fallback
         kind = str(decoded.get("dataset_type") or "unknown").casefold().strip()
         if kind not in schemas:
             kind = "unknown"
