@@ -64,7 +64,7 @@ class LocalMappingAssistant:
                 {"role": "user", "content": json.dumps(request_payload, ensure_ascii=False)}
             ],
             "temperature": 0,
-            "max_tokens": 650,
+            "max_tokens": 1100,
         }
         request = Request(self.endpoint, data=json.dumps(request_body).encode("utf-8"),
                           headers={"Content-Type": "application/json"}, method="POST")
@@ -83,10 +83,14 @@ class LocalMappingAssistant:
         try:
             message = str(response_data["choices"][0]["message"]["content"]).strip()
             if message.startswith("```"):
-                message = message.split("\\n", 1)[-1]
+                message = message.split("\n", 1)[-1]
                 if message.endswith("```"):
                     message = message[:-3].strip()
+            if response_data["choices"][0].get("finish_reason") == "length":
+                raise json.JSONDecodeError("Model response was truncated", message, len(message))
             decoded = json.loads(message)
+            if not isinstance(decoded, dict):
+                raise json.JSONDecodeError("Expected JSON object", message, 0)
         except (KeyError, IndexError, TypeError, json.JSONDecodeError):
             fallback = self._fallback_sheet_analysis(columns)
             fallback["reason"] = "The local model response was not valid JSON; recognized headers were used instead."
@@ -273,7 +277,7 @@ class LocalMappingAssistant:
         try:
             message = str(choice["message"]["content"]).strip()
             if message.startswith("```"):
-                message = message.split("\\n", 1)[-1]
+                message = message.split("\n", 1)[-1]
                 if message.endswith("```"):
                     message = message[:-3].strip()
             decoded = json.loads(message)
