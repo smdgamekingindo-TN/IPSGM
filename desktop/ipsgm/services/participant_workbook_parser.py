@@ -24,7 +24,9 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "year_or_branch": ("year", "studying year", "class", "course year", "branch", "department", "కోర్సు"),
     "college_name": ("college", "college name", "institution", "institute name", "polytechnic name", "కళాశాల"),
     "college_code": ("college code", "institution code", "college id", "institution id"),
-    "event_name": ("event", "game", "sports", "sport", "event name", "game name", "discipline", "పోటీ"),
+    "event_name": ("event", "event name", "discipline", "పోటీ"),
+    "sports": ("sports", "sport", "sports events", "sport events"),
+    "games": ("games", "game", "games events", "game events"),
     "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
     # Shared IPSGM workbook fields used by the multi-sheet importer.
     "full_name": ("staff name", "faculty name", "employee name", "full name", "name of staff"),
