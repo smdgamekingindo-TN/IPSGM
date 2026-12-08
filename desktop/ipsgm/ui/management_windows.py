@@ -1045,68 +1045,71 @@ class PaymentManagementWindow(WorkspaceWindow):
 
 
 class RoomManagementWindow(WorkspaceWindow):
-    """Maintains host rooms and allocates room capacity to participating colleges."""
+    """Allocate each participating college's total headcount into host rooms."""
 
     def __init__(self, master):
         super().__init__(master)
-        self.title("Accommodation & Room Allocation")
-        self.geometry("1180x720")
+        self.title("Room Allocation")
+        self.geometry("1080x700")
         self.minsize(760, 500)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
-            f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
+            f'{row["college_code"]} · {row["name"]}': row["id"]
+            for row in self.colleges
         }
-        self.room_options = {}
         self._build()
-        self.refresh_rooms_and_allocations()
+        self.refresh_allocations()
 
     def _build(self):
-        ctk.CTkLabel(self, text="Accommodation & Room Allocation", font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w", padx=20, pady=(18, 4))
-        ctk.CTkLabel(self, text="Rooms belong to the host college. Allocate a bed capacity in each room to a participating college; do not assign rooms directly to individual students.").pack(anchor="w", padx=20, pady=(0, 12))
-
+        ctk.CTkLabel(
+            self, text="Room Allocation",
+            font=ctk.CTkFont(size=24, weight="bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 4))
         room_form = ctk.CTkFrame(self)
-        room_form.pack(fill="x", padx=20, pady=(0, 8))
-        ctk.CTkLabel(room_form, text="Create host room", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, padx=8, pady=6, sticky="w")
+        room_form.pack(fill="x", padx=20, pady=(8, 12))
         self.host_var = tk.StringVar(value=next(iter(self.college_options), ""))
-        self.room_number_entry = ctk.CTkEntry(room_form, placeholder_text="Room number", width=160)
-        self.room_capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Capacity", width=120)
-        ctk.CTkOptionMenu(room_form, values=list(self.college_options) or ["No colleges"], variable=self.host_var, width=260, state="normal" if self.college_options else "disabled").grid(row=1, column=0, padx=8, pady=8)
-        self.room_number_entry.grid(row=1, column=1, padx=8, pady=8)
-        self.room_capacity_entry.grid(row=1, column=2, padx=8, pady=8)
-        ctk.CTkButton(room_form, text="Add Room", command=self.add_room, width=110).grid(row=1, column=3, padx=8, pady=8)
+        self.room_number_entry = ctk.CTkEntry(room_form, placeholder_text="Room number", width=180)
+        self.capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Room limit", width=140)
+        ctk.CTkLabel(room_form, text="Rooms in host college").grid(row=0, column=0, padx=8, pady=(10, 2), sticky="w")
+        ctk.CTkOptionMenu(
+            room_form, values=list(self.college_options) or ["No colleges"],
+            variable=self.host_var, width=270,
+            state="normal" if self.college_options else "disabled",
+        ).grid(row=1, column=0, padx=8, pady=(0, 10))
+        self.room_number_entry.grid(row=1, column=1, padx=8, pady=(0, 10))
+        self.capacity_entry.grid(row=1, column=2, padx=8, pady=(0, 10))
+        ctk.CTkButton(room_form, text="Add Room", command=self.add_room).grid(row=1, column=3, padx=8, pady=(0, 10))
 
-        allocation_form = ctk.CTkFrame(self)
-        allocation_form.pack(fill="x", padx=20, pady=(0, 10))
-        ctk.CTkLabel(allocation_form, text="Allocate room capacity to a participating college", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=5, padx=8, pady=6, sticky="w")
-        self.room_var = tk.StringVar(value="No rooms")
+        allocate = ctk.CTkFrame(self)
+        allocate.pack(fill="x", padx=20, pady=(0, 12))
         self.participant_college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
-        self.beds_entry = ctk.CTkEntry(allocation_form, placeholder_text="Beds allocated", width=120)
-        self.room_menu = ctk.CTkOptionMenu(allocation_form, values=["No rooms"], variable=self.room_var, width=250)
-        self.room_menu.grid(row=1, column=0, padx=8, pady=8)
-        ctk.CTkOptionMenu(allocation_form, values=list(self.college_options) or ["No colleges"], variable=self.participant_college_var, width=260, state="normal" if self.college_options else "disabled").grid(row=1, column=1, padx=8, pady=8)
-        ctk.CTkOptionMenu(allocation_form, values=["Regional", "State"], variable=self.level_var, width=120).grid(row=1, column=2, padx=8, pady=8)
-        self.beds_entry.grid(row=1, column=3, padx=8, pady=8)
-        ctk.CTkButton(allocation_form, text="Allocate Beds", command=self.allocate_beds, width=130).grid(row=1, column=4, padx=8, pady=8)
-
-        toolbar = ctk.CTkFrame(self, fg_color="transparent")
-        toolbar.pack(fill="x", padx=20, pady=(0, 8))
-        self.occupied_entry = ctk.CTkEntry(toolbar, placeholder_text="Occupied beds", width=130)
-        self.occupied_entry.pack(side="left")
-        ctk.CTkButton(toolbar, text="Update Occupancy", command=self.update_occupancy, width=150).pack(side="left", padx=8)
-        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_rooms_and_allocations, width=90).pack(side="left")
-        self.count_label = ctk.CTkLabel(toolbar, text="0 allocations")
-        self.count_label.pack(side="right")
+        ctk.CTkLabel(allocate, text="Allocate all students + staff for a college").grid(
+            row=0, column=0, columnspan=4, padx=8, pady=(10, 2), sticky="w"
+        )
+        ctk.CTkOptionMenu(
+            allocate, values=list(self.college_options) or ["No colleges"],
+            variable=self.participant_college_var, width=300,
+            state="normal" if self.college_options else "disabled",
+        ).grid(row=1, column=0, padx=8, pady=(0, 10))
+        ctk.CTkOptionMenu(
+            allocate, values=["Regional", "State"], variable=self.level_var, width=130,
+        ).grid(row=1, column=1, padx=8, pady=(0, 10))
+        ctk.CTkButton(
+            allocate, text="Allocate Rooms Automatically",
+            command=self.allocate_college, width=220,
+        ).grid(row=1, column=2, padx=8, pady=(0, 10))
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("room", "host", "college", "level", "allocated", "occupied", "capacity")
-        self.table = ttk.Treeview(frame, columns=columns, show="headings")
+        self.table = ttk.Treeview(
+            frame, columns=("room", "host", "college", "allocated", "capacity"),
+            show="headings",
+        )
         for key, label, width in (
-            ("room", "Room", 100), ("host", "Host college", 180),
-            ("college", "Allocated to college", 220), ("level", "Level", 90),
-            ("allocated", "Beds allocated", 100), ("occupied", "Occupied", 90),
-            ("capacity", "Room capacity", 100),
+            ("room", "Room", 130), ("host", "Host college", 230),
+            ("college", "Allocated college", 260),
+            ("allocated", "People allocated", 140), ("capacity", "Room limit", 120),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -1117,78 +1120,66 @@ class RoomManagementWindow(WorkspaceWindow):
 
     def add_room(self):
         host_id = self.college_options.get(self.host_var.get())
+        if host_id is None:
+            messagebox.showwarning("Select host college", "Select the college that owns these rooms.", parent=self)
+            return
         try:
-            capacity = int(self.room_capacity_entry.get())
             with get_connection() as connection:
                 RoomAllocationService(connection).create_room(
-                    host_college_id=host_id, room_number=self.room_number_entry.get(),
-                    capacity=capacity,
+                    host_college_id=host_id,
+                    room_number=self.room_number_entry.get(),
+                    capacity=int(self.capacity_entry.get()),
+                    room_type="MIXED",
                 )
             self.room_number_entry.delete(0, "end")
-            self.room_capacity_entry.delete(0, "end")
-            self.refresh_rooms_and_allocations()
+            self.capacity_entry.delete(0, "end")
+            self.refresh_allocations()
         except Exception as exc:
             messagebox.showerror("Room creation failed", str(exc), parent=self)
 
-    def refresh_rooms_and_allocations(self):
-        try:
-            with get_connection() as connection:
-                rooms = connection.execute(
-                    """SELECT r.*, c.college_code, c.name AS host_name
-                       FROM accommodation_rooms r JOIN colleges c ON c.id=r.host_college_id
-                       WHERE r.is_active=1 ORDER BY r.room_number"""
-                ).fetchall()
-                allocations = RoomAllocationService(connection).list_allocations()
-            self.room_options = {
-                f'{row["room_number"]} · {row["host_name"]} · capacity {row["capacity"]}': row["id"]
-                for row in rooms
-            }
-            options = list(self.room_options) or ["No rooms"]
-            self.room_menu.configure(values=options, state="normal" if self.room_options else "disabled")
-            self.room_var.set(options[0])
-            self.table.delete(*self.table.get_children())
-            for row in allocations:
-                self.table.insert("", "end", iid=str(row["id"]), values=(
-                    row["room_number"], row["host_college"], row["participant_college"],
-                    row["competition_level"], row["allocated_beds"], row["occupied_beds"],
-                    row["capacity"],
-                ))
-            self.count_label.configure(text=f"{len(allocations)} allocations")
-        except Exception as exc:
-            messagebox.showerror("Room list failed", str(exc), parent=self)
-
-    def allocate_beds(self):
-        room_id = self.room_options.get(self.room_var.get())
-        college_id = self.college_options.get(self.participant_college_var.get())
-        if room_id is None or college_id is None:
-            messagebox.showwarning("Select room and college", "Select a room and participating college.", parent=self)
+    def allocate_college(self):
+        host_id = self.college_options.get(self.host_var.get())
+        participant_id = self.college_options.get(self.participant_college_var.get())
+        if host_id is None or participant_id is None:
+            messagebox.showwarning("Select colleges", "Select the host college and participating college.", parent=self)
             return
         try:
             with get_connection() as connection:
-                RoomAllocationService(connection).allocate_room(
-                    room_id=room_id, participant_college_id=college_id,
+                ids = RoomAllocationService(connection).allocate_college(
+                    host_college_id=host_id,
+                    participant_college_id=participant_id,
                     competition_level=self.level_var.get(),
-                    allocated_beds=int(self.beds_entry.get()),
                 )
-            self.beds_entry.delete(0, "end")
-            self.refresh_rooms_and_allocations()
+            messagebox.showinfo(
+                "Allocation complete",
+                f"Allocated the college's students and staff across {len(ids)} room(s).",
+                parent=self,
+            )
+            self.refresh_allocations()
         except Exception as exc:
             messagebox.showerror("Room allocation failed", str(exc), parent=self)
 
-    def update_occupancy(self):
-        selection = self.table.selection()
-        if not selection:
-            messagebox.showwarning("Select allocation", "Select a room allocation first.", parent=self)
-            return
+    def refresh_allocations(self):
         try:
             with get_connection() as connection:
-                RoomAllocationService(connection).set_occupancy(
-                    int(selection[0]), int(self.occupied_entry.get())
+                rows = RoomAllocationService(connection).list_allocations()
+                rooms = connection.execute(
+                    """SELECT r.id, r.room_number, r.capacity, c.name AS host_name
+                       FROM accommodation_rooms r
+                       JOIN colleges c ON c.id=r.host_college_id
+                       WHERE r.is_active=1 ORDER BY r.room_number"""
+                ).fetchall()
+            self.table.delete(*self.table.get_children())
+            for row in rows:
+                self.table.insert(
+                    "", "end", iid=str(row["id"]),
+                    values=(row["room_number"], row["host_college"],
+                            row["participant_college"], row["allocated_beds"],
+                            row["capacity"]),
                 )
-            self.occupied_entry.delete(0, "end")
-            self.refresh_rooms_and_allocations()
+            self.title(f"Room Allocation · {len(rooms)} rooms")
         except Exception as exc:
-            messagebox.showerror("Occupancy update failed", str(exc), parent=self)
+            messagebox.showerror("Room list failed", str(exc), parent=self)
 
 
 class EventResultsWindow(WorkspaceWindow):
