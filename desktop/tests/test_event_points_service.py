@@ -44,95 +44,48 @@ class EventPointsServiceTests(unittest.TestCase):
             (student_id, event_id, self.level_id, f"010-{event_code[-3:]}-{pin[-2:]}"),
         ).lastrowid
 
-    def test_team_roster_contributes_one_college_award(self):
-        ids = [
-            self.add_assignment(self.college_id, "game-b-kabaddi", "P01"),
-            self.add_assignment(self.college_id, "game-b-kabaddi", "P02"),
-        ]
-        for assignment_id in ids:
-            self.service.record_result(assignment_id=assignment_id, place=1)
-        entries = self.service.participant_points(competition_level="Regional")
-        self.assertEqual(len(entries), 2)
-        self.assertEqual([row["points"] for row in entries], [10, 10])
+    def test_numeric_score_is_saved_for_individual_student(self):
+        assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
+        self.service.record_score(assignment_id=assignment, points=17)
+        row = self.service.participant_points(competition_level="Regional")[0]
+        self.assertEqual(row["points"], 17)
+        self.assertEqual(row["participant_name"], "Player P01")
+
+    def test_editing_score_updates_only_selected_student(self):
+        first = self.add_assignment(self.college_id, "ath-b-100m", "P01")
+        second = self.add_assignment(self.other_college_id, "ath-b-100m", "P02")
+        self.service.record_score(assignment_id=first, points=12)
+        self.service.record_score(assignment_id=second, points=8)
+        self.service.record_score(assignment_id=first, points=21)
+        scores = {row["pin_number"]: row["points"] for row in self.service.participant_points()}
+        self.assertEqual(scores, {"P01": 21, "P02": 8})
+
+    def test_college_standings_sum_entered_student_scores(self):
+        first = self.add_assignment(self.college_id, "game-b-kabaddi", "P01")
+        second = self.add_assignment(self.college_id, "game-b-kabaddi", "P02")
+        other = self.add_assignment(self.other_college_id, "game-b-kabaddi", "P03")
+        self.service.record_score(assignment_id=first, points=10)
+        self.service.record_score(assignment_id=second, points=7)
+        self.service.record_score(assignment_id=other, points=15)
         standings = self.service.college_standings(competition_level="Regional")
-        self.assertEqual(standings[0]["total_points"], 10)
-        self.assertEqual(standings[0]["student_event_awards"], 1)
+        self.assertEqual(standings[0]["college_id"], self.other_college_id)
+        self.assertEqual(standings[0]["total_points"], 15)
+        self.assertEqual(standings[1]["total_points"], 17)
+        self.assertEqual(standings[1]["student_event_awards"], 2)
 
-    def test_relay_roster_contributes_one_college_award(self):
-        ids = [
-            self.add_assignment(self.college_id, "ath-b-100x4", "L01"),
-            self.add_assignment(self.college_id, "ath-b-100x4", "L02"),
-            self.add_assignment(self.college_id, "ath-b-100x4", "L03"),
-            self.add_assignment(self.college_id, "ath-b-100x4", "L04"),
-        ]
-        self.service.record_results(assignment_ids=ids, place=1)
-        standings = self.service.college_standings(competition_level="Regional")
-        self.assertEqual(standings[0]["total_points"], 5)
-        self.assertEqual(standings[0]["student_event_awards"], 1)
+    def test_negative_points_are_rejected(self):
+        assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
+        with self.assertRaisesRegex(ValueError, "cannot be negative"):
+            self.service.record_score(assignment_id=assignment, points=-1)
 
-    def test_two_students_from_same_college_can_place_in_same_individual_event(self):
-        first = self.add_assignment(self.college_id, "ath-b-100m", "R01")
-        second = self.add_assignment(self.college_id, "ath-b-100m", "R02")
-        self.service.record_result(assignment_id=first, place=1)
-        self.service.record_result(assignment_id=second, place=3)
-        standings = self.service.college_standings(sport_type="athletics")
-        self.assertEqual(standings[0]["total_points"], 7)
-
-    def test_fourth_place_for_sports_requires_tie(self):
-        assignment_id = self.add_assignment(self.college_id, "ath-b-100m", "R04")
-        with self.assertRaisesRegex(ValueError, "only in case of a tie"):
-            self.service.record_result(assignment_id=assignment_id, place=4)
-        self.service.record_result(assignment_id=assignment_id, place=4, tied=True)
-        self.assertEqual(self.service.participant_points()[0]["points"], 1)
-
-    def test_games_fourth_place_is_rejected(self):
-        assignment_id = self.add_assignment(self.college_id, "game-b-kabaddi", "G04")
-        with self.assertRaisesRegex(ValueError, "does not award fourth-place"):
-            self.service.record_result(assignment_id=assignment_id, place=4)
-
-    def test_inactive_assignment_result_is_excluded_from_results_and_standings(self):
-        assignment_id = self.add_assignment(self.college_id, "game-b-kabaddi", "P19")
-        self.service.record_result(assignment_id=assignment_id, place=1)
+    def test_inactive_assignment_is_excluded_from_results_and_standings(self):
+        assignment = self.add_assignment(self.college_id, "game-b-kabaddi", "P01")
+        self.service.record_score(assignment_id=assignment, points=9)
         self.connection.execute(
-            "UPDATE event_assignments SET is_active=0 WHERE id=?",
-            (assignment_id,),
+            "UPDATE event_assignments SET is_active=0 WHERE id=?", (assignment,)
         )
         self.assertEqual(self.service.list_event_results(), [])
         self.assertEqual(self.service.college_standings(), [])
-
-    def test_batch_result_save_rolls_back_every_row_on_failure(self):
-        valid_assignment = self.add_assignment(self.college_id, "game-b-kabaddi", "P21")
-        with self.assertRaisesRegex(ValueError, "active participant assignment"):
-            self.service.record_results(
-                assignment_ids=[valid_assignment, 999999],
-                place=1,
-            )
-        count = self.connection.execute(
-            "SELECT COUNT(*) FROM event_result_entries"
-        ).fetchone()[0]
-        self.assertEqual(count, 0)
-
-    def test_batch_result_save_rejects_duplicate_assignment_ids(self):
-        assignment_id = self.add_assignment(self.college_id, "game-b-kabaddi", "P22")
-        with self.assertRaisesRegex(ValueError, "only be selected once"):
-            self.service.record_results(
-                assignment_ids=[assignment_id, assignment_id],
-                place=1,
-            )
-        self.assertEqual(
-            self.connection.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0],
-            0,
-        )
-
-    def test_editing_result_updates_only_that_participant(self):
-        first = self.add_assignment(self.college_id, "game-b-kabaddi", "P11")
-        second = self.add_assignment(self.other_college_id, "game-b-kabaddi", "P12")
-        self.service.record_result(assignment_id=first, place=1)
-        self.service.record_result(assignment_id=second, place=2)
-        self.service.record_result(assignment_id=first, place=3)
-        points = self.service.participant_points()
-        self.assertEqual(len(points), 2)
-        self.assertEqual({row["pin_number"]: row["points"] for row in points}, {"P11": 3, "P12": 5})
 
 
 if __name__ == "__main__":
