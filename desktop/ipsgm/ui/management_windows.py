@@ -678,6 +678,8 @@ class FeeSummaryWindow(WorkspaceWindow):
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
         }
         self._build()
+        if self.college_options:
+            self.calculate()
 
     def _build(self):
         ctk.CTkLabel(self, text="College Fee Summary", font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w", padx=20, pady=(18, 4))
@@ -687,7 +689,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled", command=lambda _v: self.calculate()).pack(side="left")
-        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
+        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate()).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
         ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
         self.output = ctk.CTkTextbox(self, wrap="word", height=190)
