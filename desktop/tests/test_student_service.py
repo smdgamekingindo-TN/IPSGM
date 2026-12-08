@@ -91,6 +91,17 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(row["pin_number"], "26010-CM-001")
         self.assertEqual(row["college_id"], self.college_id)
 
+    def test_student_starts_pending_and_can_be_approved(self):
+        student_id = self.create_student()
+        pending = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (student_id,)
+        ).fetchone()
+        self.assertEqual(pending["approval_status"], "PENDING")
+        self.assertTrue(self.service.approve_student(student_id))
+        approved = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (student_id,)
+        ).fetchone()
+        self.assertEqual(approved["approval_status"], "APPROVED")
     def test_student_can_be_soft_deactivated(self):
         student_id = self.create_student()
         self.assertTrue(self.service.deactivate_student(student_id))
