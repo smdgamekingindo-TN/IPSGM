@@ -101,6 +101,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.college_service = CollegeService()
         self.colleges = self.college_service.list_colleges()
         self.college_lookup = {f"{row['college_code']} · {row['name']}": row["id"] for row in self.colleges}
+        self.student_filter_var = tk.StringVar(value="All Colleges")
         self.event_lookup = {}
         self.selected_student_id = None
         self._build()
@@ -151,6 +152,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search PIN or participant name", width=320)
         self.search_entry.pack(side="left")
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_students())
+        ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_lookup.keys()], variable=self.student_filter_var, command=lambda _value: self.refresh_students(), width=250).pack(side="left", padx=6)
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
@@ -164,7 +166,7 @@ class StudentManagementWindow(WorkspaceWindow):
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
         columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "approval")
-        self.table = ttk.Treeview(frame, columns=columns, show="headings")
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "approval": ("Approval", 110)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
@@ -241,6 +243,36 @@ class StudentManagementWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Participant load failed", str(exc), parent=self)
 
+    def select_all_students(self):
+        self.table.selection_set(self.table.get_children())
+
+    def bulk_approve_students(self):
+        selected = self.table.selection()
+        if not selected:
+            messagebox.showwarning("Select students", "Use Select All or select multiple student rows first.", parent=self)
+            return
+        try:
+            with get_connection() as connection:
+                pending = []
+                for item in selected:
+                    row = StudentRepository(connection).get(int(item))
+                    if row is not None and row["is_active"] and row["approval_status"] == "PENDING":
+                        pending.append(row)
+                if not pending:
+                    messagebox.showinfo("Nothing to approve", "The selected students have no pending approvals.", parent=self)
+                    return
+                college_ids = {row["college_id"] for row in pending}
+                if len(college_ids) != 1:
+                    raise ValueError("Bulk approval is limited to one college. Filter by college first.")
+                if not messagebox.askyesno("Confirm bulk approval", f"Approve {len(pending)} pending student(s) from the selected college? Verify their details first.", parent=self):
+                    return
+                service = StudentService(connection)
+                approved = sum(1 for row in pending if service.approve_student(int(row["id"])))
+            self.refresh_students()
+            messagebox.showinfo("Bulk approval complete", f"Approved {approved} student(s).", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Bulk approval failed", str(exc), parent=self)
+
     def approve_selected(self):
         selection = self.table.selection()
         if not selection:
@@ -302,7 +334,8 @@ class StudentManagementWindow(WorkspaceWindow):
             return
         try:
             with get_connection() as connection:
-                rows = StudentRepository(connection).list(search=self.search_entry.get())
+                college_id = self.college_lookup.get(self.student_filter_var.get()) if self.student_filter_var.get() != "All Colleges" else None
+                rows = StudentRepository(connection).list(college_id=college_id, search=self.search_entry.get())
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
