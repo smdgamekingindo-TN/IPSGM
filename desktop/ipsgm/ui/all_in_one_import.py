@@ -58,10 +58,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         ).pack(side="left")
         ctk.CTkLabel(header, text="All-in-One Excel Import",
                      font=ctk.CTkFont(size=24, weight="bold")).pack(side="right")
+        intro = (
+            f"Choose the {DATASET_LABELS[expected_dataset]} worksheet, then map its Excel columns to IPSGM fields."
+            if expected_dataset else
+            "Choose one workbook containing multiple worksheets. AI can identify supported IPSGM data types and map columns. Review every sheet before importing."
+        )
         ctk.CTkLabel(
-            self.content,
-            text="Choose one workbook containing multiple worksheets. AI identifies supported IPSGM data types and maps columns. Review every sheet before importing.",
-            wraplength=980, justify="left",
+            self.content, text=intro, wraplength=980, justify="left",
         ).pack(anchor="w", padx=18, pady=(0, 12))
 
         file_row = ctk.CTkFrame(self.content, fg_color="transparent")
@@ -89,7 +92,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         actions = ctk.CTkFrame(self.content, fg_color="transparent")
         actions.pack(fill="x", padx=18, pady=8)
         self.analyze_button = ctk.CTkButton(
-            actions, text="Analyze All Sheets with AI",
+            actions,
+            text="Map Selected Worksheet" if expected_dataset else "Analyze All Sheets with AI",
             command=self.analyze_workbook, width=210)
         self.analyze_button.pack(side="left")
         self.import_button = ctk.CTkButton(
@@ -123,6 +127,20 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         for child in self.review.winfo_children():
             child.destroy()
         self.header_row_vars = {}
+        self.sheet_choice = tk.StringVar(
+            value=next((sheet["sheet"] for sheet in result["sheets"] if sheet.get("source_columns")),
+                       result["sheets"][0]["sheet"] if result["sheets"] else "")
+        )
+        if self.expected_dataset:
+            ctk.CTkLabel(
+                self.review, text="Select the worksheet to import:",
+                anchor="w", font=ctk.CTkFont(weight="bold")
+            ).pack(fill="x", padx=12, pady=(8, 4))
+            sheet_names = [sheet["sheet"] for sheet in result["sheets"]]
+            self.sheet_picker = ctk.CTkOptionMenu(
+                self.review, values=sheet_names or ["No worksheets"],
+                variable=self.sheet_choice, width=360)
+            self.sheet_picker.pack(anchor="w", padx=12, pady=(0, 10))
         ctk.CTkLabel(
             self.review, text="Worksheet header rows (change these if automatic detection is wrong):",
             anchor="w", font=ctk.CTkFont(weight="bold")
@@ -173,6 +191,27 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
     def analyze_workbook(self):
         if not self.result:
             messagebox.showwarning("Select workbook", "Choose an Excel workbook first.", parent=self)
+            return
+        if self.expected_dataset:
+            selected_name = self.sheet_choice.get()
+            selected_sheet = next(
+                (sheet for sheet in self.result["sheets"] if sheet["sheet"] == selected_name),
+                None)
+            if selected_sheet is None or not selected_sheet.get("source_columns"):
+                messagebox.showwarning(
+                    "Select a valid worksheet",
+                    "The selected worksheet has no usable header row. Choose another sheet or correct its header row.",
+                    parent=self)
+                return
+            fallback = LocalMappingAssistant._fallback_sheet_analysis(
+                selected_sheet["source_columns"])
+            analysis = {
+                "dataset_type": self.expected_dataset,
+                "mappings": fallback["mappings"],
+                "confidence": fallback["confidence"],
+                "reason": "Dedicated import: automatic header matching only. Review every mapping before importing.",
+            }
+            self._show_analysis([(selected_sheet, analysis)], [])
             return
         settings = load_ai_settings()
         if not settings.get("enabled", True):
