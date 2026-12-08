@@ -101,3 +101,42 @@ class StaffService:
             (staff_id, staff_event_id, level["id"]),
         )
         return int(cursor.lastrowid)
+
+    def update_staff(self, staff_id: int, *, college_id: int, full_name: str,
+                     staff_category: str, gender: str | None = None,
+                     staff_code: str | None = None, designation: str | None = None,
+                     mobile: str | None = None) -> bool:
+        name = " ".join(str(full_name or "").split())
+        category = str(staff_category or "").strip().upper()
+        normalized_gender = str(gender or "").strip().title() or None
+        if not name:
+            raise ValueError("Staff name is required.")
+        if category not in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
+            raise ValueError("Staff category must be Participating Faculty or Officiating.")
+        if normalized_gender not in {None, "Male", "Female", "Other"}:
+            raise ValueError("Staff gender must be Male, Female or Other.")
+        college = self.connection.execute(
+            "SELECT id FROM colleges WHERE id=? AND is_active=1", (college_id,)
+        ).fetchone()
+        if college is None:
+            raise ValueError("Select an active college.")
+        cursor = self.connection.execute(
+            """UPDATE staff_members
+               SET college_id=?, staff_code=?, full_name=?, gender=?, designation=?,
+                   mobile=?, staff_category=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND is_active=1""",
+            (college_id, staff_code, name, normalized_gender, designation, mobile,
+             category, int(staff_id)),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError("Active staff record not found.")
+        return True
+
+    def deactivate_staff(self, staff_id: int) -> bool:
+        cursor = self.connection.execute(
+            "UPDATE staff_members SET is_active=0, updated_at=CURRENT_TIMESTAMP WHERE id=? AND is_active=1",
+            (int(staff_id),),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError("Active staff record not found.")
+        return True
