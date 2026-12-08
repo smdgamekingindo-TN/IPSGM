@@ -104,6 +104,21 @@ class ParticipantWorkbookParserTests(unittest.TestCase):
                 else:
                     os.environ["IPSGM_DATA_DIR"] = old_value
 
+    def test_record_mapping_uses_column_index_not_duplicate_header_text(self):
+        parser = ParticipantWorkbookParser()
+        matches = parser.suggest_mappings(["PIN Number", "Name", "Name"])
+        rows = [["26010-CM-001", "Correct Student", "Wrong Duplicate"]]
+        records = parser._read_records_from_rows(
+            rows, matches,
+            [
+                {"index": 0, "header": "PIN Number"},
+                {"index": 1, "header": "Name"},
+                {"index": 2, "header": "Name"},
+            ],
+        )
+        self.assertEqual(records[0]["participant_name"], "Correct Student")
+        self.assertEqual(records[0]["pin_number"], "26010-CM-001")
+
 
 if __name__ == "__main__":
     unittest.main()
