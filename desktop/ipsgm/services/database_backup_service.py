@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ipsgm.config import get_database_path
+from ipsgm.database.migrations import MIGRATIONS_DIR, run_migrations
 
 
 class DatabaseBackupService:
@@ -42,11 +43,22 @@ class DatabaseBackupService:
                     "This is not a valid IPSGM database. Missing tables: "
                     + ", ".join(sorted(missing))
                 )
-            versions = connection.execute(
-                "SELECT COUNT(*) FROM schema_migrations"
-            ).fetchone()[0]
-            if versions < 1:
+            applied_versions = {
+                row[0] for row in connection.execute(
+                    "SELECT version FROM schema_migrations"
+                )
+            }
+            if not applied_versions:
                 raise ValueError("The selected database has no applied migrations.")
+            supported_versions = {
+                migration.name for migration in Path(MIGRATIONS_DIR).glob("[0-9]*.sql")
+            }
+            unknown_versions = applied_versions - supported_versions
+            if unknown_versions:
+                raise ValueError(
+                    "This backup was created by a newer or incompatible IPSGM version. "
+                    "Unknown migrations: " + ", ".join(sorted(unknown_versions))
+                )
             foreign_key_errors = connection.execute("PRAGMA foreign_key_check").fetchall()
             if foreign_key_errors:
                 raise ValueError(
@@ -110,6 +122,29 @@ class DatabaseBackupService:
             os.replace(staged, self.database_path)
             Path(str(self.database_path) + "-wal").unlink(missing_ok=True)
             Path(str(self.database_path) + "-shm").unlink(missing_ok=True)
+
+            # A backup may predate migrations shipped by this application.
+            # Bring the restored database up to the current schema immediately.
+            try:
+                migrated = sqlite3.connect(self.database_path, timeout=10.0)
+                try:
+                    migrated.row_factory = sqlite3.Row
+                    migrated.execute("PRAGMA foreign_keys = ON")
+                    run_migrations(migrated)
+                    migrated.commit()
+                finally:
+                    migrated.close()
+            except Exception:
+                # Never leave the app pointing at a partially migrated restore.
+                rollback_stage = self.database_path.with_name(
+                    self.database_path.name + ".restore-rollback"
+                )
+                try:
+                    self._copy_database(safety_backup, rollback_stage)
+                    os.replace(rollback_stage, self.database_path)
+                finally:
+                    rollback_stage.unlink(missing_ok=True)
+                raise
         finally:
             staged.unlink(missing_ok=True)
         return safety_backup
