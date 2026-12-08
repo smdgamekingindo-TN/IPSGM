@@ -1,11 +1,13 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
 from ipsgm.repositories.college_repository import CollegeRepository
 from ipsgm.services.college_service import CollegeService
+from ipsgm.ui.import_center import ImportCenterWindow
 
 
 SAMPLE = {
@@ -33,6 +35,34 @@ class CollegeValidationTests(unittest.TestCase):
     def test_invalid_email_rejected(self):
         with self.assertRaisesRegex(ValueError, "valid contact email"):
             CollegeService._normalize({**SAMPLE, "contact_email": "not-an-email"})
+
+
+    def test_college_import_preserves_coordinator_and_contact_phone(self):
+        class FakeCollegeService:
+            def __init__(self):
+                self.created = []
+
+            def list_colleges(self, _search):
+                return []
+
+            def create_college(self, data):
+                self.created.append(data)
+
+        service = FakeCollegeService()
+        records = [{
+            "college_code": "010",
+            "name": "Example Polytechnic",
+            "district": "Kakinada",
+            "student_strength": 1200,
+            "coordinator": "A. Coordinator",
+            "coordinator phone": "9876543210",
+        }]
+        with patch("ipsgm.ui.import_center.CollegeService", return_value=service):
+            result = ImportCenterWindow._import_colleges(None, records)
+
+        self.assertEqual(result, {"imported": 1, "skipped": 0})
+        self.assertEqual(service.created[0]["contact_person"], "A. Coordinator")
+        self.assertEqual(service.created[0]["contact_phone"], "9876543210")
 
 
 class CollegeRepositoryTests(unittest.TestCase):
