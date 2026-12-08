@@ -145,7 +145,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         )
         self.assertTrue(state["chest_number"].startswith("010-100M-"))
 
-    def test_state_relay_requires_regional_first_place_not_second(self):
+    def test_state_relay_second_place_also_qualifies_for_state(self):
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='ath-b-100x4'"
         ).fetchone()["id"]
@@ -156,10 +156,10 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         EventPointsService(self.connection).record_result(
             assignment_id=regional["assignment_id"], place=2
         )
-        with self.assertRaisesRegex(ValueError, "1st place"):
-            self.assignments.assign(
-                student_id=self.student_id, event_id=event_id, competition_level="State"
-            )
+        state = self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="State"
+        )
+        self.assertTrue(state["chest_number"].startswith("010-100X4-"))
 
     def test_state_relay_first_place_qualifies_for_state(self):
         event_id = self.connection.execute(
