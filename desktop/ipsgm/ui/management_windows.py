@@ -1644,9 +1644,12 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                             status = "Gender mismatch"
                         else:
                             try:
-                                StudentService(connection).evaluate_eligibility(student_id, level)
-                                status = "Ready to allocate"
-                                eligible_count += 1
+                                evaluation = StudentService(connection).evaluate_eligibility(student_id, level)
+                                if evaluation["status"] == "INELIGIBLE":
+                                    status = "Ineligible: " + "; ".join(evaluation.get("errors", []))
+                                else:
+                                    status = "Ready to allocate"
+                                    eligible_count += 1
                             except ValueError as exc:
                                 status = str(exc)
                     self.table.insert("", "end", iid=str(student_id), values=(
