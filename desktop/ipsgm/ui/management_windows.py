@@ -1439,3 +1439,164 @@ class EventPreferenceReviewWindow(WorkspaceWindow):
             self.refresh_preferences()
         except Exception as exc:
             messagebox.showerror("Event choice mapping failed", str(exc), parent=self)
+
+
+class ChestNumberAllocatorWindow(WorkspaceWindow):
+    """Dedicated bulk chest-number allocation workspace."""
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.title("Chest Number Allocator")
+        fit_window(self, 1180, 760, 780, 520)
+        self.events = {}
+        self._build()
+        self.refresh_candidates()
+
+    def _build(self):
+        ctk.CTkLabel(
+            self, text="Chest Number Allocator",
+            font=ctk.CTkFont(size=24, weight="bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 3))
+        ctk.CTkLabel(
+            self, text="Choose an event and competition level, review eligible participants, then allocate chest numbers in bulk.",
+            text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=20, pady=(0, 12))
+        toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        toolbar.pack(fill="x", padx=20, pady=(0, 10))
+        self.event_var = tk.StringVar()
+        self.level_var = tk.StringVar(value="Regional")
+        with get_connection() as connection:
+            rows = EventService(connection).list_events()
+        self.events = {f'{row["event_code"]} · {row["event_name"]}': int(row["id"]) for row in rows}
+        event_values = list(self.events) or ["No events available"]
+        self.event_var.set(event_values[0])
+        self.event_menu = ctk.CTkOptionMenu(
+            toolbar, values=event_values, variable=self.event_var, width=330,
+            command=lambda _v: self.refresh_candidates(),
+            state="normal" if self.events else "disabled",
+        )
+        self.event_menu.pack(side="left")
+        ctk.CTkOptionMenu(
+            toolbar, values=["Regional", "State"], variable=self.level_var,
+            width=125, command=lambda _v: self.refresh_candidates(),
+        ).pack(side="left", padx=8)
+        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_candidates, width=95).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Select All Eligible", command=self.select_all_eligible, width=145).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Allocate Selected", command=self.allocate_selected, width=150).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Export CSV", command=self.export_allocations, width=105).pack(side="left", padx=4)
+        self.status = ctk.CTkLabel(self, text="0 participants")
+        self.status.pack(anchor="w", padx=22, pady=(0, 6))
+        frame = ctk.CTkFrame(self)
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+        columns = ("pin", "name", "college", "event", "level", "chest", "status")
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
+        for key, label, width in (
+            ("pin", "PIN", 145), ("name", "Student", 190), ("college", "College", 250),
+            ("event", "Event", 180), ("level", "Level", 85), ("chest", "Chest Number", 160),
+            ("status", "Allocation Status", 145),
+        ):
+            self.table.heading(key, text=label)
+            self.table.column(key, width=width, minwidth=75)
+        vertical = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
+        horizontal = ttk.Scrollbar(frame, orient="horizontal", command=self.table.xview)
+        self.table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        vertical.pack(side="right", fill="y", padx=(0, 8), pady=(8, 0))
+        horizontal.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+
+    def refresh_candidates(self):
+        if not hasattr(self, "table"):
+            return
+        event_id = self.events.get(self.event_var.get())
+        self.table.delete(*self.table.get_children())
+        if event_id is None:
+            self.status.configure(text="Create an event before allocating chest numbers.")
+            return
+        try:
+            level = self.level_var.get()
+            with get_connection() as connection:
+                event = connection.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
+                students = StudentRepository(connection).list()
+                service = ParticipantAssignmentService(connection)
+                assignments = service.list_assignments(event_id=event_id, competition_level=level)
+                assigned = {int(row["student_id"]): row for row in assignments}
+                eligible_count = 0
+                for student in students:
+                    student_id = int(student["id"])
+                    existing = assigned.get(student_id)
+                    if existing:
+                        status, chest = "Allocated", existing["chest_number"]
+                    else:
+                        chest = ""
+                        if event["gender_category"] in {"Male", "Female"} and student["gender"] != event["gender_category"]:
+                            status = "Gender mismatch"
+                        else:
+                            try:
+                                StudentService(connection).evaluate_eligibility(student_id, level)
+                                status = "Ready to allocate"
+                                eligible_count += 1
+                            except ValueError as exc:
+                                status = str(exc)
+                    self.table.insert("", "end", iid=str(student_id), values=(
+                        student["pin_number"], student["participant_name"],
+                        f'{student["college_code"]} · {student["college_name"]}',
+                        event["event_name"], level, chest, status,
+                    ))
+            self.status.configure(text=f"{len(students)} active students · {len(assigned)} already allocated · {eligible_count} ready")
+        except Exception as exc:
+            messagebox.showerror("Allocator refresh failed", str(exc), parent=self)
+
+    def select_all_eligible(self):
+        eligible = [
+            item for item in self.table.get_children()
+            if self.table.set(item, "status") == "Ready to allocate"
+        ]
+        self.table.selection_set(eligible)
+
+    def allocate_selected(self):
+        selected = self.table.selection()
+        event_id = self.events.get(self.event_var.get())
+        if not selected or event_id is None:
+            messagebox.showwarning("Select participants", "Select one or more ready participants first.", parent=self)
+            return
+        level = self.level_var.get()
+        if not messagebox.askyesno(
+            "Confirm chest-number allocation",
+            f"Allocate chest numbers for {len(selected)} selected student(s) for {self.event_var.get()} at {level} level?",
+            parent=self,
+        ):
+            return
+        allocated, failed = [], []
+        with get_connection() as connection:
+            service = ParticipantAssignmentService(connection)
+            for item in selected:
+                if self.table.set(item, "status") != "Ready to allocate":
+                    continue
+                try:
+                    outcome = service.assign(student_id=int(item), event_id=event_id, competition_level=level)
+                    allocated.append((self.table.set(item, "pin"), self.table.set(item, "name"), outcome["chest_number"]))
+                except Exception as exc:
+                    failed.append(f'{self.table.set(item, "pin")}: {exc}')
+        self.refresh_candidates()
+        summary = f"Allocated: {len(allocated)}"
+        if failed:
+            summary += "\n\nNot allocated:\n" + "\n".join(failed[:15])
+        messagebox.showinfo("Allocation result", summary, parent=self)
+
+    def export_allocations(self):
+        destination = filedialog.asksaveasfilename(
+            parent=self, title="Export chest-number allocation list",
+            defaultextension=".csv", filetypes=[("CSV files", "*.csv")],
+            initialfile="ipsgm-chest-number-allocations.csv",
+        )
+        if not destination:
+            return
+        try:
+            with open(destination, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["PIN", "Student", "College", "Event", "Level", "Chest Number", "Status"])
+                for item in self.table.get_children():
+                    writer.writerow(self.table.item(item, "values"))
+            messagebox.showinfo("Export complete", f"Exported {len(self.table.get_children())} rows.", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self)
