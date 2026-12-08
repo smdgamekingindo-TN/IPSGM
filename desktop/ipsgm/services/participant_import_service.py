@@ -58,7 +58,10 @@ class ParticipantImportService:
         return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
     def _match_event(self, label: str, gender: str | None):
-        alias = self.EVENT_ALIASES.get(label.casefold().strip(), label)
+        # Retain Sports/Games category in the stored source label; match only
+        # the event name against the official event catalogue.
+        event_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
+        alias = self.EVENT_ALIASES.get(event_label.casefold().strip(), event_label)
         normalized = self._normalize_event_label(alias)
         rows = self.connection.execute(
             """SELECT id, event_name, event_code, chest_short_code
@@ -116,7 +119,14 @@ class ParticipantImportService:
                 name = " ".join(str(record.get("participant_name") or "").split())
                 if not pin or not name:
                     raise ValueError(f"Record {index} is missing a required PIN or participant name.")
-                labels = self._event_labels(record.get("event_name"))
+                # Keep the source category in the saved preference label so
+                # Sports and Games remain distinguishable after import.
+                labels = [
+                    *(f"Sports: {label}" for label in self._event_labels(record.get("sports"))),
+                    *(f"Games: {label}" for label in self._event_labels(record.get("games"))),
+                    *self._event_labels(record.get("event_name")),
+                ]
+                labels = list(dict.fromkeys(labels))
 
                 if pin in seen_pins:
                     duplicates.append({
