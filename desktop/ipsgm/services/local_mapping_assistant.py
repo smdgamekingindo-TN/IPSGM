@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from ipsgm.services.participant_workbook_parser import FIELD_ALIASES
@@ -60,8 +60,7 @@ class LocalMappingAssistant:
                 {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
             ],
             "temperature": 0,
-            "max_tokens": 700,
-            "response_format": {"type": "json_object"},
+            "max_tokens": 350,
         }
         request = Request(
             self.endpoint,
@@ -72,15 +71,33 @@ class LocalMappingAssistant:
         try:
             with urlopen(request, timeout=self.timeout) as response:
                 response_data = json.loads(response.read().decode("utf-8"))
-        except (URLError, TimeoutError, OSError) as exc:
+        except HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")[:700]
+            except Exception:
+                detail = str(exc)
             raise LocalModelError(
-                "Could not reach the local model server. Start llama-server and load a compatible GGUF model first."
+                f"AI server returned HTTP {exc.code}. Check the selected model and API compatibility. {detail}"
             ) from exc
+        except TimeoutError as exc:
+            raise LocalModelError(
+                f"AI request timed out after {self.timeout} seconds. The server may be busy; increase the timeout or use a smaller model."
+            ) from exc
+        except URLError as exc:
+            raise LocalModelError(
+                f"Could not connect to {self.endpoint}. Check that LM Studio's local server is running, the IP address is reachable, and the port is allowed by the firewall. Details: {exc.reason}"
+            ) from exc
+        except OSError as exc:
+            raise LocalModelError(f"Network error while contacting the AI server: {exc}") from exc
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise LocalModelError("The local model server returned an unreadable response.") from exc
 
         try:
-            message = response_data["choices"][0]["message"]["content"]
+            message = str(response_data["choices"][0]["message"]["content"]).strip()
+            if message.startswith("```"):
+                message = message.split("\n", 1)[-1]
+                if message.endswith("```"):
+                    message = message[:-3].strip()
             decoded = json.loads(message)
             proposed = decoded.get("mappings", [])
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
