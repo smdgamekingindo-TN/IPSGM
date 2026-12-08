@@ -93,7 +93,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.status = ctk.CTkLabel(self.content, text="Select an .xlsx or .xlsm workbook.",
                                    anchor="w", justify="left", wraplength=980)
         self.status.pack(fill="x", padx=18, pady=(4, 10))
-        self.review = ctk.CTkFrame(self.content)
+        self.review = ctk.CTkScrollableFrame(self.content, height=420)
         self.review.pack(fill="both", expand=True, padx=18, pady=(0, 18))
 
     def choose_file(self):
@@ -164,48 +164,104 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
     def _show_analysis(self, analyzed, errors):
         self.sheet_results = []
+        self.include_vars = {}
         for child in self.review.winfo_children():
             child.destroy()
+
         for sheet, analysis in analyzed:
             item = {"sheet": sheet, **analysis}
             self.sheet_results.append(item)
-            kind = analysis["dataset_type"]
-            confidence = round(analysis["confidence"] * 100)
             row = ctk.CTkFrame(self.review)
             row.pack(fill="x", padx=8, pady=6)
-            include = tk.BooleanVar(value=kind != "unknown" and bool(analysis["mappings"]))
+            row.grid_columnconfigure(1, weight=1)
+
+            include = tk.BooleanVar(value=item["dataset_type"] != "unknown" and bool(item["mappings"]))
             self.include_vars[sheet["sheet"]] = include
             ctk.CTkCheckBox(row, text="Import", variable=include, width=80).grid(
-                row=0, column=0, padx=10, pady=8, sticky="w")
-            ctk.CTkLabel(
-                row, text=f"{sheet['sheet']}  →  {DATASET_LABELS.get(kind, kind)} ({confidence}%)",
-                font=ctk.CTkFont(weight="bold"), anchor="w").grid(
-                    row=0, column=1, sticky="w", padx=6, pady=(8, 2))
-            mapping_text = ", ".join(
-                f"{self._field_label(m['target_field'])} ← {sheet['source_columns'][m['index']]['header']}"
-                for m in analysis["mappings"])
-            reason = str(analysis.get("reason") or "")
-            ctk.CTkLabel(
-                row, text=mapping_text or "No confident column mappings; this sheet will be skipped.",
-                anchor="w", justify="left", wraplength=850,
-                text_color=("gray35", "gray70")).grid(
-                    row=1, column=1, sticky="ew", padx=6, pady=(0, 4))
-            if reason:
-                ctk.CTkLabel(
-                    row, text=reason, anchor="w", justify="left", wraplength=850,
-                    font=ctk.CTkFont(size=10), text_color=("gray45", "gray65")
-                ).grid(row=2, column=1, sticky="ew", padx=6, pady=(0, 8))
-            row.grid_columnconfigure(1, weight=1)
+                row=0, column=0, padx=10, pady=8, sticky="nw")
+
+            type_var = tk.StringVar(value=DATASET_LABELS.get(item["dataset_type"], "Unknown / skip"))
+            type_picker = ctk.CTkOptionMenu(
+                row, values=[DATASET_LABELS[k] for k in ("colleges", "students", "staff", "rooms", "points", "unknown")],
+                variable=type_var, width=180)
+            type_picker.grid(row=0, column=1, sticky="w", padx=6, pady=(8, 4))
+
+            confidence_label = ctk.CTkLabel(
+                row, text=f"AI/header confidence: {round(float(item.get('confidence', 0)) * 100)}%",
+                text_color=("gray40", "gray70"))
+            confidence_label.grid(row=0, column=2, sticky="e", padx=10, pady=(8, 4))
+
+            mapping_frame = ctk.CTkFrame(row, fg_color="transparent")
+            mapping_frame.grid(row=1, column=1, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
+            reason_label = ctk.CTkLabel(
+                row, text=str(item.get("reason") or ""), anchor="w", justify="left",
+                wraplength=850, font=ctk.CTkFont(size=10),
+                text_color=("gray45", "gray65"))
+            reason_label.grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
+
+            def render_mapping_controls(current=item, target=mapping_frame):
+                for child in target.winfo_children():
+                    child.destroy()
+                kind = current["dataset_type"]
+                fields = {
+                    "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
+                    "students": ["college_code", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+                    "staff": ["college_code", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "rooms": ["college_code", "room_number", "capacity", "room_type"],
+                    "points": ["college_code", "pin_number", "event_name", "score"],
+                }.get(kind, [])
+                existing = {entry["index"]: entry["target_field"] for entry in current["mappings"]}
+                current["_mapping_vars"] = {}
+                ctk.CTkLabel(target, text="Source column", font=ctk.CTkFont(weight="bold")).grid(
+                    row=0, column=0, sticky="w", padx=6, pady=3)
+                ctk.CTkLabel(target, text="Destination field", font=ctk.CTkFont(weight="bold")).grid(
+                    row=0, column=1, sticky="w", padx=6, pady=3)
+                used = set()
+                for position, column in enumerate(current["sheet"]["source_columns"], start=1):
+                    index = int(column["index"])
+                    field = existing.get(index, "")
+                    if field not in fields or field in used:
+                        field = ""
+                    if field:
+                        used.add(field)
+                    variable = tk.StringVar(value=self._field_label(field) if field else "Ignore column")
+                    ctk.CTkLabel(
+                        target, text=str(column.get("header") or f"Column {index + 1}"),
+                        anchor="w").grid(row=position, column=0, sticky="ew", padx=6, pady=3)
+                    options = ["Ignore column"] + [self._field_label(value) for value in fields]
+                    picker = ctk.CTkOptionMenu(target, values=options, variable=variable, width=220)
+                    picker.grid(row=position, column=1, sticky="w", padx=6, pady=3)
+                    current["_mapping_vars"][index] = variable
+                target.grid_columnconfigure(0, weight=1)
+
+            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame):
+                reverse = {label: key for key, label in DATASET_LABELS.items()}
+                kind = reverse.get(value, "unknown")
+                current["dataset_type"] = kind
+                fallback = LocalMappingAssistant._fallback_sheet_analysis(current["sheet"]["source_columns"])
+                current["mappings"] = fallback["mappings"] if fallback["dataset_type"] == kind else []
+                current["confidence"] = fallback["confidence"] if current["mappings"] else 0.0
+                confidence.configure(text=f"Header confidence: {round(float(current['confidence']) * 100)}%")
+                reason.configure(text="Dataset type changed manually; mappings were re-evaluated from column headers.")
+                render_mapping_controls(current, target)
+                include.set(kind != "unknown" and bool(current["mappings"]))
+
+            type_picker.configure(command=dataset_changed)
+            render_mapping_controls()
+            item["_row"] = row
+
         for sheet in self.result["sheets"]:
             if not sheet.get("source_columns"):
                 ctk.CTkLabel(self.review, text=f"{sheet['sheet']} → No table detected; skipped.",
                              anchor="w").pack(fill="x", padx=12, pady=4)
-        message = f"AI analyzed {len(analyzed)} worksheets. Review the detected type and column mappings before importing."
+
+        message = f"Analyzed {len(analyzed)} worksheets. Change sheet types and edit column mappings before importing."
         if errors:
-            message += "\nSome sheets could not be analyzed: " + " | ".join(errors)
+            message += "\nAI issues (header-based fallback was used where possible): " + " | ".join(errors)
         self.status.configure(text=message)
         self.analyze_button.configure(state="normal")
-        self.import_button.configure(state="normal" if any(v.get() for v in self.include_vars.values()) else "disabled")
+        self.import_button.configure(
+            state="normal" if any(value.get() for value in self.include_vars.values()) else "disabled")
 
     @staticmethod
     def _field_label(field):
@@ -253,6 +309,22 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         try:
             for item in selected:
                 kind = item["dataset_type"]
+                if kind == "unknown":
+                    continue
+                mapping_vars = item.get("_mapping_vars", {})
+                allowed_fields = {
+                    "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
+                    "students": ["college_code", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+                    "staff": ["college_code", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "rooms": ["college_code", "room_number", "capacity", "room_type"],
+                    "points": ["college_code", "pin_number", "event_name", "score"],
+                }.get(kind, [])
+                reverse_fields = {self._field_label(field): field for field in allowed_fields}
+                item["mappings"] = [
+                    {"index": index, "target_field": reverse_fields[variable.get()]}
+                    for index, variable in mapping_vars.items()
+                    if variable.get() in reverse_fields
+                ]
                 records = self._mapped_records(item)
                 required = REQUIRED_FIELDS.get(kind, set())
                 if not records or not required.issubset(set(item_field for record in records for item_field in record)):
