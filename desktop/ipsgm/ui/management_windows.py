@@ -142,12 +142,12 @@ class StudentManagementWindow(WorkspaceWindow):
         for col in range(6):
             form.grid_columnconfigure(col, weight=1)
 
-        actions = ctk.CTkFrame(form, fg_color="transparent")
-        actions.grid(row=4, column=0, columnspan=6, sticky="w", padx=8, pady=(0, 10))
-        self.save_button = ctk.CTkButton(actions, text="Add Student", command=self.save_student, state="normal")
+        actions = ctk.CTkFrame(self, fg_color="transparent")
+        actions.pack(fill="x", padx=20, pady=(0, 8))
+        self.save_button = ctk.CTkButton(actions, text="Add Participant", command=self.save_student, state="normal", width=150)
         self.save_button.pack(side="left", padx=(0, 8))
-        ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B").pack(side="left", padx=4)
-        ctk.CTkButton(actions, text="Clear", command=self.clear_form, fg_color="gray").pack(side="left", padx=4)
+        ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B", width=170).pack(side="left", padx=4)
+        ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
 
         toolbar = ctk.CTkScrollableFrame(
             self, orientation="horizontal", height=58,
