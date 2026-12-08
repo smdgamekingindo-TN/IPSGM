@@ -474,7 +474,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     required.discard("college_code")
                     if not ({"college_code", "college_name"} & mapped_fields) and not self._selected_default_college_code() and len(getattr(self, "workbook_college_codes", [])) != 1:
                         raise ValueError(
-                            f"Worksheet '{item['sheet']['sheet']}' needs a College Name or College Code column.")
+                            f"Worksheet '{item['sheet']['sheet']}' needs a College Name or College Code column, or select the workbook's college above.")
                 missing = required - mapped_fields
                 if not records or missing:
                     raise ValueError(
@@ -563,7 +563,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         return records
 
     def _import_students(self, item, records):
-        default_code = self.college_options.get(self.default_college.get())
+        default_code = self._selected_default_college_code()
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         validator = ParticipantDataValidator()
