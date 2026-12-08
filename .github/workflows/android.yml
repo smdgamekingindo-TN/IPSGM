@@ -83,7 +83,7 @@ jobs:
       # Keep that upgrade below pip 26 until its generated environment is compatible.
       - name: Constrain pip in Android build environment
         run: |
-          echo "pip<26" > "$RUNNER_TEMP/pip-constraints.txt"
+          echo "pip==24.3.1" > "$RUNNER_TEMP/pip-constraints.txt"
           echo "PIP_CONSTRAINT=$RUNNER_TEMP/pip-constraints.txt" >> "$GITHUB_ENV"
 
       - name: Build debug APK
