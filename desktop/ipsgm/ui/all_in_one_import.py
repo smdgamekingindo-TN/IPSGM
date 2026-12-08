@@ -49,9 +49,14 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
         self.content = ctk.CTkScrollableFrame(self, fg_color="transparent")
         self.content.pack(fill="both", expand=True, padx=8, pady=8)
-        ctk.CTkLabel(self.content, text="All-in-One Excel Import",
-                     font=ctk.CTkFont(size=24, weight="bold")).pack(
-                         anchor="w", padx=18, pady=(14, 3))
+        header = ctk.CTkFrame(self.content, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(10, 4))
+        ctk.CTkButton(
+            header, text="← Back to Import Centre", command=self.destroy,
+            width=190, height=34, fg_color="gray"
+        ).pack(side="left")
+        ctk.CTkLabel(header, text="All-in-One Excel Import",
+                     font=ctk.CTkFont(size=24, weight="bold")).pack(side="right")
         ctk.CTkLabel(
             self.content,
             text="Choose one workbook containing multiple worksheets. AI identifies supported IPSGM data types and maps columns. Review every sheet before importing.",
