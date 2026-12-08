@@ -140,7 +140,15 @@ class LocalMappingAssistant:
                 "reason": reason[:240]}
 
     @staticmethod
-    def _fallback_sheet_analysis(columns):
+    def _fallback_sheet_analysis(columns, dataset_type=None):
+        """Map headers deterministically; optionally force a known import type.
+
+        Dedicated import screens already know the target dataset. They must not
+        borrow mappings from whichever unrelated dataset happens to score highest.
+        """
+        import re
+        from ipsgm.services.participant_workbook_parser import normalize_header
+
         aliases = {
             "colleges": {
                 "college_code": ("college code", "institution code", "college id", "code"),
@@ -150,37 +158,37 @@ class LocalMappingAssistant:
                 "contact_phone": ("contact phone", "coordinator phone"),
             },
             "students": {
-                "pin_number": ("pin", "pin no", "pin number", "student pin", "roll number"),
-                "participant_name": ("student name", "participant name", "name of student", "student"),
-                "gender": ("gender", "sex"), "date_of_birth": ("dob", "date of birth"),
-                "year_or_branch": ("year", "branch", "department"),
-                "college_code": ("college code", "institution code"),
-                "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
+                "pin_number": ("pin", "pin no", "pin number", "student pin", "roll number", "roll no", "enrollment no", "enrolment no"),
+                "participant_name": ("name", "student name", "participant name", "name of student", "name of the student", "name of candidate", "candidate name", "student"),
+                "gender": ("gender", "sex"), "date_of_birth": ("dob", "date of birth", "birth date"),
+                "year_or_branch": ("year", "studying year", "branch", "department", "course year"),
+                "college_code": ("college code", "institution code", "college id"),
+                "college_name": ("college name", "name of college", "institution name", "institute name", "polytechnic name", "college"),
                 "event_name": ("event", "event name", "discipline"),
-                "sports": ("sports", "sport", "sports events"),
-                "games": ("games", "game", "games events"),
-                "mobile": ("mobile", "phone", "contact number"),
+                "sports": ("sports", "sport", "sports events", "sport events"),
+                "games": ("games", "game", "games events", "game events"),
+                "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
             },
             "staff": {
-                "full_name": ("staff name", "faculty name", "employee name", "full name"),
-                "college_code": ("college code", "institution code"),
+                "full_name": ("staff name", "faculty name", "employee name", "full name", "name of staff"),
+                "college_code": ("college code", "institution code", "college id"),
                 "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "staff_code": ("staff code", "employee id", "cfms id"),
-                "gender": ("gender", "sex"), "designation": ("designation", "role"),
-                "mobile": ("mobile", "phone"), "staff_category": ("staff category", "category"),
+                "gender": ("gender", "sex"), "designation": ("designation", "job title", "role"),
+                "mobile": ("mobile", "mobile no", "phone"), "staff_category": ("staff category", "employee category", "category"),
             },
             "rooms": {
-                "college_code": ("host college code", "college code"),
-                "college_name": ("host college name", "college name", "name of college", "institution name"),
+                "college_code": ("host college code", "college code", "institution code"),
+                "college_name": ("host college name", "college name", "name of college", "institution name", "college"),
                 "room_number": ("room number", "room no", "room"),
                 "capacity": ("capacity", "room limit", "room capacity"),
                 "room_type": ("room type", "accommodation type"),
             },
             "points": {
-                "college_code": ("college code", "institution code"),
+                "college_code": ("college code", "institution code", "college id"),
                 "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
-                "pin_number": ("participant pin", "pin", "pin number"),
-                "event_name": ("event", "event name", "game"),
+                "pin_number": ("participant pin", "pin", "pin number", "student pin"),
+                "event_name": ("event", "event name", "game", "discipline"),
                 "score": ("score", "points", "numerical score"),
             },
         }
@@ -188,30 +196,68 @@ class LocalMappingAssistant:
         for field_map in aliases.values():
             for field, values in list(field_map.items()):
                 field_map[field] = tuple(dict.fromkeys((*values, *custom_aliases.get(field, ()))))
-        headers = [(int(c["index"]), str(c.get("header") or "").strip().casefold().replace("_", " ")) for c in columns]
-        scores, candidates = {}, {}
-        for kind, fields in aliases.items():
+
+        def map_dataset(kind):
             mapping = []
-            for index, header in headers:
-                matches = [(field, alias) for field, values in fields.items() for alias in values
-                           if header == alias or (len(alias) >= 4 and alias in header)]
+            used_fields = set()
+            for column in columns:
+                index = int(column["index"])
+                header = normalize_header(column.get("header"))
+                if not header:
+                    continue
+                matches = []
+                for field, values in aliases[kind].items():
+                    if field in used_fields:
+                        continue
+                    for alias in values:
+                        candidate = normalize_header(alias)
+                        if not candidate:
+                            continue
+                        if header == candidate:
+                            matches.append((3, len(candidate), field))
+                        elif re.search(rf"(?<!\\w){re.escape(candidate)}(?!\\w)", header):
+                            matches.append((2, len(candidate), field))
                 if matches:
-                    field = matches[0][0]
-                    if field not in {item["target_field"] for item in mapping}:
-                        mapping.append({"index": index, "target_field": field,
-                                        "confidence": 0.88, "reason": "recognized column header"})
-            mapped = {item["target_field"] for item in mapping}
+                    _rank, _length, field = max(matches)
+                    mapping.append({
+                        "index": index, "target_field": field,
+                        "confidence": 1.0 if _rank == 3 else 0.86,
+                        "reason": "recognized column header",
+                    })
+                    used_fields.add(field)
+            return mapping
+
+        if dataset_type in aliases:
+            mappings = map_dataset(dataset_type)
             required = {
                 "colleges": {"college_code", "name"},
                 "students": {"pin_number", "participant_name"},
                 "staff": {"full_name"},
                 "rooms": {"room_number", "capacity"},
                 "points": {"pin_number", "event_name", "score"},
-            }[kind]
-            scores[kind] = len(mapped & required) / len(required)
+            }[dataset_type]
+            mapped = {item["target_field"] for item in mappings}
+            confidence = len(mapped & required) / len(required)
+            return {
+                "dataset_type": dataset_type, "confidence": confidence,
+                "mappings": mappings,
+                "reason": "Deterministic header matching for the selected import type.",
+            }
+
+        required = {
+            "colleges": {"college_code", "name"},
+            "students": {"pin_number", "participant_name"},
+            "staff": {"full_name"},
+            "rooms": {"room_number", "capacity"},
+            "points": {"pin_number", "event_name", "score"},
+        }
+        candidates = {kind: map_dataset(kind) for kind in aliases}
+        scores = {}
+        for kind, mappings in candidates.items():
+            mapped = {item["target_field"] for item in mappings}
+            scores[kind] = len(mapped & required[kind]) / len(required[kind])
             if kind in {"staff", "rooms", "points"} and not ({"college_code", "college_name"} & mapped):
                 scores[kind] = 0.0
-            candidates[kind] = mapping
         best = max(scores, key=scores.get)
         if scores[best] < 0.66:
             return {"dataset_type": "unknown", "confidence": 0.0, "mappings": []}
