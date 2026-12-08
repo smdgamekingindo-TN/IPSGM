@@ -44,6 +44,8 @@ class WorkspaceWindow(ctk.CTkToplevel):
         master.withdraw()
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.protocol("WM_DELETE_WINDOW", self.go_back)
+        # Add missing scrollbars to every Treeview after each workspace builds.
+        self.after_idle(self._ensure_all_table_scrollbars)
         header = ctk.CTkFrame(self, corner_radius=0, fg_color=("#17243A", "#101827"), height=58)
         header.pack(fill="x")
         header.pack_propagate(False)
@@ -57,6 +59,29 @@ class WorkspaceWindow(ctk.CTkToplevel):
             header, text="IPSGM  /  WORKSPACE",
             font=ctk.CTkFont(size=12, weight="bold"), text_color="#DCE6F4",
         ).pack(side="right", padx=18)
+
+    def _ensure_all_table_scrollbars(self):
+        """Ensure every table has both vertical and horizontal scrolling."""
+        def visit(widget):
+            for child in widget.winfo_children():
+                if isinstance(child, ttk.Treeview):
+                    try:
+                        pack_options = child.pack_info()
+                        if not child.cget("yscrollcommand"):
+                            vertical = ttk.Scrollbar(child.master, orient="vertical", command=child.yview)
+                            child.configure(yscrollcommand=vertical.set)
+                            vertical.pack(side="right", fill="y", padx=(0, 6), pady=6)
+                        if not child.cget("xscrollcommand"):
+                            child.pack_forget()
+                            horizontal = ttk.Scrollbar(child.master, orient="horizontal", command=child.xview)
+                            child.configure(xscrollcommand=horizontal.set)
+                            horizontal.pack(side="bottom", fill="x", padx=6, pady=(0, 6))
+                            child.pack(**pack_options)
+                    except (tk.TclError, KeyError):
+                        pass
+                visit(child)
+        if self.winfo_exists():
+            visit(self)
 
     def go_back(self):
         dashboard = self._dashboard
