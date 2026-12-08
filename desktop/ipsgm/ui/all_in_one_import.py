@@ -219,6 +219,15 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             messagebox.showwarning("Nothing selected", "Select at least one recognized worksheet.", parent=self)
             return
         selected.sort(key=lambda item: IMPORT_ORDER.get(item["dataset_type"], 99))
+        self.workbook_college_codes = []
+        for item in selected:
+            if item["dataset_type"] == "colleges":
+                self.workbook_college_codes.extend(
+                    str(record.get("college_code") or "").strip()
+                    for record in self._mapped_records(item)
+                    if record.get("college_code")
+                )
+        self.workbook_college_codes = list(dict.fromkeys(self.workbook_college_codes))
         if not messagebox.askyesno(
             "Confirm all-in-one import",
             f"Import {len(selected)} selected worksheets from {Path(self.path).name}?\n"
@@ -271,6 +280,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
     def _apply_default_college(self, records):
         default_code = self.college_options.get(self.default_college.get())
+        if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
+            default_code = self.workbook_college_codes[0]
         for record in records:
             if not record.get("college_code"):
                 if not default_code:
@@ -280,6 +291,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
     def _import_students(self, item, records):
         default_code = self.college_options.get(self.default_college.get())
+        if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
+            default_code = self.workbook_college_codes[0]
         validator = ParticipantDataValidator()
         prepared = []
         for record in records:
