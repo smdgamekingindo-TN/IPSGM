@@ -139,9 +139,10 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         cards.grid(row=1, column=0, sticky="ew", pady=(0, 12))
         self.stat_cards = []
         self.college_stat = self._stat_card(cards, "COLLEGES", "0", 0)
-        self.participant_stat = self._stat_card(cards, "PARTICIPANTS", "0", 1)
-        self.assignment_stat = self._stat_card(cards, "EVENT ENTRIES", "0", 2)
-        self.result_stat = self._stat_card(cards, "RESULT AWARDS", "0", 3)
+        self.student_stat = self._stat_card(cards, "STUDENTS", "0", 1)
+        self.staff_stat = self._stat_card(cards, "STAFF", "0", 2)
+        self.assignment_stat = self._stat_card(cards, "EVENT ENTRIES", "0", 3)
+        self.result_stat = self._stat_card(cards, "RESULT AWARDS", "0", 4)
 
         body = ctk.CTkFrame(content, fg_color="transparent")
         self.dashboard_body = body
@@ -259,14 +260,14 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.search_entry.configure(width=155 if narrow else (185 if compact else 220))
         self.add_points_button.configure(width=112 if narrow else 145)
 
-        # Four cards on wide screens; a two-column grid on compact screens.
+        # Five cards on wide screens; a two-column grid on compact screens.
         for index, card in enumerate(self.stat_cards):
             card.grid_forget()
-            columns = 2 if compact else 4
+            columns = 2 if compact else 5
             row, column = divmod(index, columns)
             card.grid(row=row, column=column, sticky="ew",
                       padx=(0 if column == 0 else 7, 0), pady=4)
-        for column in range(4):
+        for column in range(5):
             self.stat_cards[0].master.grid_columnconfigure(
                 column, weight=1 if (not compact or column < 2) else 0)
 
@@ -784,11 +785,17 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                     row["contact_person"] or "", row["contact_phone"] or "",
                 ))
             with get_connection() as connection:
-                participants = connection.execute("SELECT COUNT(*) FROM students WHERE is_active=1").fetchone()[0]
+                students = connection.execute(
+                    "SELECT COUNT(*) FROM students WHERE is_active=1"
+                ).fetchone()[0]
+                staff = connection.execute(
+                    "SELECT COUNT(*) FROM staff_members WHERE is_active=1"
+                ).fetchone()[0]
                 assignments = connection.execute("SELECT COUNT(*) FROM event_assignments WHERE is_active=1").fetchone()[0]
                 awards = connection.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0]
             self.college_stat.configure(text=str(len(rows)))
-            self.participant_stat.configure(text=str(participants))
+            self.student_stat.configure(text=str(students))
+            self.staff_stat.configure(text=str(staff))
             self.assignment_stat.configure(text=str(assignments))
             self.result_stat.configure(text=str(awards))
         except Exception:
