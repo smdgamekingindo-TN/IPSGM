@@ -672,7 +672,7 @@ class FeeSummaryWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("College Fee Summary")
-        fit_window(self, 900, 650, 760, 500)
+        fit_window(self, 1120, 820, 850, 620)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
