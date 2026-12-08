@@ -21,6 +21,7 @@ from ipsgm.services.database_backup_service import DatabaseBackupService
 from ipsgm.services.local_mapping_assistant import LocalMappingAssistant, LocalModelError
 from ipsgm.ui.import_center import ImportCenterWindow
 from ipsgm.ui.ai_settings import AIAssistantSettingsWindow, load_ai_settings
+from ipsgm.ui.window_utils import fit_window
 
 COLLEGE_FORM_FIELDS = (
     ("college_code", "College code"),
@@ -360,13 +361,15 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.withdraw()
         dialog.protocol("WM_DELETE_WINDOW", lambda: (dialog.destroy(), self.deiconify(), self.lift()))
         dialog.title(f"Map Participant Columns - {result['file_name']}")
-        dialog.geometry("1100x780")
+        fit_window(dialog, 1100, 780, 560, 420)
         dialog.grab_set()
 
-        ctk.CTkLabel(dialog, text="Import Students from Excel", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(dialog, text="Map the spreadsheet columns and review the rows. If you map a College Code column, each row is assigned to that college; otherwise the selected source college is applied to every row.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
+        dialog_content = ctk.CTkScrollableFrame(dialog, fg_color="transparent")
+        dialog_content.pack(fill="both", expand=True)
+        ctk.CTkLabel(dialog_content, text="Import Students from Excel", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        ctk.CTkLabel(dialog_content, text="Map the spreadsheet columns and review the rows. If you map a College Code column, each row is assigned to that college; otherwise the selected source college is applied to every row.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
 
-        sheet_bar = ctk.CTkFrame(dialog, fg_color="transparent")
+        sheet_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
         sheet_bar.pack(fill="x", padx=18, pady=(0, 8))
         ctk.CTkLabel(sheet_bar, text="Worksheet").pack(side="left", padx=(0, 10))
         sheet_names = [sheet["sheet"] for sheet in usable_sheets]
@@ -374,7 +377,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         sheet_picker = ctk.CTkOptionMenu(sheet_bar, values=sheet_names, variable=selected_sheet, width=260)
         sheet_picker.pack(side="left")
 
-        college_bar = ctk.CTkFrame(dialog, fg_color="transparent")
+        college_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
         college_bar.pack(fill="x", padx=18, pady=(0, 8))
         ctk.CTkLabel(college_bar, text="Source college (applies to every imported row)").pack(side="left", padx=(0, 10))
         college_rows = self.colleges.list_colleges()
@@ -390,11 +393,11 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         college_picker.pack(side="left")
         latest_validation = {"data": None, "sheet": None}
 
-        mapping_frame = ctk.CTkScrollableFrame(dialog, height=300)
+        mapping_frame = ctk.CTkScrollableFrame(dialog_content, height=300)
         mapping_frame.pack(fill="x", padx=18, pady=6)
-        preview_box = ctk.CTkTextbox(dialog, height=270)
+        preview_box = ctk.CTkTextbox(dialog_content, height=270)
         preview_box.pack(fill="both", expand=True, padx=18, pady=(8, 10))
-        controls = ctk.CTkFrame(dialog, fg_color="transparent")
+        controls = ctk.CTkFrame(dialog_content, fg_color="transparent")
         controls.pack(fill="x", padx=18, pady=(0, 16))
 
         selectors = {}
@@ -468,7 +471,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             preview_box.insert("end", "\nValid rows can be imported after you select the owning college. Existing PINs will be skipped.\n")
             preview_box.configure(state="disabled")
 
-        model_bar = ctk.CTkFrame(dialog, fg_color="transparent")
+        model_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
         model_bar.pack(fill="x", padx=18, pady=(0, 8))
         model_id = "ggml-org/Qwen3.5-0.8B-GGUF"
         ai_status = ctk.CTkLabel(model_bar, text="Optional · local AI suggestions")
@@ -626,7 +629,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
     def manage_database_backup(self):
         dialog = ctk.CTkToplevel(self)
         dialog.title("Database Backup & Restore")
-        dialog.geometry("520x280")
+        fit_window(dialog, 520, 280, 420, 240)
         dialog.resizable(False, False)
         dialog.transient(self)
         dialog.grab_set()
