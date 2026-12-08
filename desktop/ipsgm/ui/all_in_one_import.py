@@ -84,12 +84,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             f"{row['college_code']} · {row['name']}": row["college_code"]
             for row in colleges
         }
-        self.default_college = tk.StringVar(value=next(iter(self.college_options), ""))
+        self.default_college = tk.StringVar(value="Select a college")
         college_row = ctk.CTkFrame(self.content, fg_color="transparent")
         college_row.pack(fill="x", padx=18, pady=5)
-        ctk.CTkLabel(college_row, text="Default college for rows without College Code:").pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(college_row, text="This workbook belongs to college (fallback for rows without a college):").pack(side="left", padx=(0, 10))
         self.college_picker = ctk.CTkOptionMenu(
-            college_row, values=list(self.college_options) or ["No colleges available"],
+            college_row, values=(["Select a college"] + list(self.college_options)) if self.college_options else ["No colleges available"],
             variable=self.default_college, width=300,
             state="normal" if self.college_options else "disabled")
         self.college_picker.pack(side="left")
@@ -472,7 +472,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 required = set(REQUIRED_FIELDS.get(kind, set()))
                 if kind in {"students", "staff", "rooms", "points"}:
                     required.discard("college_code")
-                    if not ({"college_code", "college_name"} & mapped_fields):
+                    if not ({"college_code", "college_name"} & mapped_fields) and not self._selected_default_college_code() and len(getattr(self, "workbook_college_codes", [])) != 1:
                         raise ValueError(
                             f"Worksheet '{item['sheet']['sheet']}' needs a College Name or College Code column.")
                 missing = required - mapped_fields
@@ -540,8 +540,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 f"College name '{name}' from Excel was not found in the college master list. Import the Colleges sheet first.")
         return None
 
+    def _selected_default_college_code(self):
+        """Return the explicitly selected workbook college, if any."""
+        return self.college_options.get(self.default_college.get())
+
     def _apply_default_college(self, records):
-        default_code = self.college_options.get(self.default_college.get())
+        default_code = self._selected_default_college_code()
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         with get_connection() as connection:
