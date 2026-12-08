@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, simpledialog
 
 import customtkinter as ctk
 from openpyxl import load_workbook
@@ -161,10 +161,25 @@ class ImportCenterWindow(ctk.CTkToplevel):
 
     def _import_staff(self, records):
         imported = skipped = 0
+        # If the workbook has no College Code column, this is a single-college
+        # staff file: ask once and apply that college to every row.
+        has_college_column = any(
+            _value(row, "college code", "source college code") is not None
+            for row in records
+        )
+        default_code = None
+        if not has_college_column:
+            default_code = simpledialog.askstring(
+                "Select owning college",
+                "This Staff Excel file has no College Code column.\nEnter the owning college code; it will apply to every row:",
+                parent=self,
+            )
+            if not default_code or not default_code.strip():
+                raise ValueError("Staff import cancelled: select an owning college code or add a College Code column.")
         with get_connection() as connection:
             service = StaffService(connection)
             for row_number, row in enumerate(records, start=2):
-                code = _value(row, "college code", "source college code")
+                code = _value(row, "college code", "source college code") or default_code
                 college_id = self._college_id_by_code(code)
                 if college_id is None:
                     raise ValueError(f"Row {row_number}: College Code '{code}' does not match an active college.")
