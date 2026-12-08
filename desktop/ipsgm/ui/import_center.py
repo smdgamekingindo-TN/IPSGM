@@ -6,6 +6,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
 import customtkinter as ctk
+
+from ipsgm.ui.window_utils import fit_window
 from openpyxl import load_workbook
 
 from ipsgm.config import get_data_dir
@@ -62,32 +64,33 @@ class ImportCenterWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.master_app = master
         self.title("IPSGM · Import Centre")
-        self.geometry("760x650")
-        self.minsize(620, 520)
+        fit_window(self, 760, 650, 560, 420)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.protocol("WM_DELETE_WINDOW", self.close)
         master.withdraw()
 
-        ctk.CTkLabel(self, text="Import Centre", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=24, pady=(22, 4))
+        content = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        content.pack(fill="both", expand=True)
+        ctk.CTkLabel(content, text="Import Centre", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=24, pady=(22, 4))
         ctk.CTkLabel(
-            self,
+            content,
             text="Import each data type from its own Excel file. Each option opens a separate file picker and validates only that data type.",
             wraplength=700, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 18))
 
         for title, description, kind in IMPORT_TYPES:
-            card = ctk.CTkFrame(self)
+            card = ctk.CTkFrame(content)
             card.pack(fill="x", padx=24, pady=6)
             ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
             ctk.CTkLabel(card, text=description, text_color=("gray40", "gray70")).pack(anchor="w", padx=14, pady=(0, 10))
             ctk.CTkButton(card, text=f"Choose {title} Excel file", width=190, command=lambda selected=kind: self.choose_file(selected)).pack(anchor="e", padx=14, pady=(0, 12))
 
         ctk.CTkLabel(
-            self,
+            content,
             text="Use one .xlsx file per option. The importer reads the first worksheet only; unrelated worksheets are never mixed into the import.",
             wraplength=700, justify="left", text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=24, pady=14)
-        ctk.CTkButton(self, text="Back to Dashboard", command=self.close, width=180).pack(anchor="e", padx=24, pady=(0, 20))
+        ctk.CTkButton(content, text="Back to Dashboard", command=self.close, width=180).pack(anchor="e", padx=24, pady=(0, 20))
 
     def close(self):
         self.destroy()
