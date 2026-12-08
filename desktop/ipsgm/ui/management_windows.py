@@ -122,9 +122,6 @@ class StudentManagementWindow(WorkspaceWindow):
         self.branch_entry = ctk.CTkEntry(form, placeholder_text="Year / Branch")
         self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile")
         self.gender_var = tk.StringVar(value="Male")
-        self.regular_var = tk.StringVar(value="Unknown")
-        self.training_var = tk.StringVar(value="Unknown")
-        self.training_schedule_var = tk.StringVar(value="Unknown")
 
         ctk.CTkLabel(form, text="College").grid(row=0, column=0, sticky="w", padx=8, pady=(10, 2))
         self.college_menu = ctk.CTkOptionMenu(form, values=list(self.college_lookup) or ["No colleges added"], variable=self.college_var, width=270, state="normal" if self.college_lookup else "disabled")
@@ -134,18 +131,17 @@ class StudentManagementWindow(WorkspaceWindow):
         self.branch_entry.grid(row=1, column=4, padx=8, pady=(22, 8), sticky="ew")
         self.mobile_entry.grid(row=1, column=5, padx=8, pady=(22, 8), sticky="ew")
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=2, column=1, padx=8, pady=8, sticky="w")
-        ctk.CTkOptionMenu(form, values=["Yes", "No", "Unknown"], variable=self.regular_var, width=100).grid(row=2, column=2, padx=8, pady=8, sticky="w")
-        ctk.CTkOptionMenu(form, values=["Yes", "No", "Unknown"], variable=self.training_var, width=100).grid(row=2, column=3, padx=8, pady=8, sticky="w")
-        ctk.CTkOptionMenu(form, values=["Yes", "No", "Unknown"], variable=self.training_schedule_var, width=100).grid(row=2, column=4, padx=8, pady=8, sticky="w")
-        for col, label in enumerate(("Gender", "Regular student?", "Industrial training?", "Training in academic schedule?"), start=1):
-            ctk.CTkLabel(form, text=label).grid(row=3, column=col, sticky="w", padx=8, pady=(0, 8))
+        ctk.CTkLabel(form, text="Gender").grid(row=2, column=1, sticky="w", padx=8, pady=(0, 2))
+        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=3, column=1, padx=8, pady=(0, 8), sticky="w")
         for col in range(6):
             form.grid_columnconfigure(col, weight=1)
 
         actions = ctk.CTkFrame(self, fg_color="transparent")
         actions.pack(fill="x", padx=20, pady=(0, 8))
-        self.save_button = ctk.CTkButton(actions, text="Add Participant", command=self.save_student, state="normal", width=150)
+        self.save_button = ctk.CTkButton(actions, text="Add Student", command=self.save_student, state="normal", width=140)
         self.save_button.pack(side="left", padx=(0, 8))
+        self.approve_button = ctk.CTkButton(actions, text="Approve Selected", command=self.approve_selected, fg_color="#237A4B", width=150, state="disabled")
+        self.approve_button.pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B", width=170).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
 
@@ -168,9 +164,9 @@ class StudentManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile")
+        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings")
-        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120)}
+        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "approval": ("Approval", 110)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -192,9 +188,6 @@ class StudentManagementWindow(WorkspaceWindow):
                 "date_of_birth": self.dob_entry.get(),
                 "year_or_branch": self.branch_entry.get(),
                 "mobile": self.mobile_entry.get(),
-                "regular_student": self._bool_value(self.regular_var.get()),
-                "industrial_training": self._bool_value(self.training_var.get()),
-                "industrial_training_in_academic_schedule": self._bool_value(self.training_schedule_var.get()),
             }
             with get_connection() as connection:
                 service = StudentService(connection)
@@ -244,12 +237,37 @@ class StudentManagementWindow(WorkspaceWindow):
                 entry.delete(0, "end")
                 entry.insert(0, value or "")
             self.gender_var.set(row["gender"] or "Male")
-            self.regular_var.set("Unknown" if row["regular_student"] is None else "Yes" if row["regular_student"] else "No")
-            self.training_var.set("Unknown" if row["industrial_training"] is None else "Yes" if row["industrial_training"] else "No")
-            self.training_schedule_var.set("Unknown" if row["industrial_training_in_academic_schedule"] is None else "Yes" if row["industrial_training_in_academic_schedule"] else "No")
-            self.save_button.configure(text="Update Participant", state="normal")
+            self.save_button.configure(text="Update Student", state="normal")
+            self.approve_button.configure(state="normal" if row["approval_status"] == "PENDING" else "disabled")
         except Exception as exc:
             messagebox.showerror("Participant load failed", str(exc), parent=self)
+
+    def approve_selected(self):
+        selection = self.table.selection()
+        if not selection:
+            messagebox.showwarning("Select a student", "Select a student record to approve.", parent=self)
+            return
+        student_id = int(selection[0])
+        try:
+            with get_connection() as connection:
+                row = StudentRepository(connection).get(student_id)
+                if row is None:
+                    raise ValueError("Student record was not found.")
+                if row["approval_status"] == "APPROVED":
+                    messagebox.showinfo("Already approved", "This student is already approved.", parent=self)
+                    return
+                if not messagebox.askyesno(
+                    "Confirm student approval",
+                    f"Approve {row['participant_name']} ({row['pin_number']})?\\nCheck the student's details before confirming.",
+                    parent=self,
+                ):
+                    return
+                StudentService(connection).approve_student(student_id)
+            self.refresh_students()
+            self.approve_button.configure(state="disabled")
+            messagebox.showinfo("Student approved", "Student record approved successfully.", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Approval failed", str(exc), parent=self)
 
     def deactivate_selected(self):
         selection = self.table.selection()
@@ -274,6 +292,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.selected_student_id = None
         self.pin_entry.configure(state="normal")
         self.save_button.configure(text="Add Student", state="normal")
+        self.approve_button.configure(state="disabled")
         for entry in (self.pin_entry, self.name_entry, self.dob_entry, self.branch_entry, self.mobile_entry):
             entry.delete(0, "end")
         for item in self.table.selection():
@@ -290,7 +309,7 @@ class StudentManagementWindow(WorkspaceWindow):
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "", row["date_of_birth"] or "",
-                    row["year_or_branch"] or "", row["mobile"] or "",
+                    row["year_or_branch"] or "", row["mobile"] or "", row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} participants")
             with get_connection() as connection:
