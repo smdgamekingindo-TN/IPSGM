@@ -171,23 +171,23 @@ class ImportCenterWindow(ctk.CTkToplevel):
             imported += 1
         return {"imported": imported, "skipped": skipped}
 
-    def _college_reference(self, code=None, name=None, connection=None):
+    def _college_reference(self, code=None, name=None, connection=None, create_if_missing=False):
         code = str(code or "").strip()
         name = " ".join(str(name or "").split())
         if connection is None:
             with get_connection() as owned_connection:
-                return self._college_reference(code, name, owned_connection)
+                return self._college_reference(
+                    code, name, owned_connection, create_if_missing=create_if_missing)
         if code:
             row = connection.execute(
                 "SELECT id, college_code, name FROM colleges WHERE upper(trim(college_code))=upper(?) AND is_active=1",
                 (code,),
             ).fetchone()
-            if row is None:
-                return None
-            if name and " ".join(str(row["name"]).split()).casefold() != name.casefold():
-                raise ValueError(
-                    f"College Code '{code}' belongs to '{row['name']}', not Excel College Name '{name}'.")
-            return row
+            if row is not None:
+                if name and " ".join(str(row["name"]).split()).casefold() != name.casefold():
+                    raise ValueError(
+                        f"College Code '{code}' belongs to '{row['name']}', not Excel College Name '{name}'.")
+                return row
         if name:
             matches = connection.execute(
                 "SELECT id, college_code, name FROM colleges WHERE lower(trim(name))=lower(?) AND is_active=1",
@@ -195,7 +195,27 @@ class ImportCenterWindow(ctk.CTkToplevel):
             ).fetchall()
             if len(matches) > 1:
                 raise ValueError(f"College Name '{name}' matches multiple active colleges. Add College Code.")
-            return matches[0] if matches else None
+            if matches:
+                if code and str(matches[0]["college_code"]).casefold() != code.casefold():
+                    raise ValueError(
+                        f"College Name '{name}' already belongs to college code "
+                        f"'{matches[0]['college_code']}', not '{code}'.")
+                return matches[0]
+        if create_if_missing and code and name:
+            from ipsgm.repositories.college_repository import CollegeRepository
+            college_id = CollegeRepository(connection).create({
+                "college_code": code.upper(),
+                "name": name,
+                "district": None,
+                "address": None,
+                "contact_person": None,
+                "contact_phone": None,
+                "contact_email": None,
+                "student_strength": None,
+            })
+            return connection.execute(
+                "SELECT id, college_code, name FROM colleges WHERE id=?", (college_id,)
+            ).fetchone()
         return None
 
     def _college_id_by_code(self, code, connection=None):
@@ -224,7 +244,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
             for row_number, row in enumerate(records, start=2):
                 code = _value(row, "college code", "source college code") or default_code
                 college_name = _value(row, "college name", "institution name", "college")
-                college = self._college_reference(code, college_name, connection)
+                college = self._college_reference(code, college_name, connection, create_if_missing=True)
                 college_id = int(college["id"]) if college else None
                 if college_id is None:
                     raise ValueError(
