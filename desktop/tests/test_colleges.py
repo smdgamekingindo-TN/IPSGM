@@ -8,6 +8,7 @@ from ipsgm.database.migrations import run_migrations
 from ipsgm.repositories.college_repository import CollegeRepository
 from ipsgm.services.college_service import CollegeService
 from ipsgm.ui.import_center import ImportCenterWindow
+from ipsgm.ui.import_center import ImportCenterWindow
 
 
 SAMPLE = {
@@ -98,6 +99,35 @@ class CollegeRepositoryTests(unittest.TestCase):
             repository.create(CollegeService._normalize(SAMPLE))
             with self.assertRaises(Exception):
                 repository.create(CollegeService._normalize({**SAMPLE, "name": "Another College"}))
+
+
+    def test_student_staff_import_reference_creates_missing_college_from_code_and_name(self):
+        with get_connection(self.db_path) as connection:
+            college = ImportCenterWindow._college_reference(
+                None, "099", "Government Polytechnic, New College", connection,
+                create_if_missing=True,
+            )
+            self.assertEqual(college["college_code"], "099")
+            self.assertEqual(college["name"], "Government Polytechnic, New College")
+            again = ImportCenterWindow._college_reference(
+                None, "099", "Government Polytechnic, New College", connection,
+                create_if_missing=True,
+            )
+            self.assertEqual(again["id"], college["id"])
+            count = connection.execute(
+                "SELECT COUNT(*) FROM colleges WHERE college_code='099'"
+            ).fetchone()[0]
+            self.assertEqual(count, 1)
+
+    def test_auto_create_rejects_college_name_and_code_conflict(self):
+        with get_connection(self.db_path) as connection:
+            CollegeRepository(connection).create(CollegeService._normalize({
+                **SAMPLE, "college_code": "010", "name": "Existing College"
+            }))
+            with self.assertRaisesRegex(ValueError, "already belongs to college code"):
+                ImportCenterWindow._college_reference(
+                    None, "011", "Existing College", connection, create_if_missing=True
+                )
 
 
 if __name__ == "__main__":
