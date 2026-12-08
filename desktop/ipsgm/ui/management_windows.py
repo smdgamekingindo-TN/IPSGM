@@ -130,7 +130,6 @@ class StudentManagementWindow(WorkspaceWindow):
             widget.grid(row=1, column=col, padx=8, pady=(22, 8), sticky="ew")
         self.branch_entry.grid(row=1, column=4, padx=8, pady=(22, 8), sticky="ew")
         self.mobile_entry.grid(row=1, column=5, padx=8, pady=(22, 8), sticky="ew")
-        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=2, column=1, padx=8, pady=8, sticky="w")
         ctk.CTkLabel(form, text="Gender").grid(row=2, column=1, sticky="w", padx=8, pady=(0, 2))
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=3, column=1, padx=8, pady=(0, 8), sticky="w")
         for col in range(6):
@@ -258,7 +257,7 @@ class StudentManagementWindow(WorkspaceWindow):
                     return
                 if not messagebox.askyesno(
                     "Confirm student approval",
-                    f"Approve {row['participant_name']} ({row['pin_number']})?\\nCheck the student's details before confirming.",
+                    f"Approve {row['participant_name']} ({row['pin_number']})?\nCheck the student's details before confirming.",
                     parent=self,
                 ):
                     return
