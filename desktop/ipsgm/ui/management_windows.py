@@ -75,7 +75,7 @@ class StudentManagementWindow(WorkspaceWindow):
         form = ctk.CTkFrame(self)
         form.pack(fill="x", padx=20, pady=(0, 12))
         self.college_var = tk.StringVar(value=next(iter(self.college_lookup), ""))
-        self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number", state="disabled")
+        self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number")
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Participant name")
         self.dob_entry = ctk.CTkEntry(form, placeholder_text="DOB (YYYY-MM-DD)")
         self.branch_entry = ctk.CTkEntry(form, placeholder_text="Year / Branch")
@@ -86,7 +86,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.training_schedule_var = tk.StringVar(value="Unknown")
 
         ctk.CTkLabel(form, text="College").grid(row=0, column=0, sticky="w", padx=8, pady=(10, 2))
-        self.college_menu = ctk.CTkOptionMenu(form, values=list(self.college_lookup) or ["No colleges added"], variable=self.college_var, width=270, state="disabled")
+        self.college_menu = ctk.CTkOptionMenu(form, values=list(self.college_lookup) or ["No colleges added"], variable=self.college_var, width=270, state="normal" if self.college_lookup else "disabled")
         self.college_menu.grid(row=1, column=0, padx=8, pady=(0, 8), sticky="ew")
         for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry), start=1):
             widget.grid(row=1, column=col, padx=8, pady=(22, 8), sticky="ew")
@@ -103,7 +103,7 @@ class StudentManagementWindow(WorkspaceWindow):
 
         actions = ctk.CTkFrame(form, fg_color="transparent")
         actions.grid(row=4, column=0, columnspan=6, sticky="w", padx=8, pady=(0, 10))
-        self.save_button = ctk.CTkButton(actions, text="Select a Participant to Edit", command=self.save_student, state="disabled")
+        self.save_button = ctk.CTkButton(actions, text="Add Student", command=self.save_student, state="normal")
         self.save_button.pack(side="left", padx=(0, 8))
         ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B").pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear", command=self.clear_form, fg_color="gray").pack(side="left", padx=4)
@@ -141,9 +141,6 @@ class StudentManagementWindow(WorkspaceWindow):
         return True if value == "Yes" else False if value == "No" else None
 
     def save_student(self):
-        if self.selected_student_id is None:
-            messagebox.showwarning("Select a participant", "Participant records are imported from college workbooks. Select an existing participant to edit.", parent=self)
-            return
         try:
             payload = {
                 "participant_name": self.name_entry.get(),
@@ -157,11 +154,19 @@ class StudentManagementWindow(WorkspaceWindow):
             }
             with get_connection() as connection:
                 service = StudentService(connection)
-                service.update_student(self.selected_student_id, payload)
-                message = "Participant record updated."
+                if self.selected_student_id is None:
+                    college_id = self.college_lookup.get(self.college_var.get())
+                    if college_id is None:
+                        raise ValueError("Select an active college.")
+                    payload.update({"college_id": college_id, "pin_number": self.pin_entry.get()})
+                    service.create_student(payload)
+                    message = "Student record created."
+                else:
+                    service.update_student(self.selected_student_id, payload)
+                    message = "Student record updated."
             self.clear_form()
             self.refresh_students()
-            messagebox.showinfo("Participant saved", message, parent=self)
+            messagebox.showinfo("Student saved", message, parent=self)
         except ValueError as exc:
             messagebox.showerror("Validation error", str(exc), parent=self)
         except Exception as exc:
@@ -224,10 +229,11 @@ class StudentManagementWindow(WorkspaceWindow):
     def clear_form(self):
         self.selected_student_id = None
         self.pin_entry.configure(state="normal")
-        self.pin_entry.configure(state="disabled")
-        self.save_button.configure(text="Select a Participant to Edit", state="disabled")
+        self.save_button.configure(text="Add Student", state="normal")
         for entry in (self.pin_entry, self.name_entry, self.dob_entry, self.branch_entry, self.mobile_entry):
             entry.delete(0, "end")
+        for item in self.table.selection():
+            self.table.selection_remove(item)
 
     def refresh_students(self):
         if not hasattr(self, "table"):
