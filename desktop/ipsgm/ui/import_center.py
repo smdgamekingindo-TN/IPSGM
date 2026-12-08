@@ -159,6 +159,14 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 "name": str(name).strip(),
                 "district": _value(row, "district"),
                 "student_strength": _value(row, "student strength", "total student strength"),
+                "contact_person": _value(
+                    row, "contact person", "coordinator", "coordinator name",
+                    "principal", "in-charge",
+                ),
+                "contact_phone": _value(
+                    row, "contact phone", "contact number", "coordinator phone",
+                    "coordinator mobile", "phone", "mobile",
+                ),
             })
             imported += 1
         return {"imported": imported, "skipped": skipped}
