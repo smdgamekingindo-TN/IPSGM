@@ -26,7 +26,7 @@ class ParticipantWorkbookParserTests(unittest.TestCase):
             self.assertEqual(sheet["record_count"], 2)
             self.assertEqual(sheet["records"][0]["participant_name"], "Student One")
             self.assertEqual(sheet["records"][0]["pin_number"], "26010-CM-001")
-            self.assertEqual(sheet["records"][0]["event_name"], "100m")
+            self.assertEqual(sheet["records"][0]["sports"], "100m")
 
     def test_rejects_workbooks_with_too_many_columns(self):
         with tempfile.TemporaryDirectory() as directory:
