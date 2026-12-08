@@ -171,13 +171,13 @@ class ImportCenterWindow(ctk.CTkToplevel):
             imported += 1
         return {"imported": imported, "skipped": skipped}
 
-    def _college_reference(self, code=None, name=None, connection=None, create_if_missing=False):
+    def _college_reference(self, code=None, name=None, connection=None, create_if_missing=False, district=None):
         code = str(code or "").strip()
         name = " ".join(str(name or "").split())
         if connection is None:
             with get_connection() as owned_connection:
                 return self._college_reference(
-                    code, name, owned_connection, create_if_missing=create_if_missing)
+                    code, name, owned_connection, create_if_missing=create_if_missing, district=district)
         if code:
             row = connection.execute(
                 "SELECT id, college_code, name FROM colleges WHERE upper(trim(college_code))=upper(?) AND is_active=1",
@@ -187,6 +187,8 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 if name and " ".join(str(row["name"]).split()).casefold() != name.casefold():
                     raise ValueError(
                         f"College Code '{code}' belongs to '{row['name']}', not Excel College Name '{name}'.")
+                if district and not connection.execute("SELECT district FROM colleges WHERE id=?", (row["id"],)).fetchone()["district"]:
+                    connection.execute("UPDATE colleges SET district=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (str(district).strip(), row["id"]))
                 return row
         if name:
             matches = connection.execute(
@@ -200,13 +202,15 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     raise ValueError(
                         f"College Name '{name}' already belongs to college code "
                         f"'{matches[0]['college_code']}', not '{code}'.")
+                if district and not connection.execute("SELECT district FROM colleges WHERE id=?", (matches[0]["id"],)).fetchone()["district"]:
+                    connection.execute("UPDATE colleges SET district=?, updated_at=CURRENT_TIMESTAMP WHERE id=?", (str(district).strip(), matches[0]["id"]))
                 return matches[0]
         if create_if_missing and code and name:
             from ipsgm.repositories.college_repository import CollegeRepository
             college_id = CollegeRepository(connection).create({
                 "college_code": code.upper(),
                 "name": name,
-                "district": None,
+                "district": str(district).strip() if district else None,
                 "address": None,
                 "contact_person": None,
                 "contact_phone": None,
@@ -244,7 +248,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
             for row_number, row in enumerate(records, start=2):
                 code = _value(row, "college code", "source college code") or default_code
                 college_name = _value(row, "college name", "institution name", "college")
-                college = self._college_reference(code, college_name, connection, create_if_missing=True)
+                college = self._college_reference(code, college_name, connection, create_if_missing=True, district=_value(row, 'district'))
                 college_id = int(college["id"]) if college else None
                 if college_id is None:
                     raise ValueError(
