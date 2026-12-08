@@ -114,8 +114,88 @@ class LocalMappingAssistant:
             confidence = max(0.0, min(1.0, float(decoded.get("confidence", 0))))
         except (TypeError, ValueError):
             confidence = 0.0
+
+        # Small local models can misclassify sheets. Check headers with a
+        # deterministic fallback; never infer or manufacture cell values.
+        fallback = self._fallback_sheet_analysis(columns)
+        if kind == "unknown" or (fallback["dataset_type"] != "unknown" and len(mappings) < 2):
+            kind = fallback["dataset_type"]
+            if kind != "unknown":
+                mappings = fallback["mappings"]
+                confidence = max(confidence, fallback["confidence"])
+                reason = "AI result checked against recognized column names"
+            else:
+                reason = str(decoded.get("reason") or "")
+        else:
+            reason = str(decoded.get("reason") or "")[:240]
         return {"dataset_type": kind, "confidence": confidence, "mappings": mappings,
-                "reason": str(decoded.get("reason") or "")[:240]}
+                "reason": reason[:240]}
+
+    @staticmethod
+    def _fallback_sheet_analysis(columns):
+        aliases = {
+            "colleges": {
+                "college_code": ("college code", "institution code", "college id", "code"),
+                "name": ("college name", "institution", "institute name", "polytechnic name"),
+                "district": ("district",), "student_strength": ("student strength", "total strength"),
+                "contact_person": ("contact person", "coordinator"),
+                "contact_phone": ("contact phone", "coordinator phone"),
+            },
+            "students": {
+                "pin_number": ("pin", "pin no", "pin number", "student pin", "roll number"),
+                "participant_name": ("student name", "participant name", "name of student", "student"),
+                "gender": ("gender", "sex"), "date_of_birth": ("dob", "date of birth"),
+                "year_or_branch": ("year", "branch", "department"),
+                "college_code": ("college code", "institution code"),
+                "event_name": ("event", "event name", "game", "sports"),
+                "mobile": ("mobile", "phone", "contact number"),
+            },
+            "staff": {
+                "full_name": ("staff name", "faculty name", "employee name", "full name"),
+                "college_code": ("college code", "institution code"),
+                "staff_code": ("staff code", "employee id", "cfms id"),
+                "gender": ("gender", "sex"), "designation": ("designation", "role"),
+                "mobile": ("mobile", "phone"), "staff_category": ("staff category", "category"),
+            },
+            "rooms": {
+                "college_code": ("host college code", "college code"),
+                "room_number": ("room number", "room no", "room"),
+                "capacity": ("capacity", "room limit", "room capacity"),
+                "room_type": ("room type", "accommodation type"),
+            },
+            "points": {
+                "college_code": ("college code", "institution code"),
+                "pin_number": ("participant pin", "pin", "pin number"),
+                "event_name": ("event", "event name", "game"),
+                "score": ("score", "points", "numerical score"),
+            },
+        }
+        headers = [(int(c["index"]), str(c.get("header") or "").strip().casefold().replace("_", " ")) for c in columns]
+        scores, candidates = {}, {}
+        for kind, fields in aliases.items():
+            mapping = []
+            for index, header in headers:
+                matches = [(field, alias) for field, values in fields.items() for alias in values
+                           if header == alias or (len(alias) >= 4 and alias in header)]
+                if matches:
+                    field = matches[0][0]
+                    if field not in {item["target_field"] for item in mapping}:
+                        mapping.append({"index": index, "target_field": field,
+                                        "confidence": 0.88, "reason": "recognized column header"})
+            mapped = {item["target_field"] for item in mapping}
+            required = {
+                "colleges": {"college_code", "name"},
+                "students": {"pin_number", "participant_name"},
+                "staff": {"full_name"},
+                "rooms": {"college_code", "room_number", "capacity"},
+                "points": {"college_code", "pin_number", "event_name", "score"},
+            }[kind]
+            scores[kind] = len(mapped & required) / len(required)
+            candidates[kind] = mapping
+        best = max(scores, key=scores.get)
+        if scores[best] < 0.66:
+            return {"dataset_type": "unknown", "confidence": 0.0, "mappings": []}
+        return {"dataset_type": best, "confidence": scores[best], "mappings": candidates[best]}
 
     def suggest(self, columns: list[dict], sample_rows: list[list], model: str) -> list[dict]:
         allowed_fields = list(FIELD_ALIASES)
