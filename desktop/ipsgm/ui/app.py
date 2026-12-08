@@ -60,8 +60,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         initial_w = max(480, min(1280, int(screen_w * 0.92)))
         initial_h = max(380, min(860, int(screen_h * 0.90)))
         self.geometry(f"{initial_w}x{initial_h}")
-        self.minsize(min(700, max(480, screen_w - 40)),
-                     min(520, max(380, screen_h - 80)))
+        self.minsize(min(700, max(480, int(screen_w * 0.85))),
+                     min(520, max(380, int(screen_h * 0.75))))
 
         style = ttk.Style(self)
         style.configure("Treeview", rowheight=29, font=("Arial", 10),
