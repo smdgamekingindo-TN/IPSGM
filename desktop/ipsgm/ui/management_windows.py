@@ -689,6 +689,7 @@ class StaffManagementWindow(WorkspaceWindow):
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
         }
         self.staff_event_options = {}
+        self.staff_filter_var = tk.StringVar(value="All Colleges")
         self.selected_staff_id = None
         self._build()
         self.refresh_staff()
@@ -721,6 +722,10 @@ class StaffManagementWindow(WorkspaceWindow):
         self.event_var = tk.StringVar(value="Select staff event")
         self.event_menu = ctk.CTkOptionMenu(toolbar, values=["Select staff event"], variable=self.event_var, width=260)
         self.event_menu.pack(side="left")
+        ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_options.keys()], variable=self.staff_filter_var, command=lambda _value: self.refresh_staff(), width=250).pack(side="left", padx=6)
+        ctk.CTkButton(toolbar, text="Select All", command=self.select_all_staff, width=105).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Approve Selected", command=self.approve_selected_staff, fg_color="#237A4B", width=145).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Bulk Approve", command=self.bulk_approve_staff, fg_color="#176B45", width=125).pack(side="left", padx=4)
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Assign Selected to Staff Event", command=self.assign_selected, width=220).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_staff, width=90).pack(side="left", padx=6)
@@ -729,12 +734,12 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile")
-        self.table = ttk.Treeview(frame, columns=columns, show="headings")
+        columns = ("name", "college", "gender", "category", "designation", "mobile", "approval")
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
-            ("designation", "Designation", 160), ("mobile", "Mobile", 130),
+            ("designation", "Designation", 160), ("mobile", "Mobile", 130), ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -745,6 +750,45 @@ class StaffManagementWindow(WorkspaceWindow):
         _add_horizontal_scrollbar(self.table, frame)
         self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)
         ctk.CTkButton(toolbar, text="Deactivate Selected", command=self.deactivate_selected_staff, fg_color="#A33B3B", width=155).pack(side="left", padx=6)
+
+    def select_all_staff(self):
+        self.table.selection_set(self.table.get_children())
+
+    def approve_selected_staff(self):
+        selected = self.table.selection()
+        if len(selected) != 1:
+            messagebox.showwarning("Select one staff member", "Select exactly one staff row to approve.", parent=self)
+            return
+        self._approve_staff_ids([int(selected[0])])
+
+    def bulk_approve_staff(self):
+        selected = self.table.selection()
+        if not selected:
+            messagebox.showwarning("Select staff", "Use Select All or select multiple staff rows first.", parent=self)
+            return
+        self._approve_staff_ids([int(item) for item in selected])
+
+    def _approve_staff_ids(self, staff_ids):
+        try:
+            with get_connection() as connection:
+                pending = []
+                for staff_id in staff_ids:
+                    row = connection.execute("SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)).fetchone()
+                    if row is not None and row["approval_status"] == "PENDING":
+                        pending.append(row)
+                if not pending:
+                    messagebox.showinfo("Nothing to approve", "The selected staff have no pending approvals.", parent=self)
+                    return
+                if len({row["college_id"] for row in pending}) != 1:
+                    raise ValueError("Bulk approval is limited to one college. Filter by college first.")
+                if not messagebox.askyesno("Confirm staff approval", f"Approve {len(pending)} pending staff member(s) from the selected college? Verify their details first.", parent=self):
+                    return
+                service = StaffService(connection)
+                approved = sum(1 for row in pending if service.approve_staff(int(row["id"])))
+            self.refresh_staff()
+            messagebox.showinfo("Staff approval complete", f"Approved {approved} staff member(s).", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Staff approval failed", str(exc), parent=self)
 
     def add_staff(self):
         college_id = self.college_options.get(self.college_var.get())
@@ -840,13 +884,14 @@ class StaffManagementWindow(WorkspaceWindow):
     def refresh_staff(self):
         try:
             with get_connection() as connection:
-                rows = StaffService(connection).list_staff()
+                college_id = self.college_options.get(self.staff_filter_var.get()) if self.staff_filter_var.get() != "All Colleges" else None
+                rows = StaffService(connection).list_staff(college_id=college_id)
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
-                    row["designation"] or "", row["mobile"] or "",
+                    row["designation"] or "", row["mobile"] or "", row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
             self.refresh_staff_events()
