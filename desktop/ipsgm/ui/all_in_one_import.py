@@ -43,7 +43,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.path = None
         self.sheet_results = []
         self.include_vars = {}
-        self.title("IPSGM · Workbook Import" if expected_dataset else "IPSGM · All-in-One Excel Import")
+        self.title(
+            f"IPSGM · {DATASET_LABELS[expected_dataset]} Import"
+            if expected_dataset else "IPSGM · All-in-One Excel Import")
         fit_window(self, 1080, 780, 500, 380)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.transient(master)
@@ -56,8 +58,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             header, text="← Back to Import Centre", command=self.destroy,
             width=190, height=34, fg_color="gray"
         ).pack(side="left")
-        ctk.CTkLabel(header, text="All-in-One Excel Import",
-                     font=ctk.CTkFont(size=24, weight="bold")).pack(side="right")
+        ctk.CTkLabel(
+            header,
+            text=f"{DATASET_LABELS[expected_dataset]} Excel Import"
+            if expected_dataset else "All-in-One Excel Import",
+            font=ctk.CTkFont(size=24, weight="bold")).pack(side="right")
         intro = (
             f"Choose the {DATASET_LABELS[expected_dataset]} worksheet, then map its Excel columns to IPSGM fields."
             if expected_dataset else
@@ -286,7 +291,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             type_picker.grid(row=0, column=1, sticky="w", padx=6, pady=(8, 4))
 
             confidence_label = ctk.CTkLabel(
-                row, text=f"AI/header confidence: {round(float(item.get('confidence', 0)) * 100)}%",
+                row, text=f"Header match confidence: {round(float(item.get('confidence', 0)) * 100)}%",
                 text_color=("gray40", "gray70"))
             confidence_label.grid(row=0, column=2, sticky="e", padx=10, pady=(8, 4))
 
