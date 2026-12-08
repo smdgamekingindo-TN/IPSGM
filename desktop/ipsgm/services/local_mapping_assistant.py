@@ -215,7 +215,7 @@ class LocalMappingAssistant:
                             continue
                         if header == candidate:
                             matches.append((3, len(candidate), field))
-                        elif re.search(rf"(?<!\\w){re.escape(candidate)}(?!\\w)", header):
+                        elif re.search(rf"(?<!\w){re.escape(candidate)}(?!\w)", header):
                             matches.append((2, len(candidate), field))
                 if matches:
                     _rank, _length, field = max(matches)
