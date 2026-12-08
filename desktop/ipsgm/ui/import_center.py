@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import json
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+from openpyxl import load_workbook
+
+from ipsgm.config import get_data_dir
+from ipsgm.database.connection import get_connection
+from ipsgm.services.college_service import CollegeService
+from ipsgm.services.staff_service import StaffService
+from ipsgm.services.room_allocation_service import RoomAllocationService
+from ipsgm.services.event_points_service import EventPointsService
+
+
+IMPORT_TYPES = (
+    ("Colleges", "Import college master records", "college"),
+    ("Students", "Import student PINs and participant details", "student"),
+    ("Staff", "Import participating faculty and officiating staff", "staff"),
+    ("Rooms", "Import host-college room inventory", "room"),
+    ("Points", "Import numeric participant scores", "points"),
+)
+
+
+def _read_sheet(path: str):
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheet = workbook.active
+        rows = list(sheet.iter_rows(values_only=True))
+        if len(rows) < 2:
+            raise ValueError("The selected Excel file has a header row but no data rows.")
+        headers = [str(value or "").strip().casefold() for value in rows[0]]
+        if not any(headers):
+            raise ValueError("The first row must contain column headers.")
+        records = []
+        for row_number, row in enumerate(rows[1:], start=2):
+            if not any(value is not None and str(value).strip() for value in row):
+                continue
+            records.append({headers[i]: row[i] if i < len(row) else None for i in range(len(headers)) if headers[i]})
+        if not records:
+            raise ValueError("No non-empty data rows were found.")
+        return sheet.title, headers, records
+    finally:
+        workbook.close()
+
+
+def _value(record, *names):
+    for name in names:
+        key = name.casefold()
+        if key in record and record[key] not in (None, ""):
+            return record[key]
+    return None
+
+
+class ImportCenterWindow(ctk.CTkToplevel):
+    """Separate, file-per-data-type import entry points."""
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.master_app = master
+        self.title("IPSGM · Import Centre")
+        self.geometry("760x650")
+        self.minsize(620, 520)
+        self.configure(fg_color=("#F4F6FA", "#111827"))
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        master.withdraw()
+
+        ctk.CTkLabel(self, text="Import Centre", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=24, pady=(22, 4))
+        ctk.CTkLabel(
+            self,
+            text="Import each data type from its own Excel file. Each option opens a separate file picker and validates only that data type.",
+            wraplength=700, justify="left",
+        ).pack(anchor="w", padx=24, pady=(0, 18))
+
+        for title, description, kind in IMPORT_TYPES:
+            card = ctk.CTkFrame(self)
+            card.pack(fill="x", padx=24, pady=6)
+            ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
+            ctk.CTkLabel(card, text=description, text_color=("gray40", "gray70")).pack(anchor="w", padx=14, pady=(0, 10))
+            ctk.CTkButton(card, text=f"Choose {title} Excel file", width=190, command=lambda selected=kind: self.choose_file(selected)).pack(anchor="e", padx=14, pady=(0, 12))
+
+        ctk.CTkLabel(
+            self,
+            text="Use one .xlsx file per option. The importer reads the first worksheet only; unrelated worksheets are never mixed into the import.",
+            wraplength=700, justify="left", text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=24, pady=14)
+        ctk.CTkButton(self, text="Back to Dashboard", command=self.close, width=180).pack(anchor="e", padx=24, pady=(0, 20))
+
+    def close(self):
+        self.destroy()
+        if self.master_app.winfo_exists():
+            self.master_app.deiconify()
+            self.master_app.lift()
+            self.master_app.refresh_colleges()
+
+    def choose_file(self, kind: str):
+        if kind == "student":
+            self.close()
+            self.master_app.inspect_excel_workbook()
+            return
+        path = filedialog.askopenfilename(
+            parent=self,
+            title=f"Select {kind.title()} Excel file",
+            filetypes=[("Excel workbooks", "*.xlsx *.xlsm")],
+        )
+        if not path:
+            return
+        try:
+            sheet_name, headers, records = _read_sheet(path)
+            if kind == "college":
+                outcome = self._import_colleges(records)
+            elif kind == "staff":
+                outcome = self._import_staff(records)
+            elif kind == "room":
+                outcome = self._import_rooms(records)
+            elif kind == "points":
+                outcome = self._import_points(records)
+            else:
+                raise ValueError("Unsupported import type.")
+            messagebox.showinfo(
+                f"{kind.title()} import completed",
+                f"File: {Path(path).name}\nWorksheet: {sheet_name}\nRows read: {len(records)}\nImported/updated: {outcome['imported']}\nSkipped: {outcome['skipped']}",
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror(f"{kind.title()} import failed", str(exc), parent=self)
+
+    def _import_colleges(self, records):
+        service = CollegeService()
+        imported = skipped = 0
+        for row_number, row in enumerate(records, start=2):
+            code = _value(row, "college code", "code")
+            name = _value(row, "college name", "name", "institution")
+            if not code or not name:
+                raise ValueError(f"Row {row_number}: College Code and College Name are required.")
+            existing = service.list_colleges(str(code).strip())
+            if any(str(item["college_code"]).casefold() == str(code).strip().casefold() for item in existing):
+                skipped += 1
+                continue
+            service.create_college({
+                "college_code": str(code).strip(),
+                "name": str(name).strip(),
+                "district": _value(row, "district"),
+                "student_strength": _value(row, "student strength", "total student strength"),
+            })
+            imported += 1
+        return {"imported": imported, "skipped": skipped}
+
+    def _college_id_by_code(self, code):
+        if code is None:
+            return None
+        with get_connection() as connection:
+            row = connection.execute(
+                "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
+                (str(code).strip(),),
+            ).fetchone()
+        return int(row["id"]) if row else None
+
+    def _import_staff(self, records):
+        imported = skipped = 0
+        with get_connection() as connection:
+            service = StaffService(connection)
+            for row_number, row in enumerate(records, start=2):
+                code = _value(row, "college code", "source college code")
+                college_id = self._college_id_by_code(code)
+                if college_id is None:
+                    raise ValueError(f"Row {row_number}: College Code '{code}' does not match an active college.")
+                name = _value(row, "staff name", "full name", "name")
+                if not name:
+                    raise ValueError(f"Row {row_number}: Staff Name is required.")
+                staff_code = _value(row, "cfms id", "staff code", "employee id")
+                duplicate = connection.execute(
+                    "SELECT id FROM staff_members WHERE college_id=? AND staff_code=? AND is_active=1",
+                    (college_id, str(staff_code).strip() if staff_code else None),
+                ).fetchone() if staff_code else None
+                if duplicate:
+                    skipped += 1
+                    continue
+                category = str(_value(row, "staff category", "category") or "PARTICIPATING_FACULTY").strip().upper().replace(" ", "_")
+                if category in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
+                    normalized_category = category
+                elif category in {"FACULTY", "PARTICIPATING"}:
+                    normalized_category = "PARTICIPATING_FACULTY"
+                else:
+                    normalized_category = "OFFICIATING"
+                service.create_staff(
+                    college_id=college_id,
+                    full_name=str(name),
+                    staff_code=str(staff_code).strip() if staff_code else None,
+                    gender=str(_value(row, "gender") or "").title() or None,
+                    designation=str(_value(row, "designation") or "") or None,
+                    mobile=str(_value(row, "mobile", "phone") or "") or None,
+                    staff_category=normalized_category,
+                )
+                imported += 1
+        return {"imported": imported, "skipped": skipped}
+
+    def _import_rooms(self, records):
+        imported = skipped = 0
+        with get_connection() as connection:
+            service = RoomAllocationService(connection)
+            for row_number, row in enumerate(records, start=2):
+                code = _value(row, "host college code", "college code")
+                host_id = self._college_id_by_code(code)
+                if host_id is None:
+                    raise ValueError(f"Row {row_number}: Host College Code '{code}' is not an active college.")
+                number = _value(row, "room number", "room")
+                capacity = _value(row, "room limit", "capacity", "room capacity")
+                if not number or capacity is None:
+                    raise ValueError(f"Row {row_number}: Room Number and Room Limit are required.")
+                duplicate = connection.execute(
+                    "SELECT id FROM accommodation_rooms WHERE host_college_id=? AND room_number=? AND is_active=1",
+                    (host_id, str(number).strip()),
+                ).fetchone()
+                if duplicate:
+                    skipped += 1
+                    continue
+                service.create_room(
+                    host_college_id=host_id,
+                    room_number=str(number),
+                    capacity=int(capacity),
+                    room_type=str(_value(row, "room type") or "STUDENT").upper(),
+                )
+                imported += 1
+        return {"imported": imported, "skipped": skipped}
+
+    def _import_points(self, records):
+        imported = skipped = 0
+        with get_connection() as connection:
+            service = EventPointsService(connection)
+            for row_number, row in enumerate(records, start=2):
+                college_code = _value(row, "college code", "college")
+                pin = _value(row, "participant pin", "pin", "pin number")
+                event_name = _value(row, "event", "event name")
+                score = _value(row, "score", "points", "numerical score")
+                if not all(value is not None for value in (college_code, pin, event_name, score)):
+                    raise ValueError(f"Row {row_number}: Event, College Code, Participant PIN and Score are required.")
+                assignment = connection.execute(
+                    """SELECT a.id FROM event_assignments a
+                       JOIN students s ON s.id=a.student_id
+                       JOIN colleges c ON c.id=s.college_id
+                       JOIN events e ON e.id=a.event_id
+                       WHERE upper(c.college_code)=upper(?) AND upper(s.pin_number)=upper(?)
+                         AND lower(e.event_name)=lower(?) AND a.is_active=1 AND s.is_active=1""",
+                    (str(college_code).strip(), str(pin).strip(), str(event_name).strip()),
+                ).fetchone()
+                if assignment is None:
+                    raise ValueError(f"Row {row_number}: No active event assignment matches college {college_code}, PIN {pin}, event '{event_name}'. Import students and assign events first.")
+                service.record_score(assignment_id=int(assignment["id"]), points=int(score))
+                imported += 1
+        return {"imported": imported, "skipped": skipped}
