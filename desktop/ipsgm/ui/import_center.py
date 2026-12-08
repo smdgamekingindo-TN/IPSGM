@@ -178,20 +178,35 @@ class ImportCenterWindow(ctk.CTkToplevel):
             imported += 1
         return {"imported": imported, "skipped": skipped}
 
-    def _college_id_by_code(self, code, connection=None):
-        if code is None:
-            return None
-        if connection is not None:
-            row = connection.execute(
-                "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
-                (str(code).strip(),),
-            ).fetchone()
-        else:
+    def _college_reference(self, code=None, name=None, connection=None):
+        code = str(code or "").strip()
+        name = " ".join(str(name or "").split())
+        if connection is None:
             with get_connection() as owned_connection:
-                row = owned_connection.execute(
-                    "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
-                    (str(code).strip(),),
-                ).fetchone()
+                return self._college_reference(code, name, owned_connection)
+        if code:
+            row = connection.execute(
+                "SELECT id, college_code, name FROM colleges WHERE upper(trim(college_code))=upper(?) AND is_active=1",
+                (code,),
+            ).fetchone()
+            if row is None:
+                return None
+            if name and " ".join(str(row["name"]).split()).casefold() != name.casefold():
+                raise ValueError(
+                    f"College Code '{code}' belongs to '{row['name']}', not Excel College Name '{name}'.")
+            return row
+        if name:
+            matches = connection.execute(
+                "SELECT id, college_code, name FROM colleges WHERE lower(trim(name))=lower(?) AND is_active=1",
+                (name,),
+            ).fetchall()
+            if len(matches) > 1:
+                raise ValueError(f"College Name '{name}' matches multiple active colleges. Add College Code.")
+            return matches[0] if matches else None
+        return None
+
+    def _college_id_by_code(self, code, connection=None):
+        row = self._college_reference(code=code, connection=connection)
         return int(row["id"]) if row else None
 
     def _import_staff(self, records):
@@ -199,7 +214,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
         # If the workbook has no College Code column, this is a single-college
         # staff file: ask once and apply that college to every row.
         has_college_column = any(
-            _value(row, "college code", "source college code") is not None
+            _value(row, "college code", "source college code", "college name", "institution name", "college") is not None
             for row in records
         )
         default_code = None
@@ -215,9 +230,13 @@ class ImportCenterWindow(ctk.CTkToplevel):
             service = StaffService(connection)
             for row_number, row in enumerate(records, start=2):
                 code = _value(row, "college code", "source college code") or default_code
-                college_id = self._college_id_by_code(code, connection)
+                college_name = _value(row, "college name", "institution name", "college")
+                college = self._college_reference(code, college_name, connection)
+                college_id = int(college["id"]) if college else None
                 if college_id is None:
-                    raise ValueError(f"Row {row_number}: College Code '{code}' does not match an active college.")
+                    raise ValueError(
+                        f"Row {row_number}: College Name '{college_name or ''}' / College Code '{code or ''}' "
+                        "does not match an active college.")
                 name = _value(row, "staff name", "full name", "name")
                 if not name:
                     raise ValueError(f"Row {row_number}: Staff Name is required.")
@@ -254,9 +273,13 @@ class ImportCenterWindow(ctk.CTkToplevel):
             service = RoomAllocationService(connection)
             for row_number, row in enumerate(records, start=2):
                 code = _value(row, "host college code", "college code")
-                host_id = self._college_id_by_code(code, connection)
+                college_name = _value(row, "host college name", "college name", "institution name", "college")
+                college = self._college_reference(code, college_name, connection)
+                host_id = int(college["id"]) if college else None
                 if host_id is None:
-                    raise ValueError(f"Row {row_number}: Host College Code '{code}' is not an active college.")
+                    raise ValueError(
+                        f"Row {row_number}: Host College Name '{college_name or ''}' / Code '{code or ''}' "
+                        "is not an active college.")
                 number = _value(row, "room number", "room")
                 capacity = _value(row, "room limit", "capacity", "room capacity")
                 if not number or capacity is None:
@@ -282,7 +305,14 @@ class ImportCenterWindow(ctk.CTkToplevel):
         with get_connection() as connection:
             service = EventPointsService(connection)
             for row_number, row in enumerate(records, start=2):
-                college_code = _value(row, "college code", "college")
+                college_code = _value(row, "college code")
+                college_name = _value(row, "college name", "institution name", "college")
+                college = self._college_reference(college_code, college_name, connection)
+                if college is None:
+                    raise ValueError(
+                        f"Row {row_number}: College Name '{college_name or ''}' / Code '{college_code or ''}' "
+                        "does not match an active college.")
+                college_code = college["college_code"]
                 pin = _value(row, "participant pin", "pin", "pin number")
                 event_name = _value(row, "event", "event name")
                 score = _value(row, "score", "points", "numerical score")
