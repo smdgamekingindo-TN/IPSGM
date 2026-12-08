@@ -67,6 +67,7 @@ class ColumnMatch:
     target_field: str
     confidence: float
     method: str
+    source_index: int
 
 
 class ParticipantWorkbookParser:
@@ -229,7 +230,7 @@ class ParticipantWorkbookParser:
     def suggest_mappings(self, headers: list[str]) -> list[ColumnMatch]:
         result: list[ColumnMatch] = []
         used_fields: set[str] = set()
-        for header in headers:
+        for source_index, header in enumerate(headers):
             normalized = normalize_header(header)
             if not normalized:
                 continue
@@ -252,7 +253,7 @@ class ParticipantWorkbookParser:
                     if score > best_score:
                         best_field, best_score, method = field, score, current_method
             if best_field and best_score >= 0.72 and best_field not in used_fields:
-                result.append(ColumnMatch(str(header), best_field, round(best_score, 3), method))
+                result.append(ColumnMatch(str(header), best_field, round(best_score, 3), method, source_index))
                 used_fields.add(best_field)
         return result
 
@@ -272,13 +273,10 @@ class ParticipantWorkbookParser:
 
     @staticmethod
     def _read_records_from_rows(source_rows, matches, source_columns) -> list[dict[str, Any]]:
-        column_map = {
-            column["index"]: next(
-                (match.target_field for match in matches if match.source_header == column["header"]),
-                None,
-            )
-            for column in source_columns
-        }
+        # Match by source index, not header text: Excel workbooks may contain
+        # duplicate or blank column labels, and header-text matching can map the
+        # wrong physical column into a database field.
+        column_map = {match.source_index: match.target_field for match in matches}
         records = []
         for row in source_rows:
             record = {}
