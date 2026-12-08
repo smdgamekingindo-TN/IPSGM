@@ -595,6 +595,7 @@ class StaffManagementWindow(WorkspaceWindow):
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
         }
         self.staff_event_options = {}
+        self.selected_staff_id = None
         self._build()
         self.refresh_staff()
 
@@ -617,7 +618,7 @@ class StaffManagementWindow(WorkspaceWindow):
         self.category_var = tk.StringVar(value="Participating Faculty")
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=1, padx=6, pady=(0, 10))
         ctk.CTkOptionMenu(form, values=["Participating Faculty", "Officiating"], variable=self.category_var, width=190).grid(row=1, column=2, padx=6, pady=(0, 10))
-        ctk.CTkButton(form, text="Add Staff Record", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")
+        ctk.CTkButton(form, text="Save Staff Record", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")\n        ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=1, column=4, padx=6, pady=(0, 10), sticky="w")
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
@@ -646,7 +647,7 @@ class StaffManagementWindow(WorkspaceWindow):
         self.table.configure(yscrollcommand=scroll.set)
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
-        self.table.bind("<<TreeviewSelect>>", lambda _event: self.refresh_staff_events())
+        self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)\n        ctk.CTkButton(toolbar, text="Deactivate Selected", command=self.deactivate_selected_staff, fg_color="#A33B3B", width=155).pack(side="left", padx=6)
 
     def add_staff(self):
         college_id = self.college_options.get(self.college_var.get())
@@ -656,20 +657,88 @@ class StaffManagementWindow(WorkspaceWindow):
         try:
             category = "PARTICIPATING_FACULTY" if self.category_var.get() == "Participating Faculty" else "OFFICIATING"
             with get_connection() as connection:
-                StaffService(connection).create_staff(
-                    college_id=college_id, full_name=self.name_entry.get(),
-                    staff_code=self.code_entry.get() or None,
-                    designation=self.designation_entry.get() or None,
-                    mobile=self.mobile_entry.get() or None,
-                    gender=self.gender_var.get(), staff_category=category,
-                )
-            self.name_entry.delete(0, "end")
-            self.code_entry.delete(0, "end")
-            self.designation_entry.delete(0, "end")
-            self.mobile_entry.delete(0, "end")
+                service = StaffService(connection)
+                values = {
+                    "college_id": college_id,
+                    "full_name": self.name_entry.get(),
+                    "staff_code": self.code_entry.get() or None,
+                    "designation": self.designation_entry.get() or None,
+                    "mobile": self.mobile_entry.get() or None,
+                    "gender": self.gender_var.get(),
+                    "staff_category": category,
+                }
+                if self.selected_staff_id is None:
+                    service.create_staff(**values)
+                    message = "Staff record created."
+                else:
+                    service.update_staff(self.selected_staff_id, **values)
+                    message = "Staff record updated."
+            self.clear_staff_form()
             self.refresh_staff()
+            messagebox.showinfo("Staff saved", message, parent=self)
         except Exception as exc:
             messagebox.showerror("Staff record failed", str(exc), parent=self)
+
+    def on_staff_selected(self, _event=None):
+        selection = self.table.selection()
+        if not selection:
+            self.refresh_staff_events()
+            return
+        staff_id = int(selection[0])
+        try:
+            with get_connection() as connection:
+                row = connection.execute(
+                    "SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)
+                ).fetchone()
+            if row is None:
+                return
+            self.selected_staff_id = staff_id
+            self.college_var.set(next(
+                (label for label, value in self.college_options.items() if value == row["college_id"]),
+                self.college_var.get(),
+            ))
+            for entry, value in (
+                (self.name_entry, row["full_name"]),
+                (self.code_entry, row["staff_code"]),
+                (self.designation_entry, row["designation"]),
+                (self.mobile_entry, row["mobile"]),
+            ):
+                entry.delete(0, "end")
+                entry.insert(0, value or "")
+            self.gender_var.set(row["gender"] or "Male")
+            self.category_var.set(
+                "Participating Faculty" if row["staff_category"] == "PARTICIPATING_FACULTY" else "Officiating"
+            )
+            self.refresh_staff_events()
+        except Exception as exc:
+            messagebox.showerror("Staff load failed", str(exc), parent=self)
+
+    def clear_staff_form(self):
+        self.selected_staff_id = None
+        for entry in (self.name_entry, self.code_entry, self.designation_entry, self.mobile_entry):
+            entry.delete(0, "end")
+        for item in self.table.selection():
+            self.table.selection_remove(item)
+        self.refresh_staff_events()
+
+    def deactivate_selected_staff(self):
+        selection = self.table.selection()
+        if not selection:
+            messagebox.showwarning("Select staff", "Select a staff record first.", parent=self)
+            return
+        if not messagebox.askyesno(
+            "Deactivate staff",
+            "Deactivate this staff record? Existing event assignment history will be retained.",
+            parent=self,
+        ):
+            return
+        try:
+            with get_connection() as connection:
+                StaffService(connection).deactivate_staff(int(selection[0]))
+            self.clear_staff_form()
+            self.refresh_staff()
+        except Exception as exc:
+            messagebox.showerror("Staff deactivation failed", str(exc), parent=self)
 
     def refresh_staff(self):
         try:
