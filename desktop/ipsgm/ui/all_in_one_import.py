@@ -122,11 +122,53 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.import_button.configure(state="disabled")
         for child in self.review.winfo_children():
             child.destroy()
+        self.header_row_vars = {}
+        ctk.CTkLabel(
+            self.review, text="Worksheet header rows (change these if automatic detection is wrong):",
+            anchor="w", font=ctk.CTkFont(weight="bold")
+        ).pack(fill="x", padx=12, pady=(8, 4))
         for sheet in result["sheets"]:
-            ctk.CTkLabel(
-                self.review,
-                text=f"• {sheet['sheet']} — {sheet.get('record_count', 0)} data rows — awaiting AI classification",
-                anchor="w").pack(fill="x", padx=12, pady=5)
+            line = ctk.CTkFrame(self.review, fg_color="transparent")
+            line.pack(fill="x", padx=8, pady=3)
+            ctk.CTkLabel(line, text=sheet["sheet"], anchor="w").pack(side="left", fill="x", expand=True)
+            detected_row = sheet.get("header_row") or 1
+            variable = tk.StringVar(value=str(detected_row))
+            self.header_row_vars[sheet["sheet"]] = variable
+            ctk.CTkLabel(line, text="Header row #").pack(side="left", padx=(8, 4))
+            ctk.CTkEntry(line, textvariable=variable, width=70).pack(side="left", padx=5)
+        ctk.CTkButton(
+            self.review, text="Apply Header Rows / Refresh Preview",
+            command=self.apply_header_rows, width=260
+        ).pack(anchor="e", padx=12, pady=10)
+
+    def apply_header_rows(self):
+        if not self.path:
+            return
+        try:
+            overrides = {}
+            for sheet_name, variable in self.header_row_vars.items():
+                raw = variable.get().strip()
+                if raw:
+                    overrides[sheet_name] = int(raw)
+            self.result = ParticipantWorkbookParser().inspect(
+                self.path, header_row_overrides=overrides)
+            self.status.configure(
+                text="Header rows applied. Preview refreshed; now analyze the worksheets.")
+            for child in self.review.winfo_children():
+                child.destroy()
+            self.header_row_vars = {}
+            for sheet in self.result["sheets"]:
+                line = ctk.CTkFrame(self.review, fg_color="transparent")
+                line.pack(fill="x", padx=8, pady=3)
+                ctk.CTkLabel(
+                    line,
+                    text=f"{sheet['sheet']} · header row {sheet.get('header_row') or 'not detected'} · {sheet.get('record_count', 0)} rows",
+                    anchor="w").pack(fill="x", expand=True, padx=8)
+            self.sheet_results = []
+            self.include_vars = {}
+            self.import_button.configure(state="disabled")
+        except Exception as exc:
+            messagebox.showerror("Header row selection failed", str(exc), parent=self)
 
     def analyze_workbook(self):
         if not self.result:
