@@ -690,8 +690,27 @@ class FeeSummaryWindow(WorkspaceWindow):
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
         ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
-        self.output = ctk.CTkTextbox(self, wrap="word")
-        self.output.pack(fill="both", expand=True, padx=20, pady=(0, 12))
+        self.output = ctk.CTkTextbox(self, wrap="word", height=190)
+        self.output.pack(fill="x", padx=20, pady=(0, 8))
+        person_toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        person_toolbar.pack(fill="x", padx=20, pady=(0, 5))
+        ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection", font=ctk.CTkFont(size=16, weight="bold")).pack(side="left")
+        ctk.CTkButton(person_toolbar, text="Mark Selected as Paid", command=self.mark_person_paid, width=175).pack(side="right")
+        self.person_total_label = ctk.CTkLabel(person_toolbar, text="Total: ₹0.00", font=ctk.CTkFont(size=15, weight="bold"))
+        self.person_total_label.pack(side="right", padx=14)
+        person_frame = ctk.CTkFrame(self)
+        person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+        columns = ("id_label", "name", "college", "mobile", "event", "amount", "status")
+        self.person_table = ttk.Treeview(person_frame, columns=columns, show="headings", selectmode="browse", height=9)
+        for key, label, width in (
+            ("id_label", "PIN / Staff ID", 130), ("name", "Name", 170),
+            ("college", "College", 220), ("mobile", "Mobile", 115),
+            ("event", "Event(s)", 210), ("amount", "Amount (₹)", 100),
+            ("status", "Payment", 90),
+        ):
+            self.person_table.heading(key, text=label)
+            self.person_table.column(key, width=width, minwidth=65)
+        self.person_table.pack(fill="both", expand=True, padx=8, pady=8)
         ctk.CTkLabel(
             self,
             text="The PDF provides free, unfurnished accommodation on request; room occupancy is for logistics and adds no fee. Officiating honorarium is a host expense, not a college fee.",
