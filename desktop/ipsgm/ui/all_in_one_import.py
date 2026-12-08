@@ -176,6 +176,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
         for sheet, analysis in analyzed:
             item = {"sheet": sheet, **analysis}
+            if self.expected_dataset:
+                fallback = LocalMappingAssistant._fallback_sheet_analysis(sheet["source_columns"])
+                item["dataset_type"] = self.expected_dataset
+                item["mappings"] = fallback["mappings"]
+                item["confidence"] = fallback["confidence"]
+                item["reason"] = "Dedicated import mode: review and confirm this worksheet's mappings."
             self.sheet_results.append(item)
             row = ctk.CTkFrame(self.review)
             row.pack(fill="x", padx=8, pady=6)
@@ -189,9 +195,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     row=0, column=0, padx=10, pady=8, sticky="nw")
 
             type_var = tk.StringVar(value=DATASET_LABELS.get(item["dataset_type"], "Unknown / skip"))
+            dataset_options = (
+                [DATASET_LABELS[self.expected_dataset], DATASET_LABELS["unknown"]]
+                if self.expected_dataset else
+                [DATASET_LABELS[k] for k in ("colleges", "students", "staff", "rooms", "points", "unknown")]
+            )
             type_picker = ctk.CTkOptionMenu(
-                row, values=[DATASET_LABELS[k] for k in ("colleges", "students", "staff", "rooms", "points", "unknown")],
-                variable=type_var, width=180)
+                row, values=dataset_options, variable=type_var, width=180)
             type_picker.grid(row=0, column=1, sticky="w", padx=6, pady=(8, 4))
 
             confidence_label = ctk.CTkLabel(
@@ -245,6 +255,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame):
                 reverse = {label: key for key, label in DATASET_LABELS.items()}
                 kind = reverse.get(value, "unknown")
+                if self.expected_dataset and kind not in {self.expected_dataset, "unknown"}:
+                    kind = self.expected_dataset
+                    type_var.set(DATASET_LABELS[kind])
                 current["dataset_type"] = kind
                 fallback = LocalMappingAssistant._fallback_sheet_analysis(current["sheet"]["source_columns"])
                 current["mappings"] = fallback["mappings"] if fallback["dataset_type"] == kind else []
