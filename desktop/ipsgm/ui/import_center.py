@@ -16,6 +16,7 @@ from ipsgm.services.college_service import CollegeService
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.room_allocation_service import RoomAllocationService
 from ipsgm.services.event_points_service import EventPointsService
+from ipsgm.ui.all_in_one_import import AllInOneWorkbookWindow
 
 
 IMPORT_TYPES = (
@@ -50,10 +51,12 @@ def _read_sheet(path: str):
 
 
 def _value(record, *names):
+    # Accept both human-readable headers and canonical snake_case mapping keys.
     for name in names:
         key = name.casefold()
-        if key in record and record[key] not in (None, ""):
-            return record[key]
+        for candidate in (key, key.replace(" ", "_"), key.replace("_", " ")):
+            if candidate in record and record[candidate] not in (None, ""):
+                return record[candidate]
     return None
 
 
@@ -85,12 +88,31 @@ class ImportCenterWindow(ctk.CTkToplevel):
             ctk.CTkLabel(card, text=description, text_color=("gray40", "gray70")).pack(anchor="w", padx=14, pady=(0, 10))
             ctk.CTkButton(card, text=f"Choose {title} Excel file", width=190, command=lambda selected=kind: self.choose_file(selected)).pack(anchor="e", padx=14, pady=(0, 12))
 
+        all_in_one = ctk.CTkFrame(content, border_width=1)
+        all_in_one.pack(fill="x", padx=24, pady=(12, 8))
+        ctk.CTkLabel(
+            all_in_one, text="One workbook · Multiple worksheets",
+            font=ctk.CTkFont(size=18, weight="bold")
+        ).pack(anchor="w", padx=14, pady=(12, 3))
+        ctk.CTkLabel(
+            all_in_one,
+            text="Use AI to identify Colleges, Students, Staff, Rooms and Points sheets, map their columns, and import the selected sheets together.",
+            wraplength=680, justify="left", text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+        ctk.CTkButton(
+            all_in_one, text="Import All-in-One Excel Workbook",
+            command=self.open_all_in_one, height=40
+        ).pack(anchor="e", padx=14, pady=(0, 12))
+
         ctk.CTkLabel(
             content,
-            text="Use one .xlsx file per option. The importer reads the first worksheet only; unrelated worksheets are never mixed into the import.",
+            text="Separate import options remain available. The all-in-one importer supports the five IPSGM data categories listed above; unrelated worksheets are skipped.",
             wraplength=700, justify="left", text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=24, pady=14)
         ctk.CTkButton(content, text="Back to Dashboard", command=self.close, width=180).pack(anchor="e", padx=24, pady=(0, 20))
+
+    def open_all_in_one(self):
+        AllInOneWorkbookWindow(self, handlers=self)
 
     def close(self):
         self.destroy()
