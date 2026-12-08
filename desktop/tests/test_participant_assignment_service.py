@@ -45,14 +45,14 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertEqual(outcome["chest_number"], "010-kbd-01")
+        self.assertRegex(outcome["chest_number"], r"^010-KBD-\\d{4}$")
         row = self.connection.execute(
             "SELECT chest_number FROM event_assignments WHERE id=?",
             (outcome["assignment_id"],),
         ).fetchone()
-        self.assertEqual(row["chest_number"], "010-kbd-01")
+        self.assertEqual(row["chest_number"], outcome["chest_number"])
 
-    def test_chest_number_sequence_increments_per_college_and_event(self):
+    def test_chest_numbers_are_random_and_unique_per_college_and_event(self):
         first = self.create_event("100M", "100 Metres")
         second = self.create_event("200M", "200 Metres")
         one = self.assignments.assign(
@@ -105,7 +105,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertEqual(outcome["chest_number"], "010-kbd-01")
+        self.assertRegex(outcome["chest_number"], r"^010-KBD-\\d{4}$")
 
     def test_college_event_capacity_includes_substitutes(self):
         event_id = self.connection.execute(
@@ -140,7 +140,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertTrue(state["chest_number"].startswith("010-100m-"))
+        self.assertTrue(state["chest_number"].startswith("010-100M-"))
 
     def test_state_relay_requires_regional_first_place_not_second(self):
         event_id = self.connection.execute(
@@ -172,7 +172,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertTrue(state["chest_number"].startswith("010-100x4-"))
+        self.assertTrue(state["chest_number"].startswith("010-100X4-"))
 
     def test_state_games_requires_same_student_to_win_regionally(self):
         event_id = self.connection.execute(
