@@ -25,11 +25,12 @@ from ipsgm.ui.window_utils import fit_window
 def _add_horizontal_scrollbar(tree, parent):
     """Add horizontal scrolling without changing the existing vertical scrollbar."""
     try:
+        original_pack = tree.pack_info()
         tree.pack_forget()
         horizontal = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
         tree.configure(xscrollcommand=horizontal.set)
         horizontal.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
-        tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
+        tree.pack(**original_pack)
     except tk.TclError:
         pass
 
@@ -1066,8 +1067,6 @@ class PaymentManagementWindow(WorkspaceWindow):
             self.receipt_table.heading(key, text=label)
             self.receipt_table.column(key, width=width, minwidth=75)
         self.receipt_table.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-        _add_horizontal_scrollbar(self.balance_table, body)
-        _add_horizontal_scrollbar(self.receipt_table, body)
 
     def _selected_college_id(self):
         return self.college_options.get(self.college_var.get())
