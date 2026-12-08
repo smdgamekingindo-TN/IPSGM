@@ -18,7 +18,7 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "gender": ("gender", "sex", "boy girl", "boys/girls", "పురుషుడు స్త్రీ"),
     "date_of_birth": ("dob", "date of birth", "birth date", "పుట్టిన తేదీ"),
     "year_or_branch": ("year", "studying year", "class", "course year", "branch", "department", "కోర్సు"),
-    "college_name": ("college", "college name", "institution", "institute name", "polytechnic name", "కళాశాల"),
+    "college_name": ("college", "college name", "institution", "institute name", "polytechnic name", "కళాశాల"),\n    "college_code": ("college code", "institution code", "college id", "institution id"),
     "event_name": ("event", "game", "sports", "sport", "event name", "game name", "discipline", "పోటీ"),
     "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
 }
