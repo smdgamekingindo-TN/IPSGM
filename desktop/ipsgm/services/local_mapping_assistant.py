@@ -269,16 +269,24 @@ class LocalMappingAssistant:
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise LocalModelError("The local model server returned an unreadable response.") from exc
 
+        # Small local models sometimes echo the prompt or hit their output-token
+        # limit. Fall back to the workbook parser's deterministic header matcher.
+        choice = (response_data.get("choices") or [{}])[0]
+        finish_reason = choice.get("finish_reason")
         try:
-            message = str(response_data["choices"][0]["message"]["content"]).strip()
+            message = str(choice["message"]["content"]).strip()
             if message.startswith("```"):
-                message = message.split("\n", 1)[-1]
+                message = message.split("\\n", 1)[-1]
                 if message.endswith("```"):
                     message = message[:-3].strip()
             decoded = json.loads(message)
             proposed = decoded.get("mappings", [])
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-            raise LocalModelError("The model did not return the expected JSON mapping structure.") from exc
+            if not isinstance(proposed, list) or not proposed:
+                raise ValueError("No mapping suggestions were returned.")
+            if finish_reason == "length":
+                raise ValueError("The model response was truncated by its token limit.")
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError, ValueError):
+            return self._fallback_participant_mappings(columns)
 
         valid_indexes = {int(column["index"]) for column in columns}
         results = []
@@ -299,4 +307,25 @@ class LocalMappingAssistant:
                 "confidence": max(0.0, min(1.0, confidence)),
                 "reason": str(item.get("reason") or "")[:180],
             })
-        return results
+        return results or self._fallback_participant_mappings(columns)
+
+    @staticmethod
+    def _fallback_participant_mappings(columns):
+        """Use the parser's tested header aliases when AI output is unusable."""
+        from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
+
+        headers = [str(column.get("header") or "") for column in columns]
+        detected = ParticipantWorkbookParser().suggest_mappings(headers)
+        index_by_header = {}
+        for column in columns:
+            index_by_header.setdefault(str(column.get("header") or ""), int(column["index"]))
+        return [
+            {
+                "index": index_by_header[item.source_header],
+                "target_field": item.target_field,
+                "confidence": float(item.confidence),
+                "reason": f"Automatic header match ({item.method}); AI response was unavailable or incomplete.",
+            }
+            for item in detected
+            if item.source_header in index_by_header
+        ]
