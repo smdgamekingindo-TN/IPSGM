@@ -716,7 +716,11 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.person_table.pack(fill="both", expand=True, padx=8, pady=8)
         collection_footer = ctk.CTkFrame(self, fg_color="transparent")
         collection_footer.pack(fill="x", padx=20, pady=(0, 8))
-        self.person_total_label.pack(in_=collection_footer, side="left", padx=8)
+        self.collection_summary_label = ctk.CTkLabel(
+            collection_footer, text="TOTAL DUE: ₹0.00   |   PAID: ₹0.00   |   BALANCE: ₹0.00",
+            font=ctk.CTkFont(size=15, weight="bold"),
+        )
+        self.collection_summary_label.pack(side="left", padx=8)
         ctk.CTkButton(
             collection_footer, text="Mark Selected as Paid",
             command=self.mark_person_paid, width=190,
@@ -790,7 +794,9 @@ class FeeSummaryWindow(WorkspaceWindow):
             ))
         total = sum(person["amount"] for person in people)
         paid = sum(person["amount"] for person in people if person["paid"])
-        self.person_total_label.configure(text=f"TOTAL DUE: ₹{total / 100:,.2f}   |   PAID: ₹{paid / 100:,.2f}   |   BALANCE: ₹{(total - paid) / 100:,.2f}")
+        summary = f"TOTAL DUE: ₹{total / 100:,.2f}   |   PAID: ₹{paid / 100:,.2f}   |   BALANCE: ₹{(total - paid) / 100:,.2f}"
+        self.person_total_label.configure(text=f"Total: ₹{total / 100:,.2f} | Paid: ₹{paid / 100:,.2f}")
+        self.collection_summary_label.configure(text=summary)
 
     def mark_person_paid(self):
         selected = self.person_table.selection()
