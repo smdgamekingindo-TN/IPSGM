@@ -438,7 +438,6 @@ class StaffManagementWindow(WorkspaceWindow):
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_options.keys()], variable=self.staff_filter_var, command=lambda _value: self.refresh_staff(), width=250).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Select All", command=self.select_all_staff, width=105).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Approve Selected", command=self.approve_selected_staff, fg_color="#237A4B", width=145).pack(side="left", padx=4)
-        ctk.CTkButton(toolbar, text="Bulk Approve", command=self.bulk_approve_staff, fg_color="#176B45", width=125).pack(side="left", padx=4)
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Assign Selected to Staff Event", command=self.assign_selected, width=220).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_staff, width=90).pack(side="left", padx=6)
@@ -469,37 +468,25 @@ class StaffManagementWindow(WorkspaceWindow):
 
     def approve_selected_staff(self):
         selected = self.table.selection()
-        if len(selected) != 1:
-            messagebox.showwarning("Select one staff member", "Select exactly one staff row to approve.", parent=self)
-            return
-        self._approve_staff_ids([int(selected[0])])
-
-    def bulk_approve_staff(self):
-        selected = self.table.selection()
         if not selected:
-            messagebox.showwarning("Select staff", "Use Select All or select multiple staff rows first.", parent=self)
+            messagebox.showwarning("Select staff", "Select one or more staff records first.", parent=self)
             return
-        self._approve_staff_ids([int(item) for item in selected])
-
-    def _approve_staff_ids(self, staff_ids):
         try:
             with get_connection() as connection:
                 pending = []
-                for staff_id in staff_ids:
-                    row = connection.execute("SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)).fetchone()
+                for item in selected:
+                    row = connection.execute("SELECT * FROM staff_members WHERE id=? AND is_active=1", (int(item),)).fetchone()
                     if row is not None and row["approval_status"] == "PENDING":
                         pending.append(row)
                 if not pending:
-                    messagebox.showinfo("Nothing to approve", "The selected staff have no pending approvals.", parent=self)
+                    messagebox.showinfo("Nothing to approve", "None of the selected staff records are pending approval.", parent=self)
                     return
-                if len({row["college_id"] for row in pending}) != 1:
-                    raise ValueError("Bulk approval is limited to one college. Filter by college first.")
-                if not messagebox.askyesno("Confirm staff approval", f"Approve {len(pending)} pending staff member(s) from the selected college? Verify their details first.", parent=self):
+                if not messagebox.askyesno("Confirm staff approval", f"Approve {len(pending)} pending staff member(s)? Verify their details before confirming.", parent=self):
                     return
                 service = StaffService(connection)
                 approved = sum(1 for row in pending if service.approve_staff(int(row["id"])))
             self.refresh_staff()
-            messagebox.showinfo("Staff approval complete", f"Approved {approved} staff member(s).", parent=self)
+            messagebox.showinfo("Approval complete", f"Approved {approved} staff member(s).", parent=self)
         except Exception as exc:
             messagebox.showerror("Staff approval failed", str(exc), parent=self)
 
@@ -578,19 +565,22 @@ class StaffManagementWindow(WorkspaceWindow):
     def deactivate_selected_staff(self):
         selection = self.table.selection()
         if not selection:
-            messagebox.showwarning("Select staff", "Select a staff record first.", parent=self)
+            messagebox.showwarning("Select staff", "Select one or more staff records first.", parent=self)
             return
-        if not messagebox.askyesno(
-            "Deactivate staff",
-            "Deactivate this staff record? Existing event assignment history will be retained.",
-            parent=self,
-        ):
+        if not messagebox.askyesno("Deactivate staff", f"Deactivate {len(selection)} selected staff record(s)? Existing event assignment history will be retained.", parent=self):
             return
         try:
             with get_connection() as connection:
-                StaffService(connection).deactivate_staff(int(selection[0]))
+                service = StaffService(connection)
+                deactivated = 0
+                for item in selection:
+                    try:
+                        deactivated += bool(service.deactivate_staff(int(item)))
+                    except ValueError:
+                        continue
             self.clear_staff_form()
             self.refresh_staff()
+            messagebox.showinfo("Deactivation complete", f"Deactivated {deactivated} staff record(s).", parent=self)
         except Exception as exc:
             messagebox.showerror("Staff deactivation failed", str(exc), parent=self)
 
