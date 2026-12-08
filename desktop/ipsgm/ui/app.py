@@ -57,10 +57,11 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         # Start within the available display area instead of assuming a
         # particular monitor resolution.
         screen_w, screen_h = self.winfo_screenwidth(), self.winfo_screenheight()
-        initial_w = max(700, min(1280, int(screen_w * 0.92)))
-        initial_h = max(520, min(860, int(screen_h * 0.90)))
+        initial_w = max(480, min(1280, int(screen_w * 0.92)))
+        initial_h = max(380, min(860, int(screen_h * 0.90)))
         self.geometry(f"{initial_w}x{initial_h}")
-        self.minsize(700, 520)
+        self.minsize(min(700, max(480, screen_w - 40)),
+                     min(520, max(380, screen_h - 80)))
 
         style = ttk.Style(self)
         style.configure("Treeview", rowheight=29, font=("Arial", 10),
