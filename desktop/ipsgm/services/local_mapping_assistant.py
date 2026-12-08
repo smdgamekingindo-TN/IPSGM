@@ -26,10 +26,10 @@ class LocalMappingAssistant:
         """Classify one workbook sheet and map its columns to a supported IPSGM dataset."""
         schemas = {
             "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-            "students": ["college_code", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
-            "staff": ["college_code", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
-            "rooms": ["college_code", "room_number", "capacity", "room_type"],
-            "points": ["college_code", "pin_number", "event_name", "score"],
+            "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "mobile"],
+            "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+            "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
+            "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
         }
         payload_columns = []
         for column in columns:
@@ -56,9 +56,11 @@ class LocalMappingAssistant:
             "model": model,
             "messages": [
                 {"role": "system", "content": (
-                    "You are an IPSGM Excel workbook analyser. Classify this worksheet as exactly one supported dataset "
+                    You are an IPSGM Excel workbook analyser. Classify this worksheet as exactly one supported dataset 
                     "(colleges, students, staff, rooms, points) or unknown. Map only columns that genuinely exist. "
                     "Use only fields from the selected dataset schema. Never invent values, columns, or mappings. "
+                    "For student, staff, room and points sheets, map a College Name column to college_name whenever present; "
+                    "college names are common in IPSGM workbooks and are valid ownership references even without College Code. "
                     "If uncertain, return unknown or an empty mapping. Return one valid JSON object only."
                 )},
                 {"role": "user", "content": json.dumps(request_payload, ensure_ascii=False)}
@@ -153,6 +155,9 @@ class LocalMappingAssistant:
                 "gender": ("gender", "sex"), "date_of_birth": ("dob", "date of birth"),
                 "year_or_branch": ("year", "branch", "department"),
                 "college_code": ("college code", "institution code"),
+                "college_name": ("college name", "name of college", "institution name", "polytechnic name"),
+                "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
+                "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "event_name": ("event", "event name", "game", "sports"),
                 "mobile": ("mobile", "phone", "contact number"),
             },
@@ -165,6 +170,7 @@ class LocalMappingAssistant:
             },
             "rooms": {
                 "college_code": ("host college code", "college code"),
+                "college_name": ("host college name", "college name", "name of college", "institution name"),
                 "room_number": ("room number", "room no", "room"),
                 "capacity": ("capacity", "room limit", "room capacity"),
                 "room_type": ("room type", "accommodation type"),
