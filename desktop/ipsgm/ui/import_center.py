@@ -74,7 +74,12 @@ class ImportCenterWindow(ctk.CTkToplevel):
 
         content = ctk.CTkScrollableFrame(self, fg_color="transparent")
         content.pack(fill="both", expand=True)
-        ctk.CTkLabel(content, text="Import Centre", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=24, pady=(22, 4))
+        top_bar = ctk.CTkFrame(content, fg_color="transparent")
+        top_bar.pack(fill="x", padx=24, pady=(12, 4))
+        ctk.CTkButton(top_bar, text="← Back to Dashboard", command=self.close,
+                      width=175, height=36).pack(side="left")
+        ctk.CTkLabel(top_bar, text="Import Centre",
+                     font=ctk.CTkFont(size=26, weight="bold")).pack(side="right")
         ctk.CTkLabel(
             content,
             text="Import each data type from its own Excel file. Each option opens a separate file picker and validates only that data type.",
@@ -109,7 +114,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
             text="Separate import options remain available. The all-in-one importer supports the five IPSGM data categories listed above; unrelated worksheets are skipped.",
             wraplength=700, justify="left", text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=24, pady=14)
-        ctk.CTkButton(content, text="Back to Dashboard", command=self.close, width=180).pack(anchor="e", padx=24, pady=(0, 20))
 
     def open_all_in_one(self):
         self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
