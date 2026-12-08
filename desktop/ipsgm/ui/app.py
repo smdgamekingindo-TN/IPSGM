@@ -233,7 +233,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         dialog.grab_set()
 
         ctk.CTkLabel(dialog, text="Import Students from Excel", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(dialog, text="Choose the source college, map the spreadsheet columns, review the rows, then import. The selected college is applied to every row even when the workbook has no college-name column.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
+        ctk.CTkLabel(dialog, text="Map the spreadsheet columns and review the rows. If you map a College Code column, each row is assigned to that college; otherwise the selected source college is applied to every row.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
 
         sheet_bar = ctk.CTkFrame(dialog, fg_color="transparent")
         sheet_bar.pack(fill="x", padx=18, pady=(0, 8))
@@ -412,9 +412,10 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             except ValueError as exc:
                 messagebox.showerror("Mapping error", str(exc), parent=dialog)
                 return
-            valid_records = [
-                item["record"] for item in validation["records"] if not item["errors"]
-            ]
+            if college_id is None:
+                messagebox.showwarning("Select default college", "Select a default college for rows that do not contain a College Code.", parent=dialog)
+                return
+            valid_records = [item["record"] for item in validation["records"] if not item["errors"]]
             invalid_count = validation["summary"]["invalid"]
             if not valid_records:
                 messagebox.showwarning("Nothing to import", "This worksheet has no valid participant rows.", parent=dialog)
@@ -422,36 +423,59 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             warnings = validation["summary"]["warnings"]
             confirmed = messagebox.askyesno(
                 "Confirm participant import",
-                f"College: {college_var.get()}\nWorksheet: {selected_data()['sheet']}\n"
+                f"Default college: {college_var.get()}\nWorksheet: {selected_data()['sheet']}\n"
                 f"Valid rows: {len(valid_records)}\nInvalid rows skipped: {invalid_count}\n"
                 f"Rows with warnings: {warnings}\n\n"
-                "Existing PINs will be skipped. Import the valid rows?",
+                "A mapped College Code overrides the default college for that row. Existing PINs will be skipped. Import?",
                 parent=dialog,
             )
             if not confirmed:
                 return
             try:
+                outcomes = []
                 with get_connection() as connection:
-                    outcome = ParticipantImportService(connection).import_records(
-                        college_id=college_id,
-                        source_file=result["file_name"],
-                        source_sheet=selected_data()["sheet"],
-                        records=valid_records,
-                        invalid_count=invalid_count,
-                    )
+                    grouped = {}
+                    invalid_by_college = {}
+                    for item in validation["records"]:
+                        record = item["record"]
+                        code = str(record.get("college_code") or "").strip()
+                        target_college_id = college_id
+                        if code:
+                            college_row = connection.execute(
+                                "SELECT id FROM colleges WHERE upper(college_code)=upper(?) AND is_active=1",
+                                (code,),
+                            ).fetchone()
+                            if college_row is None:
+                                raise ValueError(f"College Code '{code}' does not match an active college. Import cancelled; no rows were saved.")
+                            target_college_id = int(college_row["id"])
+                        if item["errors"]:
+                            invalid_by_college[target_college_id] = invalid_by_college.get(target_college_id, 0) + 1
+                        else:
+                            grouped.setdefault(target_college_id, []).append(record)
+                    importer = ParticipantImportService(connection)
+                    for target_college_id, records_for_college in grouped.items():
+                        outcomes.append(importer.import_records(
+                            college_id=target_college_id,
+                            source_file=result["file_name"],
+                            source_sheet=selected_data()["sheet"],
+                            records=records_for_college,
+                            invalid_count=invalid_by_college.get(target_college_id, 0),
+                        ))
+                inserted = sum(item["inserted"] for item in outcomes)
+                duplicates = sum(len(item["duplicates"]) for item in outcomes)
+                invalid_saved = sum(item["invalid"] for item in outcomes)
+                matched = sum(item["event_preferences"]["matched"] for item in outcomes)
+                unmatched = sum(item["event_preferences"]["unmatched"] for item in outcomes)
+                batch_ids = ", ".join(item["batch_id"] for item in outcomes)
                 messagebox.showinfo(
                     "Import completed",
-                    f"Inserted: {outcome['inserted']}\n"
-                    f"Existing PINs skipped: {len(outcome['duplicates'])}\n"
-                    f"Invalid rows skipped: {outcome['invalid']}\n"
-                    f"Event choices matched: {outcome['event_preferences']['matched']}\n"
-                    f"Event choices need review: {outcome['event_preferences']['unmatched']}\n"
-                    f"Batch ID: {outcome['batch_id']}",
+                    f"Inserted: {inserted}\nExisting PINs skipped: {duplicates}\n"
+                    f"Invalid rows skipped: {invalid_count}\nEvent choices matched: {matched}\n"
+                    f"Event choices need review: {unmatched}\nImport batches: {batch_ids or 'None'}",
                     parent=dialog,
                 )
                 preview_box.configure(state="normal")
-                preview_box.insert("end", f"\nIMPORT COMPLETE · {outcome['inserted']} inserted · "
-                    f"{len(outcome['duplicates'])} duplicates skipped · {outcome['invalid']} invalid skipped\n")
+                preview_box.insert("end", f"\nIMPORT COMPLETE · {inserted} inserted · {duplicates} duplicates skipped · {invalid_count} invalid skipped\n")
                 preview_box.configure(state="disabled")
                 import_button.configure(state="disabled")
             except Exception as exc:
