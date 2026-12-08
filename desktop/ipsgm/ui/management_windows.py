@@ -142,6 +142,8 @@ class StudentManagementWindow(WorkspaceWindow):
         self.save_button.pack(side="left", padx=(0, 8))
         self.approve_button = ctk.CTkButton(actions, text="Approve Selected", command=self.approve_selected, fg_color="#237A4B", width=150, state="disabled")
         self.approve_button.pack(side="left", padx=4)
+        ctk.CTkButton(actions, text="Select All", command=self.select_all_students, width=105).pack(side="left", padx=4)
+        ctk.CTkButton(actions, text="Bulk Approve", command=self.bulk_approve_students, fg_color="#176B45", width=125).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B", width=170).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
 
@@ -713,7 +715,7 @@ class StaffManagementWindow(WorkspaceWindow):
         self.category_var = tk.StringVar(value="Participating Faculty")
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=1, padx=6, pady=(0, 10))
         ctk.CTkOptionMenu(form, values=["Participating Faculty", "Officiating"], variable=self.category_var, width=190).grid(row=1, column=2, padx=6, pady=(0, 10))
-        ctk.CTkButton(form, text="Save Staff Record", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")
+        ctk.CTkButton(form, text="Add Staff", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")
         ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=1, column=4, padx=6, pady=(0, 10), sticky="w")
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
