@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, simpledialog
 
 import customtkinter as ctk
 
@@ -250,6 +250,34 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     picker = ctk.CTkOptionMenu(target, values=options, variable=variable, width=220)
                     picker.grid(row=position, column=1, sticky="w", padx=6, pady=3)
                     current["_mapping_vars"][index] = variable
+
+                    def save_alias(source_header=str(column.get("header") or ""), selected=variable):
+                        reverse = {self._field_label(value): value for value in fields}
+                        field = reverse.get(selected.get())
+                        if not field:
+                            messagebox.showwarning(
+                                "Choose destination field",
+                                "Map this Excel column to an IPSGM field before saving its alias.",
+                                parent=self)
+                            return
+                        alias = simpledialog.askstring(
+                            "Save reusable header alias",
+                            f"Save an alternative header for {self._field_label(field)}:",
+                            initialvalue=source_header, parent=self)
+                        if not alias:
+                            return
+                        try:
+                            ParticipantWorkbookParser().add_custom_alias(alias, field)
+                            messagebox.showinfo(
+                                "Alias saved",
+                                f"'{alias}' will be recognized as {self._field_label(field)} in future imports.",
+                                parent=self)
+                        except Exception as exc:
+                            messagebox.showerror("Could not save alias", str(exc), parent=self)
+
+                    ctk.CTkButton(
+                        target, text="Save alias", width=90, height=28,
+                        command=save_alias).grid(row=position, column=2, padx=5, pady=3)
                 target.grid_columnconfigure(0, weight=1)
 
             def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame):
