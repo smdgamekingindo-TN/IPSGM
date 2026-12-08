@@ -148,10 +148,17 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     analysis = assistant.analyze_sheet(
                         sheet["sheet"], sheet["source_columns"],
                         sheet.get("source_rows", [])[:4], settings["model"])
-                    analyzed.append((sheet, analysis))
                 except Exception as exc:
+                    # AI is optional: keep the workbook usable with deterministic
+                    # header detection even if the model/server is unavailable.
+                    analysis = assistant._fallback_sheet_analysis(sheet["source_columns"])
+                    analysis["reason"] = f"AI unavailable; automatic header matching used ({exc})"
                     errors.append(f"{sheet['sheet']}: {exc}")
-            self.after(0, lambda: self._show_analysis(analyzed, errors))
+                analyzed.append((sheet, analysis))
+            try:
+                self.after(0, lambda: self._show_analysis(analyzed, errors))
+            except tk.TclError:
+                pass
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -177,11 +184,17 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             mapping_text = ", ".join(
                 f"{self._field_label(m['target_field'])} ← {sheet['source_columns'][m['index']]['header']}"
                 for m in analysis["mappings"])
+            reason = str(analysis.get("reason") or "")
             ctk.CTkLabel(
                 row, text=mapping_text or "No confident column mappings; this sheet will be skipped.",
                 anchor="w", justify="left", wraplength=850,
                 text_color=("gray35", "gray70")).grid(
-                    row=1, column=1, sticky="ew", padx=6, pady=(0, 8))
+                    row=1, column=1, sticky="ew", padx=6, pady=(0, 4))
+            if reason:
+                ctk.CTkLabel(
+                    row, text=reason, anchor="w", justify="left", wraplength=850,
+                    font=ctk.CTkFont(size=10), text_color=("gray45", "gray65")
+                ).grid(row=2, column=1, sticky="ew", padx=6, pady=(0, 8))
             row.grid_columnconfigure(1, weight=1)
         for sheet in self.result["sheets"]:
             if not sheet.get("source_columns"):
