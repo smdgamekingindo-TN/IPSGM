@@ -77,19 +77,13 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 text_color="#E8EEF7",
             ).pack(fill="x", padx=12, pady=3)
 
-        nav("Colleges", lambda: self.search_entry.focus_set())
-        nav("Import Participants", self.inspect_excel_workbook)
-        nav("Participant Records", self.open_student_management)
-        nav("Official Events", self.open_event_management)
-        nav("Event Assignments", self.open_assignments)
-        nav("Imported Event Choices", self.open_event_preferences)
-        nav("Faculty & Staff Games", self.open_staff_management)
-        nav("Fees & Contributions", self.open_fee_summary)
-        nav("Fee Collection / Receipts", self.open_payment_management)
-        nav("Accommodation", self.open_room_management)
-        nav("ADD POINTS / ENTER RESULTS", self.open_event_results)
-        nav("Import History", self.open_import_history)
-        nav("Database Backup / Restore", self.manage_database_backup)
+        nav("Import Data", self.inspect_excel_workbook)
+        nav("Money Calculator", self.open_fee_summary)
+        nav("Room Allocation", self.open_room_management)
+        nav("Chest Number Allocation", self.open_assignments)
+        nav("Points Entry", self.open_event_results)
+        nav("Winners & Results", self.open_event_results)
+        nav("College Details", lambda: self.search_entry.focus_set())
         spacer = ctk.CTkFrame(sidebar, fg_color="transparent")
         spacer.pack(fill="both", expand=True)
         ctk.CTkLabel(sidebar, text="OFFLINE DESKTOP\nSQLite · Local data", justify="left", text_color="#AAB7CA").pack(anchor="w", padx=22, pady=20)
@@ -218,8 +212,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         dialog.geometry("1100x780")
         dialog.grab_set()
 
-        ctk.CTkLabel(dialog, text="Participant Import Mapping", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(dialog, text="Review the detected columns, choose the matching participant field, then validate the preview. Nothing is imported yet.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
+        ctk.CTkLabel(dialog, text="Import Data · Students", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        ctk.CTkLabel(dialog, text="Choose the source college, map the spreadsheet columns, review the rows, then import. The selected college is applied to every row even when the workbook has no college-name column.", wraplength=1040).pack(anchor="w", padx=18, pady=(0, 12))
 
         sheet_bar = ctk.CTkFrame(dialog, fg_color="transparent")
         sheet_bar.pack(fill="x", padx=18, pady=(0, 8))
@@ -231,7 +225,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
         college_bar = ctk.CTkFrame(dialog, fg_color="transparent")
         college_bar.pack(fill="x", padx=18, pady=(0, 8))
-        ctk.CTkLabel(college_bar, text="Import under college").pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(college_bar, text="Source college (applies to every imported row)").pack(side="left", padx=(0, 10))
         college_rows = self.colleges.list_colleges()
         college_options = {
             f"{row['college_code']} · {row['name']}": row["id"] for row in college_rows
