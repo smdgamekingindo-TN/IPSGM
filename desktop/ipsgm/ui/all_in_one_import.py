@@ -331,8 +331,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 kind = current["dataset_type"]
                 fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
-                    "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
+                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
@@ -535,12 +535,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         messagebox.showinfo("All-in-one import completed", summary or "No records were imported.", parent=self)
         self.import_button.configure(state="disabled")
 
-    def _college_for_reference(self, connection, code=None, name=None, create_if_missing=False):
+    def _college_for_reference(self, connection, code=None, name=None, create_if_missing=False, district=None):
         # Student/staff workbooks may be the first place a college appears.
         # Create it from the explicitly mapped code + name instead of requiring
         # a separate Colleges worksheet to have been imported first.
         return self.handlers._college_reference(
-            code, name, connection, create_if_missing=create_if_missing)
+            code, name, connection, create_if_missing=create_if_missing, district=district)
 
     def _selected_default_college_code(self):
         """Return the explicitly selected workbook college, if any."""
