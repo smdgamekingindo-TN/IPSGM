@@ -560,7 +560,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                         raise ValueError(
                             f"Row {row_number}: Excel has no College Name or College Code. "
                             "Add one of those columns or select a default college.")
-                    college = self._college_for_reference(connection, code=default_code)
+                    college = self._college_for_reference(connection, code=default_code, district=record.get('district'))
                 record["college_code"] = college["college_code"]
                 record["college_name"] = college["name"]
         return records
@@ -578,7 +578,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     connection, row.get("college_code"), row.get("college_name"),
                     create_if_missing=True, district=row.get("district"))
                 if college is None and default_code:
-                    college = self._college_for_reference(connection, code=default_code)
+                    college = self._college_for_reference(connection, code=default_code, district=row.get('district'))
                 if college is None:
                     raise ValueError(
                         f"Student worksheet '{item['sheet']['sheet']}', row {row_number}: "
