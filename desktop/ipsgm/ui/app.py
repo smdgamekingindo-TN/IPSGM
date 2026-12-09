@@ -18,9 +18,7 @@ from ipsgm.services.participant_import_service import ParticipantImportService
 from ipsgm.database.connection import get_connection
 from ipsgm.config import get_database_path
 from ipsgm.services.database_backup_service import DatabaseBackupService
-from ipsgm.services.local_mapping_assistant import LocalMappingAssistant, LocalModelError
 from ipsgm.ui.import_center import ImportCenterWindow
-from ipsgm.ui.ai_settings import AIAssistantSettingsWindow, load_ai_settings
 from ipsgm.ui.window_utils import fit_window
 
 COLLEGE_FORM_FIELDS = (
@@ -104,13 +102,13 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Student Management", self.open_student_management)
         nav("Chest Number Allocator", self.open_chest_number_allocator)
         nav("Staff Management", self.open_staff_management)
-        nav("AI Assistant Settings", self.open_ai_settings)
         nav("Money Calculator", self.open_fee_summary)
         nav("Room Allocation", self.open_room_management)
         nav("Points Entry", self.open_event_results)
         nav("Winners & Results", self.open_event_results)
         nav("College Details", lambda: self.search_entry.focus_set())
         nav("Database Backup & Restore", self.manage_database_backup)
+        nav("Clear All Data", self.clear_all_data)
         ctk.CTkLabel(sidebar, text="OFFLINE DESKTOP\nSQLite · Local data",
                      justify="left", text_color="#AAB7CA").pack(
                          side="bottom", anchor="w", padx=18, pady=18)
@@ -307,9 +305,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
 
     def open_import_center(self):
         ImportCenterWindow(self)
-
-    def open_ai_settings(self):
-        AIAssistantSettingsWindow(self)
 
     def open_student_management(self):
         StudentManagementWindow(self)
@@ -664,6 +659,46 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         sheet_picker.configure(command=lambda _value: (build_mapping_rows(), validate_preview()))
         build_mapping_rows()
         validate_preview()
+
+    def clear_all_data(self):
+        if not messagebox.askyesno(
+            "Clear all application data",
+            "This permanently deletes colleges, students, staff, event assignments, chest numbers, payments, rooms, and results. The official event catalogue and fee rules will remain. Create a database backup first if you may need this data. Continue?",
+            icon="warning", parent=self,
+        ):
+            return
+        if not messagebox.askyesno(
+            "Confirm permanent deletion",
+            "There is no undo. Delete ALL operational records now?",
+            icon="warning", parent=self,
+        ):
+            return
+        try:
+            with get_connection() as connection:
+                connection.execute("PRAGMA foreign_keys=OFF")
+                tables = [
+                    row["name"] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                ]
+                preserved = {
+                    "schema_migrations", "competition_levels", "events",
+                    "event_participation_limits", "college_category_limits",
+                    "fee_rules",
+                }
+                for table in tables:
+                    if table not in preserved:
+                        safe_name = table.replace('"', '""')
+                        connection.execute(f'DELETE FROM "{safe_name}"')
+                connection.execute("PRAGMA foreign_keys=ON")
+            self.refresh_colleges()
+            messagebox.showinfo(
+                "Data cleared",
+                "All operational data has been cleared. The event catalogue and fee rules were preserved.",
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror("Clear data failed", str(exc), parent=self)
 
     def manage_database_backup(self):
         dialog = ctk.CTkToplevel(self)
