@@ -74,25 +74,17 @@ class StaffService:
         return "".join(character for character in str(value or "").casefold() if character.isalnum())
 
     def find_staff_events(self, label: str, gender: str | None):
-        """Resolve a staff game label to its official event(s).
-
-        Generic Badminton/Table Tennis labels intentionally resolve to both
-        Singles and Doubles for the supplied gender. Explicit Singles/Doubles
-        labels resolve to only that event.
-        """
+        """Resolve staff game labels; generic racket names default to Singles."""
         normalized = self._normalize_event_label(label)
         if not normalized:
             return []
         normalized_gender = str(gender or "").strip().title()
         rows = self.list_staff_events(normalized_gender)
-        generic_bases = {"badminton", "tabletennis"}
-        if normalized in generic_bases:
+        if normalized in {"badminton", "tabletennis"}:
+            singles_label = normalized + "singles"
             return [
                 row for row in rows
-                if self._normalize_event_label(row["event_name"]).startswith(normalized)
-                and self._normalize_event_label(row["event_name"]) in {
-                    normalized + "singles", normalized + "doubles"
-                }
+                if self._normalize_event_label(row["event_name"]) == singles_label
             ]
         matches = [
             row for row in rows
