@@ -29,6 +29,17 @@ class ParticipantImportService:
         "tt doubles": "table tennis doubles",
         "badminton (singles)": "badminton singles",
         "badminton (doubles)": "badminton doubles",
+        "100 meters": "100 metres", "100 meter": "100 metres",
+        "200 meters": "200 metres", "200 meter": "200 metres",
+        "400 meters": "400 metres", "400 meter": "400 metres",
+        "800 meters": "800 metres", "800 meter": "800 metres",
+        "1500 meters": "1500 metres", "1500 meter": "1500 metres",
+        "100m relay": "100m × 4 relay", "4x100 relay": "100m × 4 relay",
+        "4 x 100 relay": "100m × 4 relay", "4x400 relay": "400m × 4 relay",
+        "4 x 400 relay": "400m × 4 relay",
+        "shotput": "shot put", "longjump": "long jump",
+        "highjump": "high jump", "triplejump": "triple jump",
+        "ballbadminton": "ball badminton",
     }
 
     def __init__(self, connection: sqlite3.Connection):
@@ -68,6 +79,11 @@ class ParticipantImportService:
         )
         alias = self.EVENT_ALIASES.get(event_label.casefold().strip(), event_label)
         normalized = self._normalize_event_label(alias)
+        gender_key = str(gender or "").strip().casefold()
+        gender = {
+            "m": "Male", "male": "Male", "boy": "Male", "boys": "Male",
+            "f": "Female", "female": "Female", "girl": "Female", "girls": "Female",
+        }.get(gender_key, gender)
         query = """SELECT id, event_name, event_code, chest_short_code
                    FROM events WHERE gender_category=? AND is_active=1"""
         params: list[Any] = [gender]
