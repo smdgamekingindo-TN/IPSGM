@@ -753,9 +753,9 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.fee_card_values = {}
         fee_card_specs = (
             ("participants", "APPROVED PARTICIPANTS"),
-            ("faculty", "FACULTY EVENT ENTRIES"),
+            ("faculty", "APPROVED PARTICIPATING STAFF"),
             ("student_fee", "STUDENT PARTICIPATION FEE"),
-            ("faculty_fee", "FACULTY EVENT FEE"),
+            ("faculty_fee", "STAFF PARTICIPATION FEE"),
         )
         for column, (key, label) in enumerate(fee_card_specs):
             card = ctk.CTkFrame(
@@ -999,7 +999,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         ctk.CTkLabel(dialog, text="Record Fee Payment", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=20, pady=(18, 12))
         charge_labels = {
             "Student participation fee": "STUDENT_" + self.level_var.get().upper(),
-            "Participating faculty event fee": "FACULTY_EVENT",
+            "Participating faculty participation fee": "FACULTY_EVENT",
             "Institution contribution (one-time)": "INSTITUTION_CONTRIBUTION",
         }
         charge_var = tk.StringVar(value=next(iter(charge_labels)))
@@ -1059,7 +1059,7 @@ class FeeSummaryWindow(WorkspaceWindow):
 
             line_by_description = {line["description"]: line for line in result["lines"]}
             student_line = line_by_description.get("Student participation fee", {})
-            faculty_line = line_by_description.get("Participating faculty event fee", {})
+            faculty_line = line_by_description.get("Participating faculty participation fee", {})
             money = lambda value: "Needs input" if value is None else f"₹{value:,.2f}"
             self.fee_card_values["participants"].configure(text=str(result["participant_count"]))
             self.fee_card_values["faculty"].configure(text=str(result["faculty_event_count"]))
@@ -1083,7 +1083,7 @@ class PaymentManagementWindow(WorkspaceWindow):
         }
         self.charge_options = {
             "Student participation fee": "STUDENT",
-            "Participating faculty event fee": "FACULTY_EVENT",
+            "Participating faculty participation fee (one-time per staff)": "FACULTY_EVENT",
             "Institution contribution (one-time)": "INSTITUTION_CONTRIBUTION",
         }
         self._build()
