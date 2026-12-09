@@ -31,7 +31,9 @@ class EventPointsService:
             raise ValueError("Place must be 1st, 2nd, 3rd or 4th.")
         row = self.connection.execute(
             """SELECT e.sport_type FROM event_assignments a
-               JOIN events e ON e.id=a.event_id WHERE a.id=?""",
+               JOIN events e ON e.id=a.event_id
+               JOIN students s ON s.id=a.student_id
+               WHERE a.id=? AND a.is_active=1 AND s.is_active=1""",
             (int(assignment_id),),
         ).fetchone()
         if row is None:
@@ -48,15 +50,16 @@ class EventPointsService:
         if existing:
             self.connection.execute(
                 """UPDATE event_result_entries
-                   SET place=?, tied=?, points=?, result_note=?, recorded_at=CURRENT_TIMESTAMP
+                   SET place=?, tied=?, points=?, placement_confirmed=1,
+                       result_note=?, recorded_at=CURRENT_TIMESTAMP
                    WHERE assignment_id=?""",
                 (int(place), int(bool(tied)), points, result_note, int(assignment_id)),
             )
             return int(existing["id"])
         cursor = self.connection.execute(
             """INSERT INTO event_result_entries
-               (assignment_id, place, tied, points, result_note)
-               VALUES (?, ?, ?, ?, ?)""",
+               (assignment_id, place, tied, points, placement_confirmed, result_note)
+               VALUES (?, ?, ?, ?, 1, ?)""",
             (int(assignment_id), int(place), int(bool(tied)), points, result_note),
         )
         return int(cursor.lastrowid)
@@ -101,15 +104,15 @@ class EventPointsService:
         if existing:
             self.connection.execute(
                 """UPDATE event_result_entries
-                   SET points=?, recorded_at=CURRENT_TIMESTAMP
+                   SET points=?, placement_confirmed=0, recorded_at=CURRENT_TIMESTAMP
                    WHERE assignment_id=?""",
                 (score, int(assignment_id)),
             )
             return int(existing["id"])
         cursor = self.connection.execute(
             """INSERT INTO event_result_entries
-               (assignment_id, place, tied, points)
-               VALUES (?, 1, 0, ?)""",
+               (assignment_id, place, tied, points, placement_confirmed)
+               VALUES (?, 1, 0, ?, 0)""",
             (int(assignment_id), score),
         )
         return int(cursor.lastrowid)
