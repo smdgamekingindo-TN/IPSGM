@@ -101,7 +101,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
         ).pack(anchor="w", padx=14, pady=(12, 3))
         ctk.CTkLabel(
             all_in_one,
-            text="Use AI to identify Colleges, Students, Staff, Rooms and Points sheets, map their columns, and import the selected sheets together.",
+            text="Identify Colleges, Students, Staff, Rooms and Points sheets, map their columns, and import the selected sheets together.",
             wraplength=680, justify="left", text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=14, pady=(0, 10))
         ctk.CTkButton(
