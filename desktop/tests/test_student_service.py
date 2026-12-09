@@ -90,9 +90,21 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(row["gender"], "Female")
         self.assertEqual(row["pin_number"], "26010-CM-001")
         self.assertEqual(row["college_id"], self.college_id)
+        self.assertEqual(row["regular_student"], 1)
+
+    def test_valid_regular_student_can_be_approved(self):
+        student_id = self.create_student()
+        self.assertTrue(self.service.approve_student(student_id))
+        status = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (student_id,)
+        ).fetchone()["approval_status"]
+        self.assertEqual(status, "APPROVED")
 
     def test_student_with_unresolved_eligibility_cannot_be_approved(self):
-        student_id = self.create_student()
+        student_id = self.create_student(
+            regular_student=None, industrial_training=None,
+            industrial_training_in_academic_schedule=None,
+        )
         with self.assertRaisesRegex(ValueError, "needs review and cannot be approved"):
             self.service.approve_student(student_id)
         status = self.connection.execute(
