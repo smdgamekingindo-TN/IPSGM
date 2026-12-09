@@ -170,6 +170,26 @@ class StudentService:
             raise ValueError("Active student record not found.")
         return True
 
+    def set_participation_history(
+        self, student_id: int, previous_participations: int, *, verified: bool, notes: str = ""
+    ) -> None:
+        if previous_participations < 0 or previous_participations > 3:
+            raise ValueError("Previous IPSGM participation count must be between 0 and 3.")
+        if not verified:
+            raise ValueError("Participation history must be explicitly verified.")
+        if self.students.get(student_id) is None:
+            raise ValueError("Student not found.")
+        self.connection.execute(
+            """INSERT INTO student_ipsm_participation_history
+               (student_id, previous_participations, verified, notes, verified_at, updated_at)
+               VALUES (?, ?, 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+               ON CONFLICT(student_id) DO UPDATE SET
+                 previous_participations=excluded.previous_participations,
+                 verified=1, notes=excluded.notes,
+                 verified_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP""",
+            (student_id, previous_participations, notes.strip() or None),
+        )
+
     def approve_student(self, student_id: int) -> bool:
         if not self.students.set_approval_status(student_id, "APPROVED"):
             raise ValueError("Active student record not found.")
