@@ -1732,24 +1732,36 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                 for student in students:
                     student_id = int(student["id"])
                     existing = assigned.get(student_id)
-                    if existing:
-                        status, chest = "Allocated", existing["chest_number"]
+                    chest = existing["chest_number"] if existing else ""
+                    level_code = level.upper()
+                    paid_marker = f"PERSON_PAYMENT|STUDENT|{student_id}|{level_code}"
+                    paid = connection.execute(
+                        """SELECT 1 FROM payment_records
+                           WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?
+                           LIMIT 1""",
+                        (int(student["college_id"]), f"STUDENT_{level_code}", level_code, paid_marker),
+                    ).fetchone() is not None
+                    if student["approval_status"] != "APPROVED":
+                        status = "Pending approval"
+                    elif not paid:
+                        status = "Payment pending"
+                    elif existing and chest:
+                        status = "Allocated"
+                    elif existing:
+                        status = "Ready to issue chest"
+                        eligible_count += 1
+                    elif event["gender_category"] in {"Male", "Female"} and student["gender"] != event["gender_category"]:
+                        status = "Gender mismatch"
                     else:
-                        chest = ""
-                        if student["approval_status"] != "APPROVED":
-                            status = "Pending approval"
-                        elif event["gender_category"] in {"Male", "Female"} and student["gender"] != event["gender_category"]:
-                            status = "Gender mismatch"
-                        else:
-                            try:
-                                evaluation = StudentService(connection).evaluate_eligibility(student_id, level)
-                                if evaluation["status"] == "INELIGIBLE":
-                                    status = "Ineligible: " + "; ".join(evaluation.get("errors", []))
-                                else:
-                                    status = "Ready to allocate"
-                                    eligible_count += 1
-                            except ValueError as exc:
-                                status = str(exc)
+                        try:
+                            evaluation = StudentService(connection).evaluate_eligibility(student_id, level)
+                            if evaluation["status"] == "INELIGIBLE":
+                                status = "Ineligible: " + "; ".join(evaluation.get("errors", []))
+                            else:
+                                status = "Ready to allocate"
+                                eligible_count += 1
+                        except ValueError as exc:
+                            status = str(exc)
                     self.table.insert("", "end", iid=str(student_id), values=(
                         student["pin_number"], student["participant_name"],
                         f'{student["college_code"]} · {student["college_name"]}',
@@ -1783,10 +1795,20 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         with get_connection() as connection:
             service = ParticipantAssignmentService(connection)
             for item in selected:
-                if self.table.set(item, "status") != "Ready to allocate":
+                status = self.table.set(item, "status")
+                if status not in {"Ready to allocate", "Ready to issue chest"}:
                     continue
                 try:
-                    outcome = service.assign(student_id=int(item), event_id=event_id, competition_level=level)
+                    if status == "Ready to issue chest":
+                        outcome = service.issue_chest_number(int(assigned_id)) if False else service.issue_chest_number(
+                            int(connection.execute(
+                                """SELECT id FROM event_assignments
+                                   WHERE student_id=? AND event_id=? AND competition_level_id=? AND is_active=1""",
+                                (int(item), event_id, service._level_id(level)),
+                            ).fetchone()["id"])
+                        )
+                    else:
+                        outcome = service.assign(student_id=int(item), event_id=event_id, competition_level=level)
                     allocated.append((self.table.set(item, "pin"), self.table.set(item, "name"), outcome["chest_number"]))
                 except Exception as exc:
                     failed.append(f'{self.table.set(item, "pin")}: {exc}')
