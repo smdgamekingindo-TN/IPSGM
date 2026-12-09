@@ -60,10 +60,22 @@ class ParticipantImportService:
         seen = set()
         for item in raw:
             label = " ".join(item.split()).strip(" ,")
-            key = label.casefold()
-            if label and key not in seen:
-                seen.add(key)
-                result.append(label)
+            # The combined IPSGM workbook labels these racket competitions
+            # as "Singles/Doubles". The official catalogue stores them as
+            # separate events, so expand the source choice into both entries.
+            combined = re.fullmatch(
+                r"(table\\s*tennis|badminton)\\s+singles\\s*/\\s*doubles",
+                label, flags=re.IGNORECASE,
+            )
+            labels = (
+                [f"{combined.group(1).title()} Singles", f"{combined.group(1).title()} Doubles"]
+                if combined else [label]
+            )
+            for expanded in labels:
+                key = expanded.casefold()
+                if expanded and key not in seen:
+                    seen.add(key)
+                    result.append(expanded)
         return result
 
     @staticmethod
