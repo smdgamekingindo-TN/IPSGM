@@ -48,7 +48,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         )
         self.assertRegex(outcome["chest_number"], r"^0[1-9]$|^1[0-9]$|^2[0-9]$")
         row = self.connection.execute(
-            "SELECT chest_number FROM event_assignments WHERE id=?",
+            "SELECT chest_number FROM event_chest_numbers WHERE assignment_id=?",
             (outcome["assignment_id"],),
         ).fetchone()
         self.assertEqual(row["chest_number"], outcome["chest_number"])
@@ -176,7 +176,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertTrue(state["chest_number"].startswith("010-100M-"))
+        self.assertRegex(state["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
 
     def test_state_relay_second_place_also_qualifies_for_state(self):
         event_id = self.connection.execute(
@@ -192,7 +192,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertTrue(state["chest_number"].startswith("010-100X4-"))
+        self.assertRegex(state["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
 
     def test_state_relay_first_place_qualifies_for_state(self):
         event_id = self.connection.execute(
