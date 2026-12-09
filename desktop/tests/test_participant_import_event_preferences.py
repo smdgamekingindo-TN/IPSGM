@@ -125,11 +125,19 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
                VALUES (?, '26010-CM-023', 'Legacy Player', 'Male')""",
             (self.college_id,),
         ).lastrowid
+        legacy_batch_id = "legacy-combined-import"
+        self.connection.execute(
+            """INSERT INTO import_batches
+               (id, college_id, source_file, source_sheet, status, total_rows,
+                inserted_rows, duplicate_rows, invalid_rows)
+               VALUES (?, ?, 'legacy.xlsx', 'Students', 'COMPLETED', 1, 1, 0, 0)""",
+            (legacy_batch_id, self.college_id),
+        )
         self.connection.execute(
             """INSERT INTO participant_event_preferences
-               (student_id, source_event_name, event_id, match_status)
-               VALUES (?, 'Games: Table Tennis Singles/Doubles', NULL, 'UNMATCHED')""",
-            (student_id,),
+               (student_id, import_batch_id, source_event_name, event_id, match_status)
+               VALUES (?, ?, 'Games: Table Tennis Singles/Doubles', NULL, 'UNMATCHED')""",
+            (student_id, legacy_batch_id),
         )
         result = self.service.import_records(
             college_id=self.college_id,
