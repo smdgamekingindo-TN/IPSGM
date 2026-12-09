@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
@@ -41,7 +42,8 @@ class CollegeDeleteServiceTests(unittest.TestCase):
             "regular_student": True,
         })
 
-        CollegeService().delete_college(self.college_id)
+        with patch("ipsgm.services.college_service.get_connection", return_value=self.connection):
+            CollegeService().delete_college(self.college_id)
 
         self.assertIsNone(self.connection.execute(
             "SELECT id FROM colleges WHERE id=?", (self.college_id,)
