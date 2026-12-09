@@ -56,7 +56,7 @@ class ParticipantAssignmentRepository:
             params.append(level_id)
         if search.strip():
             term = f"%{search.strip()}%"
-            clauses.append("(s.pin_number LIKE ? OR s.participant_name LIKE ? OR a.chest_number LIKE ?)")
+            clauses.append("(s.pin_number LIKE ? OR s.participant_name LIKE ? OR cn.chest_number LIKE ?)")
             params.extend((term, term, term))
         return self.connection.execute(
             """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number, a.assigned_at,
