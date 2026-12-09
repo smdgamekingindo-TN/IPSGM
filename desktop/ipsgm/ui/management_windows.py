@@ -852,7 +852,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             student_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code=?", (f"STUDENT_{level}",)).fetchone()["amount_paise"])
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
-                """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
+                """SELECT s.id, s.college_id, s.pin_number AS person_code, s.participant_name AS person_name,
                           s.mobile, c.name AS college_name,
                           GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
@@ -874,7 +874,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 (college_id, college_id),
             ).fetchall()
             staff = connection.execute(
-                """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
+                """SELECT f.id, f.college_id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
                           f.full_name AS person_name, f.mobile, c.name AS college_name,
                           COUNT(a.id) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
                    FROM staff_members f JOIN colleges c ON c.id=f.college_id
