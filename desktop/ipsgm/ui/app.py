@@ -226,17 +226,13 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             fg_color=("gray75", "gray25"),
             text_color=("gray10", "gray95")).pack(fill="x", padx=10, pady=4)
         ctk.CTkButton(
-            details_scroll, text="Deactivate Selected", command=self.deactivate_selected,
-            height=34, fg_color="#9B3B45",
-            hover_color="#7C2E36").pack(fill="x", padx=10, pady=4)
-        ctk.CTkButton(
-            details_scroll, text="Delete College & All Related Data",
+            details_scroll, text="Delete College",
             command=self.delete_selected_college, height=38,
             fg_color="#8F1D2C", hover_color="#6F1521",
         ).pack(fill="x", padx=10, pady=(4, 8))
         ctk.CTkLabel(
             details_scroll,
-            text="Select a college to edit, deactivate, or permanently delete its related data.",
+            text="Select a college to edit or permanently delete it and its linked operational data.",
             wraplength=245, justify="left",
             text_color=("gray40", "gray70")).pack(
                 anchor="w", padx=10, pady=(10, 8))
@@ -852,16 +848,3 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 "College deletion failed", str(exc), parent=self
             )
 
-    def deactivate_selected(self):
-        selection = self.table.selection()
-        if not selection:
-            messagebox.showwarning("Select a college", "Select a college from the table first.", parent=self)
-            return
-        if not messagebox.askyesno("Confirm deactivation", "Deactivate this college? Its records will be retained.", parent=self):
-            return
-        try:
-            self.colleges.deactivate_college(int(selection[0]))
-            self.clear_form()
-            self.refresh_colleges()
-        except ValueError as exc:
-            messagebox.showerror("Unable to deactivate", str(exc), parent=self)
