@@ -148,7 +148,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_students())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_lookup.keys()], variable=self.student_filter_var, command=lambda _value: self.refresh_students(), width=250).pack(side="left", padx=6)
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate()).pack(side="left", padx=8)
+        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Process Imported Choices (Bulk)", command=self.bulk_assign_imported_choices, width=220).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
@@ -718,9 +718,13 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
         }
+        # Suppress option-menu callbacks until every widget, including the
+        # person table, has been constructed.
+        self._ui_ready = False
         self._build()
+        self._ui_ready = True
         if self.college_options:
-            self.calculate()
+            self.after_idle(self.calculate)
 
     def _build(self):
         ctk.CTkLabel(self, text="College Fee Summary", font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w", padx=20, pady=(18, 4))
@@ -728,7 +732,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         toolbar.pack(fill="x", padx=20, pady=(0, 10))
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled", command=lambda _v: self.calculate()).pack(side="left")
+        ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled", command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate()).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
         ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
