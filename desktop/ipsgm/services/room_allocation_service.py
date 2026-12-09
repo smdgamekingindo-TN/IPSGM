@@ -25,7 +25,7 @@ class RoomAllocationService:
             """INSERT INTO accommodation_rooms
                (host_college_id, room_number, capacity, room_type)
                VALUES (?, ?, ?, 'MIXED')""",
-            (host_college_id, number, int(student_capacity)),
+            (host_college_id, number, int(student_capacity), "MIXED"),
         )
         return int(cursor.lastrowid)
 
