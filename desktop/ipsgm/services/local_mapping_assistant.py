@@ -26,7 +26,7 @@ class LocalMappingAssistant:
         """Classify one workbook sheet and map its columns to a supported IPSGM dataset."""
         schemas = {
             "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-            "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
+            "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
             "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
             "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
             "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
@@ -164,7 +164,6 @@ class LocalMappingAssistant:
                 "year_or_branch": ("year", "studying year", "branch", "department", "course year"),
                 "college_code": ("college code", "institution code", "college id"),
                 "college_name": ("college name", "name of college", "institution name", "institute name", "polytechnic name", "college"),
-                "event_name": ("event", "event name", "discipline"),
                 "sports": ("sports", "sport", "sports events", "sport events"),
                 "games": ("games", "game", "games events", "game events"),
                 "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
