@@ -78,7 +78,7 @@ class StaffServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approval is required"):
             self.service.issue_chest_number(assignment_id)
         self.service.approve_staff(staff_id)
-        with self.assertRaisesRegex(ValueError, "Full participating-faculty event fee"):
+        with self.assertRaisesRegex(ValueError, "Full participating-faculty fee"):
             self.service.issue_chest_number(assignment_id)
         self.connection.execute(
             """INSERT INTO payment_records
