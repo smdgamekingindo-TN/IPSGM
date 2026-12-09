@@ -111,30 +111,138 @@ class StudentService:
         if student is None:
             raise ValueError("Student not found.")
         level_id = self._competition_level_id(level)
-        assignments = self.assignments.list_for_student(student_id, level_id)
-        college_counts = {}
-        rows = self.connection.execute(
-            """SELECT a.event_id, COUNT(*) AS assigned,
-                      COALESCE(l.max_on_field + l.max_substitutes, 0) AS capacity
-               FROM event_assignments a
-               JOIN students s ON s.id=a.student_id
-               LEFT JOIN event_participation_limits l ON l.event_id=a.event_id
-               WHERE s.college_id=? AND a.competition_level_id=? AND a.is_active=1
-                     AND s.is_active=1
-               GROUP BY a.event_id, l.max_on_field, l.max_substitutes""",
-            (int(student["college_id"]), level_id),
+
+        # Imported workbook choices are the intended event entries. Previously
+        # approval only evaluated already-created assignments, so imported
+        # choices never participated in the college/event capacity check.
+        assignments = [
+            dict(row) for row in self.assignments.list_for_student(student_id, level_id)
+        ]
+        preferences = self.connection.execute(
+            """SELECT DISTINCT e.id AS event_id, e.event_code, e.event_name,
+                      e.sport_type, e.event_type, e.gender_category,
+                      ? AS competition_level
+               FROM participant_event_preferences p
+               JOIN events e ON e.id=p.event_id
+               WHERE p.student_id=?
+                 AND p.match_status IN ('MATCHED','ASSIGNED')
+                 AND e.is_active=1
+               ORDER BY e.event_name COLLATE NOCASE""",
+            (level.title(), student_id),
         ).fetchall()
-        for row in rows:
-            college_counts[int(row["event_id"])] = {
-                "assigned": int(row["assigned"]),
-                "capacity": int(row["capacity"]),
-            }
+        proposed_by_event = {int(row["event_id"]): row for row in preferences}
+        for row in assignments:
+            proposed_by_event[int(row["event_id"])] = row
+        proposed_events = list(proposed_by_event.values())
+
+        # Count already-approved students from both imported choices and
+        # manually assigned events. UNION prevents one student being counted
+        # twice for the same event when both records exist.
+        selected_rows = self.connection.execute(
+            """SELECT selected.event_id, COUNT(DISTINCT selected.student_id) AS approved_count,
+                      COALESCE(l.max_on_field + l.max_substitutes, 0) AS capacity
+               FROM (
+                   SELECT a.student_id, a.event_id
+                   FROM event_assignments a
+                   WHERE a.is_active=1 AND a.competition_level_id=?
+                   UNION
+                   SELECT p.student_id, p.event_id
+                   FROM participant_event_preferences p
+                   WHERE p.match_status IN ('MATCHED','ASSIGNED')
+                     AND p.event_id IS NOT NULL
+               ) selected
+               JOIN students s ON s.id=selected.student_id
+               LEFT JOIN event_participation_limits l ON l.event_id=selected.event_id
+               WHERE s.college_id=? AND s.gender=? AND s.is_active=1
+                 AND s.approval_status='APPROVED'
+                 AND selected.student_id!=?
+                 AND selected.event_id IN (
+                     SELECT event_id FROM participant_event_preferences
+                     WHERE student_id=? AND match_status IN ('MATCHED','ASSIGNED')
+                     UNION
+                     SELECT event_id FROM event_assignments
+                     WHERE student_id=? AND competition_level_id=? AND is_active=1
+                 )
+               GROUP BY selected.event_id, l.max_on_field, l.max_substitutes""",
+            (level_id, int(student["college_id"]), student["gender"], student_id,
+             student_id, student_id, level_id),
+        ).fetchall()
+        approved_counts = {
+            int(row["event_id"]): int(row["approved_count"])
+            for row in selected_rows
+        }
+        college_counts = {}
+        for event in proposed_events:
+            event_id = int(event["event_id"])
+            limit = self.connection.execute(
+                """SELECT max_on_field + max_substitutes AS capacity
+                   FROM event_participation_limits WHERE event_id=?""",
+                (event_id,),
+            ).fetchone()
+            if limit is not None:
+                # Include the candidate being evaluated. The candidate is not
+                # yet approved, so the query above deliberately excludes them.
+                college_counts[event_id] = {
+                    "assigned": approved_counts.get(event_id, 0) + 1,
+                    "capacity": int(limit["capacity"]),
+                }
+
         result = self.eligibility.evaluate(
             self._eligibility_student(student),
             level.title(),
-            proposed_events=[dict(row) for row in assignments],
+            proposed_events=proposed_events,
             college_event_counts=college_counts,
         )
+
+        # The circular also defines aggregate athletics entries per college:
+        # Boys 22 individual + 8 relay; Girls 18 individual + 4 relay.
+        athletics_groups = {"INDIVIDUAL": 0, "RELAY": 0}
+        for event in proposed_events:
+            if str(event.get("sport_type") or "").casefold() != "athletics":
+                continue
+            code = str(event.get("event_code") or "").casefold()
+            group = "RELAY" if code.endswith(("100x4", "400x4")) else "INDIVIDUAL"
+            athletics_groups[group] += 1
+        for group, candidate_entries in athletics_groups.items():
+            if not candidate_entries:
+                continue
+            limit_row = self.connection.execute(
+                """SELECT max_total FROM college_category_limits
+                   WHERE sport_type='athletics' AND gender_category=? AND event_group=?""",
+                (student["gender"], group),
+            ).fetchone()
+            if limit_row is None:
+                continue
+            approved_other_entries = self.connection.execute(
+                """SELECT COUNT(*) FROM (
+                       SELECT a.student_id, a.event_id
+                       FROM event_assignments a
+                       WHERE a.is_active=1 AND a.competition_level_id=?
+                       UNION
+                       SELECT p.student_id, p.event_id
+                       FROM participant_event_preferences p
+                       WHERE p.match_status IN ('MATCHED','ASSIGNED')
+                         AND p.event_id IS NOT NULL
+                   ) selected
+                   JOIN students s ON s.id=selected.student_id
+                   JOIN events e ON e.id=selected.event_id
+                   WHERE s.college_id=? AND s.gender=? AND s.is_active=1
+                     AND s.approval_status='APPROVED' AND s.id!=?
+                     AND e.sport_type='athletics'
+                     AND CASE WHEN lower(e.event_code) LIKE '%100x4'
+                                   OR lower(e.event_code) LIKE '%400x4'
+                              THEN 'RELAY' ELSE 'INDIVIDUAL' END=?""",
+                (level_id, int(student["college_id"]), student["gender"], student_id, group),
+            ).fetchone()[0]
+            total = int(approved_other_entries) + candidate_entries
+            if total > int(limit_row["max_total"]):
+                result["errors"].append(
+                    f"College {student['gender'].lower()} athletics {group.lower()} limit exceeded: "
+                    f"{total}/{int(limit_row['max_total'])} event entries."
+                )
+        if result["errors"]:
+            result["status"] = "INELIGIBLE"
+
         self.connection.execute(
             """INSERT INTO eligibility_checks
                (student_id, competition_level_id, status, rule_version, reference_date, details_json)
