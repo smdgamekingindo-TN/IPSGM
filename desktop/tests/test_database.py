@@ -166,7 +166,7 @@ class DatabaseFoundationTests(unittest.TestCase):
 
     def test_migrations_are_idempotent(self):
         with get_connection(self.database_path) as connection:
-            self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 20)
+            self.assertEqual(len(run_migrations(connection, self.migrations_dir)), 21)
             self.assertEqual(run_migrations(connection, self.migrations_dir), [])
 
 
