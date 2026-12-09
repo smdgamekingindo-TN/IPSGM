@@ -278,7 +278,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 if games_value and normalized_category == "PARTICIPATING_FACULTY":
                     import re
                     tokens = [
-                        value.strip() for value in re.split(r"[,;|\\n]+", str(games_value))
+                        value.strip() for value in re.split(r"[,;|\n]+", str(games_value))
                         if value.strip()
                     ]
                     levels = {
