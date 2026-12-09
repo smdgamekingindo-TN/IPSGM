@@ -39,6 +39,24 @@ class RoomAllocationServiceTests(unittest.TestCase):
                 competition_level="Regional", allocated_beds=5,
             )
 
+    def test_room_can_be_edited_and_capacity_cannot_drop_below_allocations(self):
+        room_id = self.service.create_room(
+            host_college_id=self.college_id, room_number="C-303", capacity=12
+        )
+        self.service.allocate_room(
+            room_id=room_id, participant_college_id=self.other_college_id,
+            competition_level="Regional", allocated_beds=8,
+        )
+        self.service.update_room(
+            room_id, room_number="C-304", capacity=10, room_type="MIXED"
+        )
+        room = next(row for row in self.service.list_rooms() if int(row["id"]) == room_id)
+        self.assertEqual(room["room_number"], "C-304")
+        self.assertEqual(room["capacity"], 10)
+        self.assertEqual(room["allocated_beds"], 8)
+        with self.assertRaisesRegex(ValueError, "Capacity cannot be lower"):
+            self.service.update_room(room_id, room_number="C-305", capacity=7)
+
     def test_occupancy_cannot_exceed_allocated_beds(self):
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="B-202", capacity=8
