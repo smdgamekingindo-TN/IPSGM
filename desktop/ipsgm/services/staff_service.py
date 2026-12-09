@@ -3,6 +3,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from ipsgm.database.record_deletion import delete_record_tree
+
 
 class StaffService:
     """Maintains college-supplied faculty records and their event assignments."""
@@ -154,11 +156,7 @@ class StaffService:
             raise ValueError("Pending active staff record not found.")
         return True
 
-    def deactivate_staff(self, staff_id: int) -> bool:
-        cursor = self.connection.execute(
-            "UPDATE staff_members SET is_active=0, updated_at=CURRENT_TIMESTAMP WHERE id=? AND is_active=1",
-            (int(staff_id),),
-        )
-        if cursor.rowcount != 1:
-            raise ValueError("Active staff record not found.")
+    def delete_staff(self, staff_id: int) -> bool:
+        if not delete_record_tree(self.connection, "staff_members", "id", int(staff_id)):
+            raise ValueError("Staff record not found.")
         return True
