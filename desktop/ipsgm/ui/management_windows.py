@@ -138,7 +138,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.reject_button = ctk.CTkButton(actions, text="Not Approve Selected", command=self.reject_selected, fg_color="#A66A22", width=165)
         self.reject_button.pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Select All", command=self.select_all_students, width=105).pack(side="left", padx=4)
-        ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B", width=170).pack(side="left", padx=4)
+        ctk.CTkButton(actions, text="Delete Selected", command=self.delete_selected_students, fg_color="#A33B3B", width=145).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
 
         toolbar = ctk.CTkScrollableFrame(
@@ -291,31 +291,29 @@ class StudentManagementWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Student rejection failed", str(exc), parent=self)
 
-    def deactivate_selected(self):
+    def delete_selected_students(self):
         selection = self.table.selection()
         if not selection:
             messagebox.showwarning("Select students", "Select one or more students first.", parent=self)
             return
+        count = len(selection)
         if not messagebox.askyesno(
-            "Confirm deactivation",
-            f"Deactivate {len(selection)} selected student(s)? Existing event assignment history will be retained.",
+            "Permanently delete students",
+            f"Permanently delete {count} selected student record(s) and their linked event choices, "
+            "assignments and eligibility history? This cannot be undone.",
+            icon="warning",
             parent=self,
         ):
             return
         try:
             with get_connection() as connection:
                 service = StudentService(connection)
-                deactivated = 0
-                for item in selection:
-                    try:
-                        deactivated += bool(service.deactivate_student(int(item)))
-                    except ValueError:
-                        continue
+                deleted = sum(1 for item in selection if service.delete_student(int(item)))
             self.clear_form()
             self.refresh_students()
-            messagebox.showinfo("Deactivation complete", f"Deactivated {deactivated} student(s).", parent=self)
+            messagebox.showinfo("Students deleted", f"Deleted {deleted} student record(s).", parent=self)
         except Exception as exc:
-            messagebox.showerror("Participant deactivation failed", str(exc), parent=self)
+            messagebox.showerror("Student deletion failed", str(exc), parent=self)
 
     def clear_form(self):
         self.selected_student_id = None
@@ -506,7 +504,7 @@ class StaffManagementWindow(WorkspaceWindow):
         ctk.CTkButton(toolbar, text="Not Approve Selected", command=self.reject_selected_staff, fg_color="#A66A22", width=165).pack(side="left", padx=4)
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Assign Selected to Staff Event", command=self.assign_selected, width=220).pack(side="left", padx=6)
-        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_staff, width=90).pack(side="left", padx=6)
+
         self.count_label = ctk.CTkLabel(toolbar, text="0 staff")
         self.count_label.pack(side="right")
 
@@ -528,7 +526,7 @@ class StaffManagementWindow(WorkspaceWindow):
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
         _add_horizontal_scrollbar(self.table, frame)
         self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)
-        ctk.CTkButton(toolbar, text="Deactivate Selected", command=self.deactivate_selected_staff, fg_color="#A33B3B", width=155).pack(side="left", padx=6)
+        ctk.CTkButton(toolbar, text="Delete Selected", command=self.delete_selected_staff, fg_color="#A33B3B", width=145).pack(side="left", padx=6)
 
     def select_all_staff(self):
         self.table.selection_set(self.table.get_children())
@@ -660,27 +658,29 @@ class StaffManagementWindow(WorkspaceWindow):
             self.table.selection_remove(item)
         self.refresh_staff_events()
 
-    def deactivate_selected_staff(self):
+    def delete_selected_staff(self):
         selection = self.table.selection()
         if not selection:
             messagebox.showwarning("Select staff", "Select one or more staff records first.", parent=self)
             return
-        if not messagebox.askyesno("Deactivate staff", f"Deactivate {len(selection)} selected staff record(s)? Existing event assignment history will be retained.", parent=self):
+        count = len(selection)
+        if not messagebox.askyesno(
+            "Permanently delete staff",
+            f"Permanently delete {count} selected staff record(s) and their linked event assignments? "
+            "This cannot be undone.",
+            icon="warning",
+            parent=self,
+        ):
             return
         try:
             with get_connection() as connection:
                 service = StaffService(connection)
-                deactivated = 0
-                for item in selection:
-                    try:
-                        deactivated += bool(service.deactivate_staff(int(item)))
-                    except ValueError:
-                        continue
+                deleted = sum(1 for item in selection if service.delete_staff(int(item)))
             self.clear_staff_form()
             self.refresh_staff()
-            messagebox.showinfo("Deactivation complete", f"Deactivated {deactivated} staff record(s).", parent=self)
+            messagebox.showinfo("Staff deleted", f"Deleted {deleted} staff record(s).", parent=self)
         except Exception as exc:
-            messagebox.showerror("Staff deactivation failed", str(exc), parent=self)
+            messagebox.showerror("Staff deletion failed", str(exc), parent=self)
 
     def refresh_staff(self):
         try:
@@ -1186,7 +1186,7 @@ class PaymentManagementWindow(WorkspaceWindow):
             toolbar, values=["Regional", "State"], variable=self.level_var,
             width=130, command=lambda _v: self.refresh_summary(),
         ).pack(side="left", padx=8)
-        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_summary, width=100).pack(side="left")
+
         ctk.CTkButton(toolbar, text="Export Receipt History CSV", command=self.export_payment_history, width=190).pack(side="left", padx=8)
 
         form = ctk.CTkFrame(self)
@@ -1654,11 +1654,7 @@ class EventResultsWindow(WorkspaceWindow):
             command=lambda _v: (self.refresh_participants(), self.refresh_results()),
             width=300, state="normal" if self.event_options else "disabled",
         ).grid(row=1, column=2, padx=10, pady=(0, 10), sticky="w")
-        ctk.CTkButton(
-            selectors, text="Refresh",
-            command=lambda: (self.refresh_participants(), self.refresh_results()),
-            width=90,
-        ).grid(row=1, column=3, padx=10, pady=(0, 10))
+
 
         entry = ctk.CTkFrame(self)
         entry.pack(fill="both", expand=True, padx=20, pady=(0, 12))
@@ -1824,7 +1820,7 @@ class EventPreferenceReviewWindow(WorkspaceWindow):
         self.event_var = tk.StringVar(value=next(iter(self.event_options), "No events"))
         ctk.CTkOptionMenu(toolbar, values=list(self.event_options) or ["No events"], variable=self.event_var, width=360).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Link Selected Choice", command=self.resolve_selected, width=160).pack(side="left", padx=4)
-        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_preferences, width=90).pack(side="left", padx=4)
+
         self.count_label = ctk.CTkLabel(toolbar, text="0 choices")
         self.count_label.pack(side="right")
 
