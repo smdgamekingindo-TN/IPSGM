@@ -42,13 +42,13 @@ class ParticipantAssignmentService:
                 result[field] = bool(result[field])
         return result
 
-    def _next_chest_number(self, event_id: int, level_id: int) -> str:
+    def _next_chest_number(self, college_id: int, event_id: int, level_id: int) -> str:
         # Two-digit serials are randomly assigned, and scoped to an event/level.
         used = {
             str(row["chest_number"])
             for row in self.connection.execute(
-                "SELECT chest_number FROM event_chest_numbers WHERE event_id=? AND competition_level_id=?",
-                (event_id, level_id),
+                "SELECT chest_number FROM event_chest_numbers WHERE college_id=? AND event_id=? AND competition_level_id=?",
+                (college_id, event_id, level_id),
             ).fetchall()
         }
         available = [f"{number:02d}" for number in range(1, 30) if f"{number:02d}" not in used]
@@ -189,7 +189,7 @@ class ParticipantAssignmentService:
                         f"College {student['gender'].lower()} athletics {event_group.lower()} "
                         f"limit reached ({total_athletics}/{category_limit['max_total']} event entries)."
                     )
-        chest_number = self._next_chest_number(event_id, level_id)
+        chest_number = self._next_chest_number(int(student["college_id"]), event_id, level_id)
         try:
             assignment_id = self.assignments.create(student_id, event_id, level_id, chest_number)
         except sqlite3.IntegrityError as exc:
