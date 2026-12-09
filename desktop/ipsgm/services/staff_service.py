@@ -307,25 +307,19 @@ class StaffService:
             required = self.connection.execute(
                 "SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'"
             ).fetchone()
-            event_count = int(self.connection.execute(
-                """SELECT COUNT(*) FROM staff_event_assignments a
-                   JOIN staff_members s ON s.id=a.staff_id
-                   WHERE s.college_id=? AND s.is_active=1
-                     AND s.staff_category='PARTICIPATING_FACULTY'
-                     AND s.approval_status='APPROVED'
-                     AND a.competition_level_id=?""",
-                (int(row["college_id"]), int(row["competition_level_id"])),
-            ).fetchone()[0])
+            marker = f"PERSON_PAYMENT|STAFF|{int(row['staff_id'])}|{level_code}"
             paid = int(self.connection.execute(
                 """SELECT COALESCE(SUM(amount_paise),0) FROM payment_records
-                   WHERE college_id=? AND charge_code='FACULTY_EVENT' AND level_code=?""",
-                (int(row["college_id"]), level_code),
+                   WHERE college_id=? AND charge_code='FACULTY_EVENT'
+                     AND level_code=? AND notes=?""",
+                (int(row["college_id"]), level_code, marker),
             ).fetchone()[0])
-            required_total = event_count * int(required["amount_paise"]) if required else 0
-            if required is None or paid < required_total:
+            required_amount = int(required["amount_paise"]) if required else 0
+            if required is None or paid < required_amount:
                 raise ValueError(
-                    f"Full participating-faculty event fee must be paid for {level_code.title()} "
-                    f"(₹{required_total / 100:,.2f} required, ₹{paid / 100:,.2f} paid)."
+                    f"Full participating-faculty fee must be paid once for this staff member "
+                    f"at {level_code.title()} level (₹{required_amount / 100:,.2f} required, "
+                    f"₹{paid / 100:,.2f} paid)."
                 )
             chest = self._next_staff_chest_number(
                 row["college_code"], row["chest_short_code"] or row["event_code"],
