@@ -287,6 +287,32 @@ class EventPointsService:
         ).fetchall()
         return [dict(row) for row in rows]
 
+
+    def staff_college_standings(self, *, competition_level: str | None = None,
+                                event_id: int | None = None):
+        """Aggregate entered staff scores by college for the selected event."""
+        clauses = ["s.is_active=1", "e.is_active=1"]
+        params = []
+        if competition_level:
+            clauses.append("cl.code=?")
+            params.append(str(competition_level).strip().upper())
+        if event_id is not None:
+            clauses.append("e.id=?")
+            params.append(int(event_id))
+        sql = """SELECT c.id AS college_id, c.college_code,
+                        c.name AS college_name, SUM(rr.points) AS total_points,
+                        COUNT(rr.id) AS participant_count
+                 FROM staff_event_result_entries rr
+                 JOIN staff_event_assignments a ON a.id=rr.assignment_id
+                 JOIN staff_members s ON s.id=a.staff_id
+                 JOIN colleges c ON c.id=s.college_id
+                 JOIN staff_events e ON e.id=a.staff_event_id
+                 JOIN competition_levels cl ON cl.id=a.competition_level_id
+                 WHERE """ + " AND ".join(clauses) + """
+                 GROUP BY c.id, c.college_code, c.name
+                 ORDER BY total_points DESC, participant_count DESC, c.name COLLATE NOCASE"""
+        return [dict(row) for row in self.connection.execute(sql, params).fetchall()]
+
     def _level_id(self, level: str) -> int:
         row = self.connection.execute(
             "SELECT id FROM competition_levels WHERE code=?",
