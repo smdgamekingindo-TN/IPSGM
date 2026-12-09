@@ -113,10 +113,7 @@ class StudentServiceTests(unittest.TestCase):
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='ath-b-100m'"
         ).fetchone()["id"]
-        self.connection.execute(
-            "INSERT INTO event_participation_limits (event_id,max_on_field,max_substitutes,source_page) VALUES (?,2,0,8)",
-            (event_id,),
-        )
+        # The official event catalogue already seeds this event's capacity.
         students = [
             self.create_student(
                 pin_number=f"26010-CM-{index:03d}",
