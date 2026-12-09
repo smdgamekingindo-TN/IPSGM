@@ -85,8 +85,8 @@ class StaffServiceTests(unittest.TestCase):
                (receipt_number,college_id,charge_code,level_code,amount_paise,
                 paid_on,payment_method,notes)
                VALUES ('STAFF-FEE-TEST',?,'FACULTY_EVENT','REGIONAL',50000,
-                       '2026-12-10','UPI','Staff chest test')""",
-            (self.college_id,),
+                       '2026-12-10','UPI',?)""",
+            (self.college_id, f"PERSON_PAYMENT|STAFF|{staff_id}|REGIONAL"),
         )
         result = self.service.issue_chest_number(assignment_id)
         self.assertRegex(result["chest_number"], r"^010-BDS-(0[1-9]|1[0-9]|2[0-9])$")
@@ -108,8 +108,16 @@ class StaffServiceTests(unittest.TestCase):
                (receipt_number,college_id,charge_code,level_code,amount_paise,
                 paid_on,payment_method,notes)
                VALUES ('STAFF-FEE-TEST-2',?,'FACULTY_EVENT','REGIONAL',100000,
-                       '2026-12-10','UPI','Staff chest test')""",
-            (self.college_id,),
+                       '2026-12-10','UPI',?)""",
+            (self.college_id, f"PERSON_PAYMENT|STAFF|{staff_ids[0]}|REGIONAL"),
+        )
+        self.connection.execute(
+            """INSERT INTO payment_records
+               (receipt_number,college_id,charge_code,level_code,amount_paise,
+                paid_on,payment_method,notes)
+               VALUES ('STAFF-FEE-TEST-3',?,'FACULTY_EVENT','REGIONAL',50000,
+                       '2026-12-10','UPI',?)""",
+            (self.college_id, f"PERSON_PAYMENT|STAFF|{staff_ids[1]}|REGIONAL"),
         )
         numbers = [self.service.issue_chest_number(item)["chest_number"] for item in assignment_ids]
         self.assertEqual(len(set(numbers)), 2)
