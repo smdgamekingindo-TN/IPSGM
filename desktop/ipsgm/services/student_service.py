@@ -100,11 +100,6 @@ class StudentService:
             raise ValueError("Student not found.")
         level_id = self._competition_level_id(level)
         assignments = self.assignments.list_for_student(student_id, level_id)
-        history = self.connection.execute(
-            """SELECT previous_participations, verified
-               FROM student_ipsm_participation_history WHERE student_id=?""",
-            (student_id,),
-        ).fetchone()
         college_counts = {}
         rows = self.connection.execute(
             """SELECT a.event_id, COUNT(*) AS assigned,
@@ -126,8 +121,6 @@ class StudentService:
             self._eligibility_student(student),
             level.title(),
             proposed_events=[dict(row) for row in assignments],
-            participation_history_count=int(history["previous_participations"]) if history else None,
-            participation_history_verified=bool(history and history["verified"]),
             college_event_counts=college_counts,
         )
         self.connection.execute(
@@ -169,26 +162,6 @@ class StudentService:
         if not self.students.update(student_id, payload):
             raise ValueError("Active student record not found.")
         return True
-
-    def set_participation_history(
-        self, student_id: int, previous_participations: int, *, verified: bool, notes: str = ""
-    ) -> None:
-        if previous_participations < 0 or previous_participations > 3:
-            raise ValueError("Previous IPSGM participation count must be between 0 and 3.")
-        if not verified:
-            raise ValueError("Participation history must be explicitly verified.")
-        if self.students.get(student_id) is None:
-            raise ValueError("Student not found.")
-        self.connection.execute(
-            """INSERT INTO student_ipsm_participation_history
-               (student_id, previous_participations, verified, notes, verified_at, updated_at)
-               VALUES (?, ?, 1, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-               ON CONFLICT(student_id) DO UPDATE SET
-                 previous_participations=excluded.previous_participations,
-                 verified=1, notes=excluded.notes,
-                 verified_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP""",
-            (student_id, previous_participations, notes.strip() or None),
-        )
 
     def approve_student(self, student_id: int) -> bool:
         if not self.students.set_approval_status(student_id, "APPROVED"):
