@@ -42,10 +42,14 @@ class ParticipantAssignmentService:
                 result[field] = bool(result[field])
         return result
 
-    def _next_chest_number(self, college_id: int, event_id: int, level_id: int) -> str:
-        # Two-digit serials are randomly assigned, and scoped to an event/level.
+    def _next_chest_number(
+        self, college_code: str, event_short_name: str,
+        college_id: int, event_id: int, level_id: int,
+    ) -> str:
+        # Keep the serial random, but display the full official identifier:
+        # COLLEGECODE-EVENTSHORTNAME-01 (01 through 29).
         used = {
-            str(row["chest_number"])
+            str(row["chest_number"]).rsplit("-", 1)[-1]
             for row in self.connection.execute(
                 "SELECT chest_number FROM event_chest_numbers WHERE college_id=? AND event_id=? AND competition_level_id=?",
                 (college_id, event_id, level_id),
@@ -53,8 +57,12 @@ class ParticipantAssignmentService:
         }
         available = [f"{number:02d}" for number in range(1, 30) if f"{number:02d}" not in used]
         if not available:
-            raise ValueError("All chest numbers 01–29 are already allocated for this event and level.")
-        return secrets.choice(available)
+            raise ValueError("All chest numbers 01–29 are already allocated for this college, event and level.")
+        college_part = re.sub(r"[^A-Za-z0-9]", "", str(college_code)).upper()
+        event_part = re.sub(r"[^A-Za-z0-9]", "", str(event_short_name)).upper()
+        if not college_part or not event_part:
+            raise ValueError("College code and event short name are required for chest-number generation.")
+        return f"{college_part}-{event_part}-{secrets.choice(available)}"
 
     def assign(
         self, *, student_id: int, event_id: int, competition_level: str
@@ -189,7 +197,11 @@ class ParticipantAssignmentService:
                         f"College {student['gender'].lower()} athletics {event_group.lower()} "
                         f"limit reached ({total_athletics}/{category_limit['max_total']} event entries)."
                     )
-        chest_number = self._next_chest_number(int(student["college_id"]), event_id, level_id)
+        chest_number = self._next_chest_number(
+            college["college_code"],
+            event["chest_short_code"] or event["event_code"],
+            int(student["college_id"]), event_id, level_id,
+        )
         try:
             assignment_id = self.assignments.create(student_id, event_id, level_id, chest_number)
         except sqlite3.IntegrityError as exc:
