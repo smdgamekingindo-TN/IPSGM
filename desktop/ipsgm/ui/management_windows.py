@@ -712,6 +712,5 @@ class StaffManagementWindow(WorkspaceWindow):
                     row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
-            self.refresh_staff_events()
         except Exception as exc:
             messagebox.showerror("Staff list failed", str(exc), parent=self)
