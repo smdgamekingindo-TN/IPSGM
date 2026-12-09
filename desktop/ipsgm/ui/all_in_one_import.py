@@ -371,7 +371,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
                     "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
-                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category", "games"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
@@ -382,7 +382,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 ctk.CTkLabel(target, text="Destination field", font=ctk.CTkFont(weight="bold")).grid(
                     row=0, column=1, sticky="w", padx=6, pady=3)
                 used = set()
-                for position, column in enumerate(current["sheet"]["source_columns"], start=1):
+                for position, column in enumerate(current["sheet"]["source_columns"][:20], start=1):
                     index = int(column["index"])
                     field = existing.get(index, "")
                     if field not in fields or field in used:
@@ -425,6 +425,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     ctk.CTkButton(
                         target, text="Save alias", width=90, height=28,
                         command=save_alias).grid(row=position, column=2, padx=5, pady=3)
+                if len(current["sheet"]["source_columns"]) > 20:
+                    ctk.CTkLabel(
+                        target,
+                        text=f"Showing the first 20 of {len(current['sheet']['source_columns'])} Excel columns. Extra columns are ignored.",
+                        text_color=("gray45", "gray65"),
+                    ).grid(row=21, column=0, columnspan=3, sticky="w", padx=6, pady=(6, 2))
                 target.grid_columnconfigure(0, weight=1)
 
             def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var, include=include):
@@ -521,7 +527,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 allowed_fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
                     "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
-                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category", "games"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
