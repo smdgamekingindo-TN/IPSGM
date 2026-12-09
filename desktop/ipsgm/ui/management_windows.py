@@ -838,6 +838,13 @@ class FeeSummaryWindow(WorkspaceWindow):
         if person["paid"]:
             messagebox.showinfo("Already paid", "This person is already marked as paid.", parent=self)
             return
+        if int(person["amount"]) <= 0:
+            messagebox.showwarning(
+                "No event fee",
+                "This person has no event assignment at the selected competition level, so there is no participation fee to collect.",
+                parent=self,
+            )
+            return
         college_id = self.college_options.get(self.college_var.get())
         if not messagebox.askyesno("Confirm payment", f"Record ₹{person['amount'] / 100:,.2f} as paid for {person['name']} ({person['code']})?", parent=self):
             return
