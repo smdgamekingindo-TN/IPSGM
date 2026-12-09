@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal, InvalidOperation
 
 
 class EventPointsService:
@@ -82,10 +83,15 @@ class EventPointsService:
 
     def record_score(self, *, assignment_id: int, points: int) -> int:
         """Save the operator-entered numeric score for one participant/event."""
+        if isinstance(points, bool):
+            raise ValueError("Points must be a whole number.")
         try:
-            score = int(points)
-        except (TypeError, ValueError) as exc:
+            numeric_score = Decimal(str(points).strip())
+        except (InvalidOperation, TypeError, ValueError) as exc:
             raise ValueError("Points must be a whole number.") from exc
+        if not numeric_score.is_finite() or numeric_score != numeric_score.to_integral_value():
+            raise ValueError("Points must be a whole number.")
+        score = int(numeric_score)
         if score < 0:
             raise ValueError("Points cannot be negative.")
         row = self.connection.execute(
