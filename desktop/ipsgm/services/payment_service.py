@@ -14,7 +14,7 @@ class PaymentService:
     CHARGE_LABELS = {
         "STUDENT_REGIONAL": "Student participation fee - Regional",
         "STUDENT_STATE": "Student participation fee - State",
-        "FACULTY_EVENT": "Participating faculty event fee",
+        "FACULTY_EVENT": "Participating faculty fee (one-time per person)",
         "INSTITUTION_CONTRIBUTION": "Institution contribution",
     }
     METHODS = ("CASH", "BANK_TRANSFER", "UPI", "CHEQUE", "OTHER")
