@@ -94,13 +94,12 @@ class FeeCalculationServiceTests(unittest.TestCase):
     def test_room_allocation_is_free_and_officiating_honorarium_is_separate(self):
         rooms = RoomAllocationService(self.connection)
         room_id = rooms.create_room(
-            host_college_id=self.college_id, room_number="A-101", capacity=10
+            host_college_id=self.college_id, room_number="A-101", student_capacity=10
         )
-        allocation_id = rooms.allocate_room(
+        rooms.allocate_room(
             room_id=room_id, participant_college_id=self.college_id,
-            competition_level="Regional", allocated_beds=5, stay_days=3,
+            competition_level="Regional", allocated_students=5, stay_days=3,
         )
-        rooms.set_occupancy(allocation_id, 5)
         result = self.fees.calculate_college(
             college_id=self.college_id,
             competition_level="Regional",
@@ -114,7 +113,6 @@ class FeeCalculationServiceTests(unittest.TestCase):
             "Accommodation",
             " ".join(line["description"] for line in result["lines"]),
         )
-
 
     def test_calculation_reads_rates_from_official_fee_rules_table(self):
         self.connection.execute(
@@ -170,6 +168,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["host_expense_total"], 1200.0)
         self.assertEqual(result["total_college_dues"], 5400.0)
+
 
 if __name__ == "__main__":
     unittest.main()
