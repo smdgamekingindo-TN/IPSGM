@@ -84,6 +84,13 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(individual_rows[0]["total_points"], 5)
         self.assertEqual(relay_rows[0]["total_points"], 8)
 
+    def test_fractional_points_are_rejected_without_truncation(self):
+        assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
+        with self.assertRaisesRegex(ValueError, "whole number"):
+            self.service.record_score(assignment_id=assignment, points=12.5)
+        with self.assertRaisesRegex(ValueError, "whole number"):
+            self.service.record_score(assignment_id=assignment, points="12.5")
+
     def test_negative_points_are_rejected(self):
         assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
         with self.assertRaisesRegex(ValueError, "cannot be negative"):
