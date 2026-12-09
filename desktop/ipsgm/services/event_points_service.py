@@ -123,6 +123,74 @@ class EventPointsService:
         )
         return int(cursor.lastrowid)
 
+
+    def record_staff_score(self, *, assignment_id: int, points: int) -> int:
+        """Save numeric points for one active staff event assignment."""
+        if isinstance(points, bool):
+            raise ValueError("Points must be a whole number.")
+        try:
+            numeric = Decimal(str(points).strip())
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("Points must be a whole number.") from exc
+        if not numeric.is_finite() or numeric != numeric.to_integral_value():
+            raise ValueError("Points must be a whole number.")
+        score = int(numeric)
+        if score < 0:
+            raise ValueError("Points cannot be negative.")
+        row = self.connection.execute(
+            """SELECT a.id FROM staff_event_assignments a
+               JOIN staff_members s ON s.id=a.staff_id
+               JOIN staff_events e ON e.id=a.staff_event_id
+               WHERE a.id=? AND s.is_active=1 AND e.is_active=1""",
+            (int(assignment_id),),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Select an active staff event assignment.")
+        old = self.connection.execute(
+            "SELECT id FROM staff_event_result_entries WHERE assignment_id=?",
+            (int(assignment_id),),
+        ).fetchone()
+        if old:
+            self.connection.execute(
+                "UPDATE staff_event_result_entries SET points=?, recorded_at=CURRENT_TIMESTAMP WHERE assignment_id=?",
+                (score, int(assignment_id)),
+            )
+            return int(old["id"])
+        cur = self.connection.execute(
+            "INSERT INTO staff_event_result_entries (assignment_id, points) VALUES (?, ?)",
+            (int(assignment_id), score),
+        )
+        return int(cur.lastrowid)
+
+    def list_staff_event_results(self, *, competition_level: str | None = None,
+                                 event_id: int | None = None, college_id: int | None = None):
+        clauses = ["s.is_active=1", "e.is_active=1"]
+        params = []
+        if competition_level:
+            clauses.append("cl.code=?")
+            params.append(str(competition_level).strip().upper())
+        if event_id is not None:
+            clauses.append("e.id=?")
+            params.append(int(event_id))
+        if college_id is not None:
+            clauses.append("c.id=?")
+            params.append(int(college_id))
+        sql = """SELECT rr.id, rr.assignment_id, rr.points,
+                        s.staff_code AS pin_number, s.full_name AS participant_name,
+                        c.id AS college_id, c.college_code, c.name AS college_name,
+                        e.id AS event_id, e.event_name, cl.name AS competition_level
+                 FROM staff_event_result_entries rr
+                 JOIN staff_event_assignments a ON a.id=rr.assignment_id
+                 JOIN staff_members s ON s.id=a.staff_id
+                 JOIN colleges c ON c.id=s.college_id
+                 JOIN staff_events e ON e.id=a.staff_event_id
+                 JOIN competition_levels cl ON cl.id=a.competition_level_id
+                 WHERE """ + " AND ".join(clauses)
+        return [dict(row) for row in self.connection.execute(
+            sql + " ORDER BY e.event_name, rr.points DESC, c.college_code, s.full_name COLLATE NOCASE",
+            params,
+        ).fetchall()]
+
     def record_scores(self, scores: dict[int, int]) -> list[int]:
         """Save scores for selected participants atomically."""
         if not scores:
