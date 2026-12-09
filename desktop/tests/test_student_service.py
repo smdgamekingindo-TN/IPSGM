@@ -110,7 +110,9 @@ class StudentServiceTests(unittest.TestCase):
         )
 
     def test_approval_enforces_two_student_college_limit_for_athletics_event(self):
-        event_id = self.create_event("ath-b-100m", "100 Metres", "track", "Male")
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='ath-b-100m'"
+        ).fetchone()["id"]
         self.connection.execute(
             "INSERT INTO event_participation_limits (event_id,max_on_field,max_substitutes,source_page) VALUES (?,2,0,8)",
             (event_id,),
