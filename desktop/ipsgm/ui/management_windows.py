@@ -135,6 +135,8 @@ class StudentManagementWindow(WorkspaceWindow):
         self.save_button.pack(side="left", padx=(0, 8))
         self.approve_button = ctk.CTkButton(actions, text="Approve Selected", command=self.approve_selected, fg_color="#237A4B", width=150, state="disabled")
         self.approve_button.pack(side="left", padx=4)
+        self.reject_button = ctk.CTkButton(actions, text="Not Approve Selected", command=self.reject_selected, fg_color="#A66A22", width=165)
+        self.reject_button.pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Select All", command=self.select_all_students, width=105).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Deactivate Selected", command=self.deactivate_selected, fg_color="#A33B3B", width=170).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
@@ -260,6 +262,34 @@ class StudentManagementWindow(WorkspaceWindow):
             messagebox.showinfo("Approval complete", f"Approved {approved} student(s).", parent=self)
         except Exception as exc:
             messagebox.showerror("Approval failed", str(exc), parent=self)
+
+    def reject_selected(self):
+        selection = self.table.selection()
+        if not selection:
+            messagebox.showwarning("Select students", "Select one or more students first.", parent=self)
+            return
+        try:
+            with get_connection() as connection:
+                pending = [
+                    row for item in selection
+                    if (row := StudentRepository(connection).get(int(item))) is not None
+                    and row["is_active"] and row["approval_status"] == "PENDING"
+                ]
+                if not pending:
+                    messagebox.showinfo("Nothing to reject", "None of the selected students are pending approval.", parent=self)
+                    return
+                if not messagebox.askyesno(
+                    "Confirm rejection",
+                    f"Mark {len(pending)} pending student(s) as NOT APPROVED?",
+                    parent=self,
+                ):
+                    return
+                service = StudentService(connection)
+                rejected = sum(1 for row in pending if service.reject_student(int(row["id"])))
+            self.refresh_students()
+            messagebox.showinfo("Rejection complete", f"Marked {rejected} student(s) as not approved.", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Student rejection failed", str(exc), parent=self)
 
     def deactivate_selected(self):
         selection = self.table.selection()
@@ -473,6 +503,7 @@ class StaffManagementWindow(WorkspaceWindow):
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_options.keys()], variable=self.staff_filter_var, command=lambda _value: self.refresh_staff(), width=250).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Select All", command=self.select_all_staff, width=105).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Approve Selected", command=self.approve_selected_staff, fg_color="#237A4B", width=145).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Not Approve Selected", command=self.reject_selected_staff, fg_color="#A66A22", width=165).pack(side="left", padx=4)
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Assign Selected to Staff Event", command=self.assign_selected, width=220).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_staff, width=90).pack(side="left", padx=6)
@@ -525,6 +556,37 @@ class StaffManagementWindow(WorkspaceWindow):
             messagebox.showinfo("Approval complete", f"Approved {approved} staff member(s).", parent=self)
         except Exception as exc:
             messagebox.showerror("Staff approval failed", str(exc), parent=self)
+
+    def reject_selected_staff(self):
+        selected = self.table.selection()
+        if not selected:
+            messagebox.showwarning("Select staff", "Select one or more staff records first.", parent=self)
+            return
+        try:
+            with get_connection() as connection:
+                pending = []
+                for item in selected:
+                    row = connection.execute(
+                        "SELECT id FROM staff_members WHERE id=? AND is_active=1 AND approval_status='PENDING'",
+                        (int(item),),
+                    ).fetchone()
+                    if row is not None:
+                        pending.append(int(row["id"]))
+                if not pending:
+                    messagebox.showinfo("Nothing to reject", "None of the selected staff records are pending approval.", parent=self)
+                    return
+                if not messagebox.askyesno(
+                    "Confirm rejection",
+                    f"Mark {len(pending)} pending staff member(s) as NOT APPROVED?",
+                    parent=self,
+                ):
+                    return
+                service = StaffService(connection)
+                rejected = sum(1 for staff_id in pending if service.reject_staff(staff_id))
+            self.refresh_staff()
+            messagebox.showinfo("Rejection complete", f"Marked {rejected} staff member(s) as not approved.", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Staff rejection failed", str(exc), parent=self)
 
     def add_staff(self):
         college_id = self.selected_staff_college_id
