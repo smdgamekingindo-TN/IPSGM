@@ -221,7 +221,7 @@ class ParticipantImportService:
                 ).fetchall()
                 for legacy in legacy_rows:
                     category = re.match(
-                        r"^(sports|games)\\s*:\\s*(.*)$",
+                        r"^(sports|games)\s*:\s*(.*)$",
                         str(legacy["source_event_name"]), flags=re.IGNORECASE,
                     )
                     if not category:
