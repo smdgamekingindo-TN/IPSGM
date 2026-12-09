@@ -114,5 +114,51 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(self.service.college_standings(), [])
 
 
+    def test_staff_event_numeric_score_is_saved_and_editable(self):
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE is_active=1 ORDER BY id LIMIT 1"
+        ).fetchone()["id"]
+        staff_id = self.connection.execute(
+            """INSERT INTO staff_members
+               (college_id, staff_code, full_name, staff_category, approval_status)
+               VALUES (?, 'T001', 'Staff One', 'PARTICIPATING_FACULTY', 'APPROVED')""",
+            (self.college_id,),
+        ).lastrowid
+        assignment_id = self.connection.execute(
+            """INSERT INTO staff_event_assignments
+               (staff_id, staff_event_id, competition_level_id)
+               VALUES (?, ?, ?)""",
+            (staff_id, staff_event_id, self.level_id),
+        ).lastrowid
+        self.service.record_staff_score(assignment_id=assignment_id, points=12)
+        self.service.record_staff_score(assignment_id=assignment_id, points=18)
+        result = self.service.list_staff_event_results(
+            competition_level="Regional", event_id=staff_event_id,
+            college_id=self.college_id,
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["points"], 18)
+        self.assertEqual(result[0]["participant_name"], "Staff One")
+
+    def test_staff_score_rejects_negative_points(self):
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE is_active=1 ORDER BY id LIMIT 1"
+        ).fetchone()["id"]
+        staff_id = self.connection.execute(
+            """INSERT INTO staff_members
+               (college_id, staff_code, full_name, staff_category)
+               VALUES (?, 'T002', 'Staff Two', 'PARTICIPATING_FACULTY')""",
+            (self.college_id,),
+        ).lastrowid
+        assignment_id = self.connection.execute(
+            """INSERT INTO staff_event_assignments
+               (staff_id, staff_event_id, competition_level_id)
+               VALUES (?, ?, ?)""",
+            (staff_id, staff_event_id, self.level_id),
+        ).lastrowid
+        with self.assertRaisesRegex(ValueError, "cannot be negative"):
+            self.service.record_staff_score(assignment_id=assignment_id, points=-1)
+
+
 if __name__ == "__main__":
     unittest.main()
