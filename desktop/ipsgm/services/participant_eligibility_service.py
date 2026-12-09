@@ -107,6 +107,11 @@ class ParticipantEligibilityService:
             "Participation history needs review: first-/second-/third-year repeat limits "
             "require official interpretation and verified prior-edition records."
         )
+        if competition_level.strip().casefold() == "state":
+            reviews.append(
+                "Regional-to-State qualification needs review because the official qualifying criteria "
+                "are not yet configured."
+            )
 
         gender = str(student.get("gender") or "").strip().title()
         level_events = [
