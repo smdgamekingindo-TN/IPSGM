@@ -11,8 +11,6 @@ from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.event_service import EventService
 from ipsgm.services.student_service import StudentService
-from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
-from ipsgm.services.participant_import_service import ParticipantImportService
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.payment_service import PaymentService
@@ -152,7 +150,6 @@ class StudentManagementWindow(WorkspaceWindow):
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
-        ctk.CTkButton(toolbar, text="Process Imported Choices (Bulk)", command=self.bulk_assign_imported_choices, width=220).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
         self.count_label.pack(side="right")
 
@@ -268,9 +265,12 @@ class StudentManagementWindow(WorkspaceWindow):
             self.refresh_students()
             summary = f"Approved {approved} student(s)."
             if blocked:
-                summary += f"\nBlocked {len(blocked)} ineligible student(s):\n" + "\n".join(blocked[:10])
-                if len(blocked) > 10:
-                    summary += f"\n…and {len(blocked) - 10} more."
+                blocked_pins = [item.split(":", 1)[0] for item in blocked[:8]]
+                summary += f"\nCould not approve: {len(blocked)}. Check Eligibility for details."
+                if blocked_pins:
+                    summary += "\nPINs: " + ", ".join(blocked_pins)
+                if len(blocked) > len(blocked_pins):
+                    summary += f" (+{len(blocked) - len(blocked_pins)} more)"
             messagebox.showinfo("Approval complete", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Approval failed", str(exc), parent=self)
@@ -385,50 +385,6 @@ class StudentManagementWindow(WorkspaceWindow):
 
         except Exception as exc:
             messagebox.showerror("Database error", str(exc), parent=self)
-
-    def bulk_assign_imported_choices(self):
-        student_ids = [int(item) for item in self.table.get_children()]
-        if not student_ids:
-            messagebox.showinfo("No participants", "There are no visible participants to process.", parent=self)
-            return
-        if not messagebox.askyesno(
-            "Process imported event choices",
-            f"Match and assign all eligible imported Sports/Games choices for {len(student_ids)} visible participant(s)?\n\nExisting assignments are kept. Invalid, unmatched, duplicate, or over-limit entries will be reported.",
-            parent=self,
-        ):
-            return
-        assigned = 0
-        skipped = []
-        try:
-            with get_connection() as connection:
-                importer = ParticipantImportService(connection)
-                assigner = ParticipantAssignmentService(connection)
-                for student_id in student_ids:
-                    choices = importer.list_event_preferences(student_id=student_id, match_status="MATCHED")
-                    for choice in choices:
-                        event_id = choice["event_id"]
-                        if event_id is None:
-                            skipped.append(f'{choice["pin_number"]}: {choice["source_event_name"]} — unmatched')
-                            continue
-                        try:
-                            outcome = assigner.assign(
-                                student_id=student_id, event_id=int(event_id),
-                                competition_level=self.level_var.get(),
-                            )
-                            assigned += 1
-                        except ValueError as exc:
-                            message = str(exc)
-                            if "already assigned" not in message.casefold():
-                                skipped.append(f'{choice["pin_number"]}: {choice["source_event_name"]} — {message}')
-            self.refresh_students()
-            summary = f"New assignments: {assigned}\nExceptions: {len(skipped)}"
-            if skipped:
-                summary += "\n\n" + "\n".join(skipped[:30])
-                if len(skipped) > 30:
-                    summary += f"\n…and {len(skipped) - 30} more."
-            messagebox.showinfo("Bulk event processing complete", summary, parent=self)
-        except Exception as exc:
-            messagebox.showerror("Bulk processing failed", str(exc), parent=self)
 
     def check_eligibility(self):
         student_ids = [int(item) for item in self.table.get_children()]
