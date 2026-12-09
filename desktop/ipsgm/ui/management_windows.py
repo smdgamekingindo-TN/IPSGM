@@ -1620,7 +1620,7 @@ class EventResultsWindow(WorkspaceWindow):
         ctk.CTkLabel(results, text="Winnings · Live Results", font=ctk.CTkFont(size=19, weight="bold")).pack(anchor="w", padx=12, pady=(10, 2))
         ctk.CTkLabel(results, text="Shows scored students/staff across the selected college or all colleges. Automatically refreshes every 3 seconds.", text_color="gray").pack(anchor="w", padx=12, pady=(0, 8))
         self.results_table = ttk.Treeview(results, columns=("rank", "participant", "college", "event", "points"), show="headings", height=18)
-        for key, label, width in (("rank", "Position", 80), ("participant", "Student / Staff", 230), ("college", "College", 300), ("event", "Event", 260), ("points", "Points", 100)):
+        for key, label, width in (("rank", "Position", 100), ("participant", "Student / Staff", 340), ("college", "College", 440), ("event", "Event", 360), ("points", "Points", 130)):
             self.results_table.heading(key, text=label)
             self.results_table.column(key, width=width, minwidth=60)
         self.results_table.pack(fill="both", expand=True, padx=12, pady=(0, 12))
