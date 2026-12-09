@@ -102,6 +102,24 @@ class StudentServiceTests(unittest.TestCase):
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
         ).fetchone()
         self.assertEqual(approved["approval_status"], "APPROVED")
+    def test_ineligible_student_cannot_be_approved(self):
+        student_id = self.create_student(date_of_birth="2005-01-01")
+        with self.assertRaisesRegex(ValueError, "ineligible and cannot be approved"):
+            self.service.approve_student(student_id)
+        status = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (student_id,)
+        ).fetchone()["approval_status"]
+        self.assertEqual(status, "PENDING")
+
+    def test_approved_student_can_be_rejected(self):
+        student_id = self.create_student()
+        self.service.approve_student(student_id)
+        self.service.reject_student(student_id)
+        status = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (student_id,)
+        ).fetchone()["approval_status"]
+        self.assertEqual(status, "REJECTED")
+
     def test_student_can_be_marked_not_approved(self):
         student_id = self.create_student()
         self.assertTrue(self.service.reject_student(student_id))
