@@ -110,7 +110,7 @@ def delete_record_tree(
                     continue
                 where = " AND ".join(predicates)
                 children = connection.execute(
-                    f"SELECT * FROM {quoted_tables[child_table]} WHERE {where}",
+                    f"SELECT rowid, * FROM {quoted_tables[child_table]} WHERE {where}",
                     values,
                 ).fetchall()
                 for child in children:
