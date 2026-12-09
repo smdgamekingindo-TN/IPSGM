@@ -118,9 +118,9 @@ class ParticipantAssignmentService:
                    ORDER BY rr.place LIMIT 1""",
                 (student_id, event_id, int(regional_level["id"])),
             ).fetchone()
-            required_places = (1,) if event["sport_type"] == "games" else (1, 2)
+            required_places = (1, 2)
             if qualification is None or int(qualification["place"]) not in required_places:
-                allowed = "1st place" if event["sport_type"] == "games" else "1st or 2nd place"
+                allowed = "1st or 2nd place"
                 raise ValueError(
                     f"State assignment requires this same participant to qualify in the same Regional event ({allowed})."
                 )
