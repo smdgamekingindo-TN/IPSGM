@@ -149,21 +149,20 @@ class StudentServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "track events; maximum is 3"):
             self.service.approve_student(student_id, "Regional")
 
-    def test_boys_can_choose_two_track_and_three_field_athletics_events(self):
+    def test_boys_can_choose_three_track_and_two_field_athletics_events(self):
         student_id = self.create_student()
         specs = [
             ("ath-b-track-a", "Track A", "track"),
             ("ath-b-track-b", "Track B", "track"),
             ("ath-b-field-a", "Field A", "field"),
             ("ath-b-field-b", "Field B", "field"),
-            ("ath-b-field-c", "Field C", "field"),
         ]
         for code, name, event_type in specs:
             event_id = self.create_event(code, name, event_type, "Male")
             self.add_event_preference(student_id, event_id, batch_id=f"IMPORT-{code}")
         self.assertTrue(self.service.approve_student(student_id, "Regional"))
 
-    def test_boys_six_athletics_events_are_blocked_even_if_track_and_field_caps_pass(self):
+    def test_boys_three_field_events_are_blocked_even_if_track_limit_passes(self):
         student_id = self.create_student()
         specs = [
             ("ath-b-track-1", "Track 1", "track"),
@@ -176,7 +175,7 @@ class StudentServiceTests(unittest.TestCase):
         for code, name, event_type in specs:
             event_id = self.create_event(code, name, event_type, "Male")
             self.add_event_preference(student_id, event_id, batch_id=f"IMPORT-{code}")
-        with self.assertRaisesRegex(ValueError, "athletics total exceeded"):
+        with self.assertRaisesRegex(ValueError, "field events; maximum is 2"):
             self.service.approve_student(student_id, "Regional")
 
     def test_valid_regular_student_can_be_approved(self):
