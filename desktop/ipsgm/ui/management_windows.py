@@ -148,7 +148,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_students())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_lookup.keys()], variable=self.student_filter_var, command=lambda _value: self.refresh_students(), width=250).pack(side="left", padx=6)
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left", padx=8)
+        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Process Imported Choices (Bulk)", command=self.bulk_assign_imported_choices, width=220).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
@@ -961,6 +961,12 @@ class FeeSummaryWindow(WorkspaceWindow):
         ctk.CTkButton(dialog, text="Save Payment & Generate Receipt", command=save, width=390).pack(padx=20, pady=(0, 18))
 
     def calculate(self):
+        # A dropdown callback can fire during widget construction on some
+        # CustomTkinter versions. Never touch person_table until _build ends.
+        if not getattr(self, "_ui_ready", False) or not hasattr(self, "person_table"):
+            if self.winfo_exists():
+                self.after_idle(self.calculate)
+            return
         college_id = self.college_options.get(self.college_var.get())
         if college_id is None:
             messagebox.showwarning("Select college", "Select a college first.", parent=self)
