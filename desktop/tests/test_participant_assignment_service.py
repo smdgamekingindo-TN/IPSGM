@@ -30,8 +30,18 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         self.connection.execute("UPDATE students SET approval_status='APPROVED' WHERE id=?", (self.student_id,))
         self._record_student_payment(self.student_id)
         self._record_student_payment(self.student_id, "STATE")
+        self._verify_history(self.student_id)
+
         self.events = EventService(self.connection)
         self.assignments = ParticipantAssignmentService(self.connection)
+
+    def _verify_history(self, student_id):
+        self.connection.execute(
+            """INSERT OR REPLACE INTO student_ipsm_participation_history
+               (student_id, previous_participations, verified)
+               VALUES (?, 0, 1)""",
+            (student_id,),
+        )
 
     def _record_student_payment(self, student_id, level="REGIONAL"):
         amount = 60000 if level == "STATE" else 40000
@@ -79,6 +89,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             (self.college_id,),
         ).lastrowid
         self._record_student_payment(second_student)
+        self._verify_history(second_student)
         one = self.assignments.assign(
             student_id=self.student_id, event_id=first, competition_level="Regional"
         )
@@ -185,6 +196,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             (self.college_id,),
         ).lastrowid
         self._record_student_payment(replacement_id)
+        self._verify_history(replacement_id)
         outcome = self.assignments.assign(
             student_id=replacement_id, event_id=event_id, competition_level="Regional"
         )
