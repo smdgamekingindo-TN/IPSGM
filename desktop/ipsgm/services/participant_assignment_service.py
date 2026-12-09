@@ -42,21 +42,19 @@ class ParticipantAssignmentService:
                 result[field] = bool(result[field])
         return result
 
-    def _next_chest_number(self, college_code: str, event_code: str) -> str:
-        college_part = re.sub(r"[^a-zA-Z0-9]+", "", college_code).upper()
-        event_part = re.sub(r"[^a-zA-Z0-9]+", "", event_code).upper()
-        if not college_part or not event_part:
-            raise ValueError("College code and event short code are required for chest-number generation.")
-        prefix = f"{college_part}-{event_part}-"
-        for _ in range(100):
-            candidate = f"{prefix}{secrets.randbelow(9999) + 1:04d}"
-            exists = self.connection.execute(
-                "SELECT 1 FROM event_assignments WHERE chest_number=?",
-                (candidate,),
-            ).fetchone()
-            if exists is None:
-                return candidate
-        raise RuntimeError("Could not generate a unique random chest number. Try again.")
+    def _next_chest_number(self, event_id: int, level_id: int) -> str:
+        # Two-digit serials are randomly assigned, and scoped to an event/level.
+        used = {
+            str(row["chest_number"])
+            for row in self.connection.execute(
+                "SELECT chest_number FROM event_chest_numbers WHERE event_id=? AND competition_level_id=?",
+                (event_id, level_id),
+            ).fetchall()
+        }
+        available = [f"{number:02d}" for number in range(1, 30) if f"{number:02d}" not in used]
+        if not available:
+            raise ValueError("All chest numbers 01–29 are already allocated for this event and level.")
+        return secrets.choice(available)
 
     def assign(
         self, *, student_id: int, event_id: int, competition_level: str
@@ -89,6 +87,8 @@ class ParticipantAssignmentService:
         student = self.students.get(student_id)
         if student is None or not student["is_active"]:
             raise ValueError("Active participant not found. Import the college data or reactivate the participant.")
+        if student["approval_status"] != "APPROVED":
+            raise ValueError("Student approval is required before assigning an event or chest number.")
         event = self.connection.execute(
             "SELECT * FROM events WHERE id=? AND is_active=1", (event_id,)
         ).fetchone()
@@ -189,9 +189,7 @@ class ParticipantAssignmentService:
                         f"College {student['gender'].lower()} athletics {event_group.lower()} "
                         f"limit reached ({total_athletics}/{category_limit['max_total']} event entries)."
                     )
-        chest_number = self._next_chest_number(
-            college["college_code"], event["chest_short_code"] or event["event_code"]
-        )
+        chest_number = self._next_chest_number(event_id, level_id)
         try:
             assignment_id = self.assignments.create(student_id, event_id, level_id, chest_number)
         except sqlite3.IntegrityError as exc:
