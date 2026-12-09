@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from typing import Any
+import re
 
 from ipsgm.database.record_deletion import delete_record_tree
 
@@ -60,6 +61,13 @@ class StaffService:
         return self.connection.execute(
             "SELECT * FROM staff_events WHERE is_active=1 ORDER BY gender_category, event_name"
         ).fetchall()
+
+    @staticmethod
+    def split_staff_game_labels(value: Any) -> list[str]:
+        """Split comma, semicolon, pipe or newline-separated staff game choices."""
+        if value is None:
+            return []
+        return [part.strip() for part in re.split(r"[,;|\\n]+", str(value)) if part.strip()]
 
     @staticmethod
     def _normalize_event_label(value: str) -> str:
