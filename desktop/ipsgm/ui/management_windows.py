@@ -795,28 +795,38 @@ class FeeSummaryWindow(WorkspaceWindow):
                 (level_id, college_id),
             ).fetchall()
             payment_rows = connection.execute(
-                "SELECT notes FROM payment_records WHERE college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'",
+                """SELECT notes, COALESCE(SUM(amount_paise), 0) AS paid_paise
+                   FROM payment_records
+                   WHERE college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'
+                   GROUP BY notes""",
                 (college_id, level),
             ).fetchall()
-        paid_markers = {row["notes"] for row in payment_rows}
+        paid_markers = {row["notes"]: int(row["paid_paise"]) for row in payment_rows}
         people = []
         for row in students:
             marker = f"PERSON_PAYMENT|STUDENT|{int(row['id'])}|{level}"
+            paid_amount = paid_markers.get(marker, 0)
             people.append({
                 "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
-                "sports": row["sports"] or "—", "games": row["games"] or "—", "amount": student_rate,
-                "marker": marker, "paid": marker in paid_markers,
+                "sports": row["sports"] or "—", "games": row["games"] or "—",
+                "fee_amount": student_rate, "paid_amount": paid_amount,
+                "amount": max(student_rate - paid_amount, 0),
+                "marker": marker, "paid": paid_amount >= student_rate,
             })
         for row in staff:
             marker = f"PERSON_PAYMENT|STAFF|{int(row['id'])}|{level}"
+            fee_amount = faculty_rate * int(row["event_count"])
+            paid_amount = paid_markers.get(marker, 0)
             people.append({
                 "iid": f"STAFF-{row['id']}", "charge": "FACULTY_EVENT",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
-                "sports": "—", "games": row["games"] or "—", "amount": faculty_rate * int(row["event_count"]),
-                "marker": marker, "paid": marker in paid_markers,
+                "sports": "—", "games": row["games"] or "—",
+                "fee_amount": fee_amount, "paid_amount": paid_amount,
+                "amount": max(fee_amount - paid_amount, 0),
+                "marker": marker, "paid": paid_amount >= fee_amount,
             })
         self.person_records = {person["iid"]: person for person in people}
         self.person_table.delete(*self.person_table.get_children())
@@ -826,8 +836,8 @@ class FeeSummaryWindow(WorkspaceWindow):
                 person["sports"], person["games"], f"{person['amount'] / 100:,.2f}",
                 "PAID" if person["paid"] else "UNPAID",
             ))
-        total = sum(person["amount"] for person in people)
-        paid = sum(person["amount"] for person in people if person["paid"])
+        total = sum(person["fee_amount"] for person in people)
+        paid = sum(person["paid_amount"] for person in people)
         student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
         staff_count = sum(1 for person in people if person["iid"].startswith("STAFF-"))
         self.person_total_label.configure(
@@ -1735,12 +1745,17 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                     chest = existing["chest_number"] if existing else ""
                     level_code = level.upper()
                     paid_marker = f"PERSON_PAYMENT|STUDENT|{student_id}|{level_code}"
-                    paid = connection.execute(
-                        """SELECT 1 FROM payment_records
-                           WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?
-                           LIMIT 1""",
+                    paid_row = connection.execute(
+                        """SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
+                           FROM payment_records
+                           WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
                         (int(student["college_id"]), f"STUDENT_{level_code}", level_code, paid_marker),
-                    ).fetchone() is not None
+                    ).fetchone()
+                    required_row = connection.execute(
+                        "SELECT amount_paise FROM fee_rules WHERE charge_code=?",
+                        (f"STUDENT_{level_code}",),
+                    ).fetchone()
+                    paid = required_row is not None and int(paid_row["paid_paise"]) >= int(required_row["amount_paise"])
                     if student["approval_status"] != "APPROVED":
                         status = "Pending approval"
                     elif not paid:
