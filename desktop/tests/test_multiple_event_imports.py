@@ -49,6 +49,43 @@ class MultipleEventImportTests(unittest.TestCase):
         self.assertIsNotNone(applied)
         stale_context.__exit__(None, None, None)
 
+    def test_staff_aliases_resolve_to_official_singles_and_doubles(self):
+        service = StaffService(self.connection)
+        cases = {
+            "Badminton": "staff-men-badminton-singles",
+            "Badminton Single": "staff-men-badminton-singles",
+            "Badminton Singles": "staff-men-badminton-singles",
+            "Baddy": "staff-men-badminton-singles",
+            "Badminton Double": "staff-men-badminton-doubles",
+            "Badminton Doubles": "staff-men-badminton-doubles",
+            "Table Tennis": "staff-men-table-tennis-singles",
+            "TT": "staff-men-table-tennis-singles",
+            "Ping Pong": "staff-men-table-tennis-singles",
+            "Table Tennis Doubles": "staff-men-table-tennis-doubles",
+        }
+        for label, expected_code in cases.items():
+            with self.subTest(label=label):
+                event = service.find_staff_event(label, "Men")
+                self.assertIsNotNone(event)
+                self.assertEqual(event["event_code"], expected_code)
+
+    def test_staff_catalogue_repairs_missing_events_even_when_migration_is_marked_applied(self):
+        self.connection.execute(
+            "DELETE FROM staff_event_participation_limits WHERE staff_event_id IN "
+            "(SELECT id FROM staff_events WHERE event_code='staff-men-badminton-singles')"
+        )
+        self.connection.execute(
+            "DELETE FROM staff_events WHERE event_code='staff-men-badminton-singles'"
+        )
+        service = StaffService(self.connection)
+        event = service.find_staff_event("Badminton Singles", "Male")
+        self.assertIsNotNone(event)
+        limit = self.connection.execute(
+            "SELECT max_on_field,max_substitutes FROM staff_event_participation_limits WHERE staff_event_id=?",
+            (event["id"],),
+        ).fetchone()
+        self.assertEqual(tuple(limit), (3, 0))
+
     def test_student_multiple_sports_and_games_are_saved_as_separate_preferences(self):
         importer = ParticipantImportService(self.connection)
         result = importer.import_records(
