@@ -1820,7 +1820,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         self.event_var = tk.StringVar()
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(
-            toolbar, values=["Sports", "Games"], variable=self.category_var,
+            toolbar, values=["Sports", "Games", "Staff"], variable=self.category_var,
             width=120, command=lambda _v: self.refresh_event_options(),
         ).pack(side="left")
         self.events = {}
@@ -1844,7 +1844,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         columns = ("pin", "name", "college", "event", "level", "chest", "status")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
-            ("pin", "PIN", 145), ("name", "Student", 190), ("college", "College", 250),
+            ("pin", "PIN / Staff Code", 145), ("name", "Participant / Staff", 190), ("college", "College", 250),
             ("event", "Event", 180), ("level", "Level", 85), ("chest", "Chest Number", 160),
             ("status", "Allocation Status", 145),
         ):
@@ -1858,15 +1858,124 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         horizontal.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
 
     def refresh_event_options(self):
-        sport_type = "athletics" if self.category_var.get() == "Sports" else "games"
         with get_connection() as connection:
-            rows = EventService(connection).list_events()
-        rows = [row for row in rows if str(row["sport_type"]).casefold() == sport_type]
-        self.events = {f'{row["event_code"]} · {row["event_name"]}': int(row["id"]) for row in rows}
+            if self.category_var.get() == "Staff":
+                rows = StaffService(connection).list_staff_events()
+                self.events = {
+                    f'{row["gender_category"]} · {row["event_name"]}': int(row["id"])
+                    for row in rows
+                }
+            else:
+                sport_type = "athletics" if self.category_var.get() == "Sports" else "games"
+                rows = EventService(connection).list_events()
+                rows = [row for row in rows if str(row["sport_type"]).casefold() == sport_type]
+                self.events = {f'{row["event_code"]} · {row["event_name"]}': int(row["id"]) for row in rows}
         values = list(self.events) or [f"No {self.category_var.get().lower()} events available"]
         self.event_var.set(values[0])
         self.event_menu.configure(values=values, state="normal" if self.events else "disabled")
         self.refresh_candidates()
+
+
+    def _refresh_staff_candidates(self, staff_event_id: int):
+        try:
+            level = self.level_var.get()
+            with get_connection() as connection:
+                service = StaffService(connection)
+                rows = service.list_staff_assignments(
+                    staff_event_id=staff_event_id, competition_level=level,
+                )
+                fee_rule = connection.execute(
+                    "SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'"
+                ).fetchone()
+                self.table.delete(*self.table.get_children())
+                ready = allocated = 0
+                for row in rows:
+                    staff_id = int(row["staff_id"])
+                    if row["approval_status"] != "APPROVED":
+                        status = "Pending approval" if row["approval_status"] == "PENDING" else "Rejected"
+                    elif row["chest_number"]:
+                        status = "Allocated"
+                        allocated += 1
+                    else:
+                        level_id = connection.execute(
+                            "SELECT id FROM competition_levels WHERE code=?",
+                            (level.upper(),),
+                        ).fetchone()["id"]
+                        event_count = int(connection.execute(
+                            """SELECT COUNT(*) FROM staff_event_assignments a
+                               JOIN staff_members s ON s.id=a.staff_id
+                               WHERE s.college_id=? AND s.is_active=1
+                                 AND s.staff_category='PARTICIPATING_FACULTY'
+                                 AND s.approval_status='APPROVED'
+                                 AND a.competition_level_id=?""",
+                            (int(row["college_id"]), int(level_id)),
+                        ).fetchone()[0])
+                        paid = int(connection.execute(
+                            """SELECT COALESCE(SUM(amount_paise),0) FROM payment_records
+                               WHERE college_id=? AND charge_code='FACULTY_EVENT' AND level_code=?""",
+                            (int(row["college_id"]), level.upper()),
+                        ).fetchone()[0])
+                        required = event_count * int(fee_rule["amount_paise"]) if fee_rule else 0
+                        if paid < required:
+                            status = "Payment pending"
+                        elif row["staff_category"] != "PARTICIPATING_FACULTY":
+                            status = "Not participating faculty"
+                        else:
+                            status = "Ready to allocate"
+                            ready += 1
+                    self.table.insert("", "end", iid=str(staff_id), values=(
+                        row["staff_code"] or f'STAFF-{staff_id}',
+                        row["full_name"],
+                        f'{row["college_code"]} · {row["college_name"]}',
+                        row["event_name"], level, row["chest_number"] or "", status,
+                    ))
+            self.status.configure(
+                text=f"Staff · {len(rows)} assigned · {allocated} allocated · {ready} ready"
+            )
+        except Exception as exc:
+            messagebox.showerror("Staff allocator refresh failed", str(exc), parent=self)
+
+    def _allocate_staff_selected(self, selected, staff_event_id: int, level: str):
+        ready = [
+            item for item in selected
+            if self.table.set(item, "status") == "Ready to allocate"
+        ]
+        if not ready:
+            messagebox.showwarning(
+                "Select eligible staff",
+                "Select approved participating faculty with completed faculty-event payment.",
+                parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "Confirm staff chest-number allocation",
+            f"Allocate staff chest numbers for {len(ready)} selected staff member(s) "
+            f"for {self.event_var.get()} at {level} level?",
+            parent=self,
+        ):
+            return
+        allocated, failed = [], []
+        with get_connection() as connection:
+            service = StaffService(connection)
+            for staff_id in ready:
+                assignment = connection.execute(
+                    """SELECT a.id FROM staff_event_assignments a
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.staff_id=? AND a.staff_event_id=? AND cl.code=?""",
+                    (int(staff_id), int(staff_event_id), level.upper()),
+                ).fetchone()
+                try:
+                    if assignment is None:
+                        raise ValueError("Staff event assignment was not found.")
+                    outcome = service.issue_chest_number(int(assignment["id"]))
+                    allocated.append((self.table.set(staff_id, "pin"), self.table.set(staff_id, "name"), outcome["chest_number"]))
+                except Exception as exc:
+                    failed.append(f'{self.table.set(staff_id, "name")}: {exc}')
+        self.refresh_candidates()
+        summary = f"Staff chest numbers allocated: {len(allocated)}"
+        if failed:
+            summary += "\n\nNot allocated:\n" + "\n".join(failed[:15])
+        messagebox.showinfo("Staff allocation result", summary, parent=self)
 
     def refresh_candidates(self):
         if not hasattr(self, "table"):
@@ -1875,6 +1984,9 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         self.table.delete(*self.table.get_children())
         if event_id is None:
             self.status.configure(text="Create an event before allocating chest numbers.")
+            return
+        if self.category_var.get() == "Staff":
+            self._refresh_staff_candidates(event_id)
             return
         try:
             level = self.level_var.get()
@@ -1953,6 +2065,9 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
     def allocate_selected(self):
         selected = self.table.selection()
         event_id = self.events.get(self.event_var.get())
+        if self.category_var.get() == "Staff" and event_id is not None:
+            self._allocate_staff_selected(selected, event_id, self.level_var.get())
+            return
         if not selected or event_id is None:
             messagebox.showwarning("Select participants", "Select one or more ready participants first.", parent=self)
             return
@@ -2003,7 +2118,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         try:
             with open(destination, "w", newline="", encoding="utf-8-sig") as handle:
                 writer = csv.writer(handle)
-                writer.writerow(["PIN", "Student", "College", "Event", "Level", "Chest Number", "Status"])
+                writer.writerow(["PIN / Staff Code", "Participant / Staff", "College", "Event", "Level", "Chest Number", "Status"])
                 for item in self.table.get_children():
                     writer.writerow(self.table.item(item, "values"))
             messagebox.showinfo("Export complete", f"Exported {len(self.table.get_children())} rows.", parent=self)
