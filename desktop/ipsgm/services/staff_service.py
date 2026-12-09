@@ -37,7 +37,7 @@ class StaffService:
         )
         return int(cursor.lastrowid)
 
-    def list_staff(self, college_id: int | None = None):
+    def list_staff(self, college_id: int | None = None, search: str = ""):
         sql = """SELECT s.*, c.college_code, c.name AS college_name
                  FROM staff_members s JOIN colleges c ON c.id=s.college_id
                  WHERE s.is_active=1"""
@@ -45,6 +45,10 @@ class StaffService:
         if college_id is not None:
             sql += " AND s.college_id=?"
             params.append(college_id)
+        if search.strip():
+            term = f"%{search.strip()}%"
+            sql += " AND (s.full_name LIKE ? OR s.staff_code LIKE ? OR s.mobile LIKE ?)"
+            params.extend([term, term, term])
         return self.connection.execute(sql + " ORDER BY c.college_code, s.full_name COLLATE NOCASE", params).fetchall()
 
     def list_staff_events(self, gender: str | None = None):
@@ -170,11 +174,11 @@ class StaffService:
         cursor = self.connection.execute(
             """UPDATE staff_members SET approval_status='REJECTED',
                updated_at=CURRENT_TIMESTAMP
-               WHERE id=? AND is_active=1 AND approval_status='PENDING'""",
+               WHERE id=? AND is_active=1 AND approval_status!='REJECTED'""",
             (int(staff_id),),
         )
         if cursor.rowcount != 1:
-            raise ValueError("Pending active staff record not found.")
+            raise ValueError("Active staff record not found or already rejected.")
         return True
 
     def delete_staff(self, staff_id: int) -> bool:
