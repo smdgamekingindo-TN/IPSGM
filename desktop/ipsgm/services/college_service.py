@@ -163,7 +163,7 @@ class CollegeService:
                             if child_table == "colleges" or "college_id" not in columns:
                                 continue
                             children = connection.execute(
-                                f'SELECT * FROM "{safe_child}" WHERE college_id=?',
+                                f'SELECT rowid, * FROM "{safe_child}" WHERE college_id=?',
                                 (row["id"],),
                             ).fetchall()
                             for child in children:
