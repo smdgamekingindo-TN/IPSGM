@@ -97,6 +97,16 @@ class ParticipantAssignmentService:
             raise ValueError("Active participant not found. Import the college data or reactivate the participant.")
         if student["approval_status"] != "APPROVED":
             raise ValueError("Student approval is required before assigning an event or chest number.")
+        level_code = str(competition_level or "").strip().upper()
+        paid_marker = f"PERSON_PAYMENT|STUDENT|{int(student_id)}|{level_code}"
+        payment = self.connection.execute(
+            """SELECT 1 FROM payment_records
+               WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?
+               LIMIT 1""",
+            (int(student["college_id"]), f"STUDENT_{level_code}", level_code, paid_marker),
+        ).fetchone()
+        if payment is None:
+            raise ValueError("Full student participation fee must be recorded in the Money Calculator before a chest number can be issued.")
         event = self.connection.execute(
             "SELECT * FROM events WHERE id=? AND is_active=1", (event_id,)
         ).fetchone()
