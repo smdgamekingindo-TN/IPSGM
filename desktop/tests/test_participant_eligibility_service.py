@@ -28,6 +28,22 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
                 self.assertNotEqual(result["status"], "INELIGIBLE")
                 self.assertTrue(any("PIN admission year" in item for item in result["passed"]))
 
+    def test_exact_supplied_pin_formats_extract_joining_year(self):
+        for pin in ("24010-CM-0011", "25010-CM-001", "26010CS001"):
+            with self.subTest(pin=pin):
+                result = self.service.evaluate(self.student(pin_number=pin), "Regional")
+                self.assertNotEqual(result["status"], "INELIGIBLE")
+                self.assertTrue(any("PIN admission year" in item for item in result["passed"]))
+
+    def test_joining_year_window_moves_with_configured_ipsm_year(self):
+        service = ParticipantEligibilityService(EligibilityRules(current_ipsm_year=2027))
+        for pin in ("25010-CM-001", "26010CS001", "27010-CM-001"):
+            with self.subTest(pin=pin):
+                result = service.evaluate(self.student(pin_number=pin), "Regional")
+                self.assertNotEqual(result["status"], "INELIGIBLE")
+        old = service.evaluate(self.student(pin_number="24010-CM-001"), "Regional")
+        self.assertEqual(old["status"], "INELIGIBLE")
+
     def test_pin_cohort_2023_is_too_old_for_2026_ipsm(self):
         result = self.service.evaluate(self.student(pin_number="23010-CM-053"), "Regional")
         self.assertEqual(result["status"], "INELIGIBLE")
