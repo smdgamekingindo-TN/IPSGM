@@ -157,18 +157,15 @@ class StudentManagementWindow(WorkspaceWindow):
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate()).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
-        self.event_var = tk.StringVar(value="No events available")
-        self.event_menu = ctk.CTkOptionMenu(toolbar, values=["No events available"], variable=self.event_var, width=230)
-        self.event_menu.pack(side="left", padx=6)
-        ctk.CTkButton(toolbar, text="Assign Selected Participant", command=self.assign_selected_participant, width=190).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Process Imported Choices (Bulk)", command=self.bulk_assign_imported_choices, width=220).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
         self.count_label.pack(side="right")
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "events", "approval")
+        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
-        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "events": ("Events", 220), "approval": ("Approval", 110)}
+        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 110)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -319,85 +316,119 @@ class StudentManagementWindow(WorkspaceWindow):
                 college_id = self.college_lookup.get(self.student_filter_var.get()) if self.student_filter_var.get() != "All Colleges" else None
                 rows = StudentRepository(connection).list(college_id=college_id, search=self.search_entry.get())
                 assignments = connection.execute(
-                    """SELECT a.student_id, e.event_name, cl.code AS level_code
+                    """SELECT a.student_id, e.event_name, e.sport_type, cl.code AS level_code
                        FROM event_assignments a JOIN events e ON e.id=a.event_id
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
                        WHERE a.is_active=1 ORDER BY e.event_name"""
                 ).fetchall()
                 event_labels = {}
                 for assignment in assignments:
-                    event_labels.setdefault(int(assignment["student_id"]), []).append(
+                    bucket = "sports" if str(assignment["sport_type"]).casefold() == "athletics" else "games"
+                    event_labels.setdefault(int(assignment["student_id"]), {"sports": [], "games": []})[bucket].append(
                         f'{assignment["event_name"]} ({assignment["level_code"]})')
+                preferences = connection.execute(
+                    """SELECT p.student_id, p.source_event_name, p.match_status,
+                              e.event_name, e.sport_type
+                       FROM participant_event_preferences p
+                       LEFT JOIN events e ON e.id=p.event_id
+                       ORDER BY p.source_event_name"""
+                ).fetchall()
+                for preference in preferences:
+                    sid = int(preference["student_id"])
+                    bucket = "sports" if str(preference["source_event_name"]).casefold().startswith("sports:") else "games" if str(preference["source_event_name"]).casefold().startswith("games:") else ("sports" if str(preference["sport_type"]).casefold() == "athletics" else "games")
+                    label = preference["event_name"] or preference["source_event_name"].split(":", 1)[-1].strip()
+                    if preference["match_status"] == "UNMATCHED":
+                        label += " [UNMATCHED]"
+                    target = event_labels.setdefault(sid, {"sports": [], "games": []})[bucket]
+                    if label and label not in target:
+                        target.append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "", row["date_of_birth"] or "",
                     row["year_or_branch"] or "", row["mobile"] or "",
-                    ", ".join(event_labels.get(int(row["id"]), [])) or "Not assigned",
+                    ", ".join(event_labels.get(int(row["id"]), {}).get("sports", [])) or "—",
+                    ", ".join(event_labels.get(int(row["id"]), {}).get("games", [])) or "—",
                     row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} participants")
-            with get_connection() as connection:
-                events = EventService(connection).list_events()
-            self.event_lookup = {f"{row['event_code']} · {row['event_name']}": row["id"] for row in events}
-            options = list(self.event_lookup) or ["No events available"]
-            self.event_menu.configure(values=options, state="normal" if self.event_lookup else "disabled")
-            self.event_var.set(options[0])
+
         except Exception as exc:
             messagebox.showerror("Database error", str(exc), parent=self)
 
-    def assign_selected_participant(self):
-        selection = self.table.selection()
-        if not selection:
-            messagebox.showwarning("Select a participant", "Select an imported participant first.", parent=self)
+    def bulk_assign_imported_choices(self):
+        student_ids = [int(item) for item in self.table.get_children()]
+        if not student_ids:
+            messagebox.showinfo("No participants", "There are no visible participants to process.", parent=self)
             return
-        event_id = self.event_lookup.get(self.event_var.get())
-        if event_id is None:
-            messagebox.showwarning("No events", "Create an event before assigning participants.", parent=self)
+        if not messagebox.askyesno(
+            "Process imported event choices",
+            f"Match and assign all eligible imported Sports/Games choices for {len(student_ids)} visible participant(s)?\n\nExisting assignments are kept. Invalid, unmatched, duplicate, or over-limit entries will be reported.",
+            parent=self,
+        ):
             return
+        assigned = 0
+        skipped = []
         try:
             with get_connection() as connection:
-                outcome = ParticipantAssignmentService(connection).assign(
-                    student_id=int(selection[0]), event_id=event_id,
-                    competition_level=self.level_var.get(),
-                )
-            messagebox.showinfo(
-                "Participant assigned",
-                f"Participant assigned to the event.\nChest number: {outcome['chest_number']}\nEligibility: {outcome['eligibility']['status']}",
-                parent=self,
-            )
-        except ValueError as exc:
-            messagebox.showerror("Assignment blocked", str(exc), parent=self)
+                importer = ParticipantImportService(connection)
+                assigner = ParticipantAssignmentService(connection)
+                for student_id in student_ids:
+                    choices = importer.list_event_preferences(student_id=student_id, match_status="MATCHED")
+                    for choice in choices:
+                        event_id = choice["event_id"]
+                        if event_id is None:
+                            skipped.append(f'{choice["pin_number"]}: {choice["source_event_name"]} — unmatched')
+                            continue
+                        try:
+                            outcome = assigner.assign(
+                                student_id=student_id, event_id=int(event_id),
+                                competition_level=self.level_var.get(),
+                            )
+                            assigned += 1
+                        except ValueError as exc:
+                            message = str(exc)
+                            if "already assigned" not in message.casefold():
+                                skipped.append(f'{choice["pin_number"]}: {choice["source_event_name"]} — {message}')
+            self.refresh_students()
+            summary = f"New assignments: {assigned}\nExceptions: {len(skipped)}"
+            if skipped:
+                summary += "\n\n" + "\n".join(skipped[:30])
+                if len(skipped) > 30:
+                    summary += f"\n…and {len(skipped) - 30} more."
+            messagebox.showinfo("Bulk event processing complete", summary, parent=self)
         except Exception as exc:
-            messagebox.showerror("Assignment failed", str(exc), parent=self)
+            messagebox.showerror("Bulk processing failed", str(exc), parent=self)
 
     def check_eligibility(self):
-        selection = self.table.selection()
-        if not selection:
-            messagebox.showwarning("Select students", "Select one or more students first.", parent=self)
+        student_ids = [int(item) for item in self.table.get_children()]
+        if not student_ids:
+            messagebox.showwarning("No participants", "There are no visible participants to check.", parent=self)
             return
         results = []
+        counts = {"ELIGIBLE": 0, "INELIGIBLE": 0, "NEEDS_REVIEW": 0}
         try:
             with get_connection() as connection:
                 service = StudentService(connection)
-                for item in selection:
-                    student_id = int(item)
-                    row = StudentRepository(connection).get(student_id)
+                repository = StudentRepository(connection)
+                for student_id in student_ids:
+                    row = repository.get(student_id)
                     if row is None or not row["is_active"]:
                         continue
                     result = service.evaluate_eligibility(student_id, self.level_var.get())
-                    results.append(
-                        f"{row['participant_name']} ({row['pin_number']}): {result['status']}"
-                    )
+                    counts[result["status"]] = counts.get(result["status"], 0) + 1
+                    results.append(f"{row['pin_number']} — {row['participant_name']}: {result['status']}")
+            summary = (
+                f"Checked {len(results)} visible participant(s) for {self.level_var.get()} level.\n"
+                f"Eligible: {counts['ELIGIBLE']} | Ineligible: {counts['INELIGIBLE']} | "
+                f"Needs review: {counts['NEEDS_REVIEW']}"
+            )
             if results:
-                messagebox.showinfo(
-                    "Eligibility results",
-                    f"{len(results)} student(s) checked for {self.level_var.get()} level.\n\n" + "\n".join(results),
-                    parent=self,
-                )
-            else:
-                messagebox.showinfo("Eligibility", "No active selected students were found.", parent=self)
+                summary += "\n\n" + "\n".join(results[:35])
+                if len(results) > 35:
+                    summary += f"\n…and {len(results) - 35} more."
+            messagebox.showinfo("Bulk eligibility results", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Eligibility check failed", str(exc), parent=self)
 
