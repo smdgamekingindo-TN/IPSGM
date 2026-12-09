@@ -200,6 +200,22 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         )
         self.assertTrue(state["chest_number"].startswith("010-100X4-"))
 
+    def test_numeric_score_does_not_fake_a_regional_placing_for_state_qualification(self):
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
+        ).fetchone()["id"]
+        regional = self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="Regional"
+        )
+        from ipsgm.services.event_points_service import EventPointsService
+        EventPointsService(self.connection).record_score(
+            assignment_id=regional["assignment_id"], points=100
+        )
+        with self.assertRaisesRegex(ValueError, "requires this same participant"):
+            self.assignments.assign(
+                student_id=self.student_id, event_id=event_id, competition_level="State"
+            )
+
     def test_state_games_requires_same_student_to_win_regionally(self):
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
