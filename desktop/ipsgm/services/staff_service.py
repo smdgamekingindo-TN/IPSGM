@@ -1,5 +1,33 @@
 from __future__ import annotations
 
+def _chest_event_short_name(event_name, configured_code, event_code=None):
+    """Use concise, recognizable codes for games and athletics events."""
+    import re
+    name = " ".join(str(event_name or "").casefold().replace("&", " and ").split())
+    aliases = {
+        "badminton": "BAD", "table tennis": "TT", "tennis": "TEN",
+        "volleyball": "VOL", "basketball": "BKB", "football": "FTB",
+        "kabaddi": "KAB", "kho-kho": "KHO", "kho kho": "KHO",
+        "cricket": "CKT", "chess": "CHS", "carrom": "CRM",
+        "handball": "HBL", "throwball": "THB", "hockey": "HOC",
+        "100m": "100M", "200m": "200M", "400m": "400M", "800m": "800M",
+        "1500m": "1500M", "5000m": "5000M", "long jump": "LJ",
+        "high jump": "HJ", "triple jump": "TJ", "shot put": "SP",
+        "discus throw": "DT", "javelin throw": "JT", "hammer throw": "HT",
+        "pole vault": "PV", "4x100m relay": "4X100R", "4x400m relay": "4X400R",
+    }
+    if name in aliases:
+        return aliases[name]
+    configured = re.sub(r"[^A-Za-z0-9]", "", str(configured_code or "")).upper()
+    raw_code = re.sub(r"[^A-Za-z0-9]", "", str(event_code or "")).upper()
+    if configured and configured != raw_code and len(configured) <= 8:
+        return configured
+    words = re.findall(r"[A-Za-z0-9]+", str(event_name or ""))
+    if not words:
+        return configured or raw_code or "EVT"
+    return words[0][:5].upper() if len(words) == 1 else "".join(word[0] for word in words[:5]).upper()
+
+
 import sqlite3
 import secrets
 from typing import Any
@@ -325,7 +353,7 @@ class StaffService:
                     f"₹{paid / 100:,.2f} paid)."
                 )
             chest = self._next_staff_chest_number(
-                row["college_code"], row["chest_short_code"] or row["event_code"],
+                row["college_code"], _chest_event_short_name(row["event_name"], row["chest_short_code"], row["event_code"]),
                 int(row["college_id"]), int(row["staff_event_id"]),
                 int(row["competition_level_id"]),
             )
