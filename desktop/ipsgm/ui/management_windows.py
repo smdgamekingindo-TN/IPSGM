@@ -1331,13 +1331,13 @@ class RoomManagementWindow(WorkspaceWindow):
         room_form.pack(fill="x", padx=20, pady=(6, 8))
         self.host_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.room_number_entry = ctk.CTkEntry(room_form, placeholder_text="Room number", width=170)
-        self.capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Student capacity", width=130)
+        self.capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Total participant capacity", width=130)
         ctk.CTkLabel(room_form, text="Add room to host college").grid(
             row=0, column=0, columnspan=4, padx=10, pady=(8, 2), sticky="w"
         )
         ctk.CTkLabel(room_form, text="Host college").grid(row=1, column=0, padx=8, sticky="w")
         ctk.CTkLabel(room_form, text="Room number").grid(row=1, column=1, padx=8, sticky="w")
-        ctk.CTkLabel(room_form, text="Student Capacity").grid(row=1, column=2, padx=8, sticky="w")
+        ctk.CTkLabel(room_form, text="Total Capacity (Students + Staff)").grid(row=1, column=2, padx=8, sticky="w")
         ctk.CTkOptionMenu(
             room_form, values=list(self.college_options) or ["No colleges"],
             variable=self.host_var, width=280,
@@ -1366,8 +1366,8 @@ class RoomManagementWindow(WorkspaceWindow):
         )
         for key, label, width in (
             ("room", "Room Number", 150), ("host", "Host College", 300),
-            ("capacity", "Student Capacity", 130),
-            ("allocated", "Allocated Students", 150), ("allocations", "College Allocations", 150),
+            ("capacity", "Total Capacity (Students + Staff)", 130),
+            ("allocated", "Allocated Participants", 150), ("allocations", "College Allocations", 150),
         ):
             self.room_table.heading(key, text=label)
             self.room_table.column(key, width=width, minwidth=70)
@@ -1383,7 +1383,7 @@ class RoomManagementWindow(WorkspaceWindow):
         self.participant_college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkLabel(
-            allocate, text="Allocate active students for a participating college",
+            allocate, text="Allocate active students + staff for a participating college",
             font=ctk.CTkFont(size=14, weight="bold"),
         ).grid(row=0, column=0, columnspan=4, padx=10, pady=(8, 2), sticky="w")
         ctk.CTkLabel(allocate, text="Participating college").grid(row=1, column=0, padx=8, sticky="w")
@@ -1415,8 +1415,8 @@ class RoomManagementWindow(WorkspaceWindow):
         for key, label, width in (
             ("room", "Room Number", 130), ("host", "Host College", 220),
             ("college", "Allocated College", 240), ("level", "Level", 90),
-            ("allocated", "Allocated Students", 150),
-            ("capacity", "Student Capacity", 140),
+            ("allocated", "Allocated Participants", 150),
+            ("capacity", "Total Capacity (Students + Staff)", 140),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -1436,7 +1436,7 @@ class RoomManagementWindow(WorkspaceWindow):
                 RoomAllocationService(connection).create_room(
                     host_college_id=host_id,
                     room_number=self.room_number_entry.get(),
-                    student_capacity=int(self.capacity_entry.get()),
+                    participant_capacity=int(self.capacity_entry.get()),
                 )
             self.room_number_entry.delete(0, "end")
             self.capacity_entry.delete(0, "end")
@@ -1467,7 +1467,7 @@ class RoomManagementWindow(WorkspaceWindow):
         number_entry = ctk.CTkEntry(dialog, width=390)
         number_entry.pack(padx=20, pady=(3, 10))
         number_entry.insert(0, str(values[0]))
-        ctk.CTkLabel(dialog, text="Student capacity").pack(anchor="w", padx=20)
+        ctk.CTkLabel(dialog, text="Total participant capacity").pack(anchor="w", padx=20)
         capacity_entry = ctk.CTkEntry(dialog, width=390)
         capacity_entry.pack(padx=20, pady=(3, 10))
         capacity_entry.insert(0, str(values[2]))
@@ -1477,7 +1477,7 @@ class RoomManagementWindow(WorkspaceWindow):
                 with get_connection() as connection:
                     RoomAllocationService(connection).update_room(
                         room_id, room_number=number_entry.get(),
-                        student_capacity=int(capacity_entry.get()),
+                        participant_capacity=int(capacity_entry.get()),
                     )
                 dialog.destroy()
                 self.refresh_allocations()
@@ -1504,10 +1504,12 @@ class RoomManagementWindow(WorkspaceWindow):
                 )
             messagebox.showinfo(
                 "Allocation complete",
-                f"Students in college: {outcome['required_students']}\n"
-                f"Allocated students: {outcome['total_allocated_students']}\n"
-                f"Students remaining: {outcome['remaining_students']}\n\n"
-                + ("Add more rooms or increase student capacity, then allocate again." if outcome["remaining_students"] else "All students have been allocated."),
+                f"Active students: {outcome['student_count']}\n"
+                f"Active staff: {outcome['staff_count']}\n"
+                f"Total participants: {outcome['required_participants']}\n"
+                f"Allocated participants: {outcome['total_allocated_students']}\n"
+                f"Participants remaining: {outcome['remaining_students']}\n\n"
+                + ("Add more rooms or increase total capacity, then allocate again." if outcome["remaining_students"] else "All students and staff have been allocated."),
                 parent=self,
             )
             self.refresh_allocations()
@@ -1526,7 +1528,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     "", "end", iid=str(room["id"]),
                     values=(
                         room["room_number"], room["host_college"],
-                        room["student_capacity"], room["allocated_students"], room["allocation_count"],
+                        room["participant_capacity"], room["allocated_participants"], room["allocation_count"],
                     ),
                 )
             self.table.delete(*self.table.get_children())
@@ -1536,7 +1538,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     values=(
                         row["room_number"], row["host_college"],
                         row["participant_college"], row["competition_level"],
-                        row["allocated_students"], row["student_capacity"],
+                        row["allocated_participants"], row["participant_capacity"],
                     ),
                 )
             self.title(f"Room Allocation · {len(rooms)} registered rooms")
