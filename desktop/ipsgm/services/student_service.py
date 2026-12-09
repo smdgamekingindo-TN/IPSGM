@@ -100,10 +100,35 @@ class StudentService:
             raise ValueError("Student not found.")
         level_id = self._competition_level_id(level)
         assignments = self.assignments.list_for_student(student_id, level_id)
+        history = self.connection.execute(
+            """SELECT previous_participations, verified
+               FROM student_ipsm_participation_history WHERE student_id=?""",
+            (student_id,),
+        ).fetchone()
+        college_counts = {}
+        rows = self.connection.execute(
+            """SELECT a.event_id, COUNT(*) AS assigned,
+                      COALESCE(l.max_on_field + l.max_substitutes, 0) AS capacity
+               FROM event_assignments a
+               JOIN students s ON s.id=a.student_id
+               LEFT JOIN event_participation_limits l ON l.event_id=a.event_id
+               WHERE s.college_id=? AND a.competition_level_id=? AND a.is_active=1
+                     AND s.is_active=1
+               GROUP BY a.event_id, l.max_on_field, l.max_substitutes""",
+            (int(student["college_id"]), level_id),
+        ).fetchall()
+        for row in rows:
+            college_counts[int(row["event_id"])] = {
+                "assigned": int(row["assigned"]),
+                "capacity": int(row["capacity"]),
+            }
         result = self.eligibility.evaluate(
             self._eligibility_student(student),
             level.title(),
             proposed_events=[dict(row) for row in assignments],
+            participation_history_count=int(history["previous_participations"]) if history else None,
+            participation_history_verified=bool(history and history["verified"]),
+            college_event_counts=college_counts,
         )
         self.connection.execute(
             """INSERT INTO eligibility_checks
