@@ -29,18 +29,20 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         ).lastrowid
         self.connection.execute("UPDATE students SET approval_status='APPROVED' WHERE id=?", (self.student_id,))
         self._record_student_payment(self.student_id)
+        self._record_student_payment(self.student_id, "STATE")
         self.events = EventService(self.connection)
         self.assignments = ParticipantAssignmentService(self.connection)
 
-    def _record_student_payment(self, student_id):
+    def _record_student_payment(self, student_id, level="REGIONAL"):
+        amount = 60000 if level == "STATE" else 40000
         self.connection.execute(
             """INSERT INTO payment_records
                (receipt_number, college_id, charge_code, level_code, amount_paise,
                 paid_on, payment_method, notes)
-               VALUES (?, ?, 'STUDENT_REGIONAL', 'REGIONAL', 40000,
-                       '2026-12-09', 'UPI', ?)""",
-            (f"TEST-STUDENT-{student_id}", self.college_id,
-             f"PERSON_PAYMENT|STUDENT|{student_id}|REGIONAL"),
+               VALUES (?, ?, ?, ?, ?, '2026-12-09', 'UPI', ?)""",
+            (f"TEST-STUDENT-{student_id}-{level}", self.college_id,
+             f"STUDENT_{level}", level, amount,
+             f"PERSON_PAYMENT|STUDENT|{student_id}|{level}"),
         )
 
     def tearDown(self):
