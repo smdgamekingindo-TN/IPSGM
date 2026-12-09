@@ -1334,12 +1334,12 @@ class PaymentManagementWindow(WorkspaceWindow):
 
 
 class RoomManagementWindow(WorkspaceWindow):
-    """Allocate each participating college's total headcount into host rooms."""
+    """Manage host-college room inventory and participating-college allocations."""
 
     def __init__(self, master):
         super().__init__(master)
         self.title("Room Allocation")
-        fit_window(self, 1080, 700, 760, 500)
+        fit_window(self, 1160, 820, 850, 620)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"]
@@ -1350,62 +1350,108 @@ class RoomManagementWindow(WorkspaceWindow):
 
     def _build(self):
         ctk.CTkLabel(
-            self, text="Room Allocation",
+            self, text="Room Allocation & Inventory",
             font=ctk.CTkFont(size=24, weight="bold"),
-        ).pack(anchor="w", padx=20, pady=(18, 4))
-        room_form = ctk.CTkFrame(self)
-        room_form.pack(fill="x", padx=20, pady=(8, 12))
+        ).pack(anchor="w", padx=20, pady=(16, 4))
+
+        room_form = ctk.CTkFrame(self, border_width=1)
+        room_form.pack(fill="x", padx=20, pady=(6, 8))
         self.host_var = tk.StringVar(value=next(iter(self.college_options), ""))
-        self.room_number_entry = ctk.CTkEntry(room_form, placeholder_text="Room number", width=180)
-        self.capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Room limit", width=140)
-        ctk.CTkLabel(room_form, text="Rooms in host college").grid(row=0, column=0, padx=8, pady=(10, 2), sticky="w")
+        self.room_number_entry = ctk.CTkEntry(room_form, placeholder_text="Room number", width=170)
+        self.capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Room capacity", width=130)
+        ctk.CTkLabel(room_form, text="Add room to host college").grid(
+            row=0, column=0, columnspan=4, padx=10, pady=(8, 2), sticky="w"
+        )
+        ctk.CTkLabel(room_form, text="Host college").grid(row=1, column=0, padx=8, sticky="w")
+        ctk.CTkLabel(room_form, text="Room number").grid(row=1, column=1, padx=8, sticky="w")
+        ctk.CTkLabel(room_form, text="Capacity (beds)").grid(row=1, column=2, padx=8, sticky="w")
         ctk.CTkOptionMenu(
             room_form, values=list(self.college_options) or ["No colleges"],
-            variable=self.host_var, width=270,
+            variable=self.host_var, width=280,
             state="normal" if self.college_options else "disabled",
-        ).grid(row=1, column=0, padx=8, pady=(0, 10))
-        self.room_number_entry.grid(row=1, column=1, padx=8, pady=(0, 10))
-        self.capacity_entry.grid(row=1, column=2, padx=8, pady=(0, 10))
-        ctk.CTkButton(room_form, text="Add Room", command=self.add_room).grid(row=1, column=3, padx=8, pady=(0, 10))
+        ).grid(row=2, column=0, padx=8, pady=(2, 10), sticky="w")
+        self.room_number_entry.grid(row=2, column=1, padx=8, pady=(2, 10), sticky="w")
+        self.capacity_entry.grid(row=2, column=2, padx=8, pady=(2, 10), sticky="w")
+        ctk.CTkButton(
+            room_form, text="Add Room", command=self.add_room, width=110,
+        ).grid(row=2, column=3, padx=8, pady=(2, 10))
+        ctk.CTkButton(
+            room_form, text="Edit Selected Room", command=self.edit_selected_room,
+            width=160, fg_color="#53657D",
+        ).grid(row=2, column=4, padx=8, pady=(2, 10))
 
-        allocate = ctk.CTkFrame(self)
-        allocate.pack(fill="x", padx=20, pady=(0, 12))
+        inventory_frame = ctk.CTkFrame(self)
+        inventory_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+        ctk.CTkLabel(
+            inventory_frame, text="Registered Rooms · Select a room to edit",
+            font=ctk.CTkFont(size=15, weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(8, 4))
+        self.room_table = ttk.Treeview(
+            inventory_frame,
+            columns=("room", "host", "type", "capacity", "allocated", "allocations"),
+            show="headings", selectmode="browse", height=5,
+        )
+        for key, label, width in (
+            ("room", "Room Number", 150), ("host", "Host College", 300),
+            ("type", "Room Type", 110), ("capacity", "Capacity", 100),
+            ("allocated", "Beds Allocated", 130), ("allocations", "College Allocations", 150),
+        ):
+            self.room_table.heading(key, text=label)
+            self.room_table.column(key, width=width, minwidth=70)
+        room_scroll = ttk.Scrollbar(inventory_frame, orient="vertical", command=self.room_table.yview)
+        self.room_table.configure(yscrollcommand=room_scroll.set)
+        self.room_table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(0, 8))
+        room_scroll.pack(side="right", fill="y", padx=(0, 8), pady=(0, 8))
+        _add_horizontal_scrollbar(self.room_table, inventory_frame)
+        self.room_table.bind("<Double-1>", lambda _event: self.edit_selected_room())
+
+        allocate = ctk.CTkFrame(self, border_width=1)
+        allocate.pack(fill="x", padx=20, pady=(0, 8))
         self.participant_college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkLabel(allocate, text="Allocate all students + staff for a college").grid(
-            row=0, column=0, columnspan=4, padx=8, pady=(10, 2), sticky="w"
-        )
+        ctk.CTkLabel(
+            allocate, text="Allocate all active students + staff for a participating college",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, columnspan=4, padx=10, pady=(8, 2), sticky="w")
+        ctk.CTkLabel(allocate, text="Participating college").grid(row=1, column=0, padx=8, sticky="w")
+        ctk.CTkLabel(allocate, text="Competition level").grid(row=1, column=1, padx=8, sticky="w")
         ctk.CTkOptionMenu(
             allocate, values=list(self.college_options) or ["No colleges"],
             variable=self.participant_college_var, width=300,
             state="normal" if self.college_options else "disabled",
-        ).grid(row=1, column=0, padx=8, pady=(0, 10))
+        ).grid(row=2, column=0, padx=8, pady=(2, 10), sticky="w")
         ctk.CTkOptionMenu(
             allocate, values=["Regional", "State"], variable=self.level_var, width=130,
-        ).grid(row=1, column=1, padx=8, pady=(0, 10))
+        ).grid(row=2, column=1, padx=8, pady=(2, 10), sticky="w")
         ctk.CTkButton(
             allocate, text="Allocate Rooms Automatically",
             command=self.allocate_college, width=220,
-        ).grid(row=1, column=2, padx=8, pady=(0, 10))
+        ).grid(row=2, column=2, padx=8, pady=(2, 10))
 
-        frame = ctk.CTkFrame(self)
-        frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+        allocations_frame = ctk.CTkFrame(self)
+        allocations_frame.pack(fill="both", expand=True, padx=20, pady=(0, 12))
+        ctk.CTkLabel(
+            allocations_frame, text="College Room Assignments · Room numbers are shown for every allocation",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(8, 4))
         self.table = ttk.Treeview(
-            frame, columns=("room", "host", "college", "allocated", "capacity"),
-            show="headings",
+            allocations_frame,
+            columns=("room", "host", "college", "level", "allocated", "occupied", "capacity"),
+            show="headings", height=6,
         )
         for key, label, width in (
-            ("room", "Room", 130), ("host", "Host college", 230),
-            ("college", "Allocated college", 260),
-            ("allocated", "People allocated", 140), ("capacity", "Room limit", 120),
+            ("room", "Room Number", 130), ("host", "Host College", 220),
+            ("college", "Allocated College", 240), ("level", "Level", 90),
+            ("allocated", "Beds Reserved", 110), ("occupied", "Occupied", 100),
+            ("capacity", "Room Capacity", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
-        scroll = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
+        scroll = ttk.Scrollbar(allocations_frame, orient="vertical", command=self.table.yview)
         self.table.configure(yscrollcommand=scroll.set)
-        self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
-        scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
-        _add_horizontal_scrollbar(self.table, frame)
+        self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(0, 8))
+        scroll.pack(side="right", fill="y", padx=(0, 8), pady=(0, 8))
+        _add_horizontal_scrollbar(self.table, allocations_frame)
 
     def add_room(self):
         host_id = self.college_options.get(self.host_var.get())
@@ -1425,6 +1471,56 @@ class RoomManagementWindow(WorkspaceWindow):
             self.refresh_allocations()
         except Exception as exc:
             messagebox.showerror("Room creation failed", str(exc), parent=self)
+
+    def edit_selected_room(self):
+        selection = self.room_table.selection()
+        if not selection:
+            messagebox.showwarning(
+                "Select a room", "Select a registered room from the Room Inventory table first.",
+                parent=self,
+            )
+            return
+        room_id = int(selection[0])
+        values = self.room_table.item(selection[0], "values")
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(f"Edit Room · {values[0]}")
+        fit_window(dialog, 440, 390, 380, 340)
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(
+            dialog, text="Edit Room Details",
+            font=ctk.CTkFont(size=21, weight="bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 12))
+        ctk.CTkLabel(dialog, text="Room number").pack(anchor="w", padx=20)
+        number_entry = ctk.CTkEntry(dialog, width=390)
+        number_entry.pack(padx=20, pady=(3, 10))
+        number_entry.insert(0, str(values[0]))
+        ctk.CTkLabel(dialog, text="Room capacity (beds)").pack(anchor="w", padx=20)
+        capacity_entry = ctk.CTkEntry(dialog, width=390)
+        capacity_entry.pack(padx=20, pady=(3, 10))
+        capacity_entry.insert(0, str(values[3]))
+        ctk.CTkLabel(dialog, text="Room type").pack(anchor="w", padx=20)
+        type_var = tk.StringVar(value=str(values[2]))
+        ctk.CTkOptionMenu(
+            dialog, values=["STUDENT", "STAFF", "MIXED"], variable=type_var, width=390,
+        ).pack(padx=20, pady=(3, 14))
+
+        def save():
+            try:
+                with get_connection() as connection:
+                    RoomAllocationService(connection).update_room(
+                        room_id, room_number=number_entry.get(),
+                        capacity=int(capacity_entry.get()), room_type=type_var.get(),
+                    )
+                dialog.destroy()
+                self.refresh_allocations()
+                messagebox.showinfo("Room updated", "Room details were updated.", parent=self)
+            except Exception as exc:
+                messagebox.showerror("Room update failed", str(exc), parent=dialog)
+
+        ctk.CTkButton(dialog, text="Save Room Changes", command=save, width=390).pack(
+            padx=20, pady=(0, 18)
+        )
 
     def allocate_college(self):
         host_id = self.college_options.get(self.host_var.get())
@@ -1451,22 +1547,29 @@ class RoomManagementWindow(WorkspaceWindow):
     def refresh_allocations(self):
         try:
             with get_connection() as connection:
-                rows = RoomAllocationService(connection).list_allocations()
-                rooms = connection.execute(
-                    """SELECT r.id, r.room_number, r.capacity, c.name AS host_name
-                       FROM accommodation_rooms r
-                       JOIN colleges c ON c.id=r.host_college_id
-                       WHERE r.is_active=1 ORDER BY r.room_number"""
-                ).fetchall()
+                service = RoomAllocationService(connection)
+                rows = service.list_allocations()
+                rooms = service.list_rooms()
+            self.room_table.delete(*self.room_table.get_children())
+            for room in rooms:
+                self.room_table.insert(
+                    "", "end", iid=str(room["id"]),
+                    values=(
+                        room["room_number"], room["host_college"], room["room_type"],
+                        room["capacity"], room["allocated_beds"], room["allocation_count"],
+                    ),
+                )
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert(
                     "", "end", iid=str(row["id"]),
-                    values=(row["room_number"], row["host_college"],
-                            row["participant_college"], row["allocated_beds"],
-                            row["capacity"]),
+                    values=(
+                        row["room_number"], row["host_college"],
+                        row["participant_college"], row["competition_level"],
+                        row["allocated_beds"], row["occupied_beds"], row["capacity"],
+                    ),
                 )
-            self.title(f"Room Allocation · {len(rooms)} rooms")
+            self.title(f"Room Allocation · {len(rooms)} registered rooms")
         except Exception as exc:
             messagebox.showerror("Room list failed", str(exc), parent=self)
 
