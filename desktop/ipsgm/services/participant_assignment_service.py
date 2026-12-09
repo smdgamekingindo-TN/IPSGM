@@ -154,11 +154,22 @@ class ParticipantAssignmentService:
         proposed = dict(event)
         proposed["event_id"] = event_id
         proposed["competition_level"] = competition_level.title()
+        history = self.connection.execute(
+            """SELECT previous_participations, verified
+               FROM student_ipsm_participation_history WHERE student_id=?""",
+            (student_id,),
+        ).fetchone()
         evaluation = self.eligibility.evaluate(
             self._eligibility_student(student),
             competition_level.title(),
             proposed_events=current + [proposed],
+            participation_history_count=int(history["previous_participations"]) if history else None,
+            participation_history_verified=bool(history and history["verified"]),
         )
+        if evaluation["status"] == "NEEDS_REVIEW":
+            raise ValueError(
+                "Eligibility needs review before assignment: " + "; ".join(evaluation["reviews"])
+            )
         if evaluation["status"] == "INELIGIBLE":
             raise ValueError("Assignment blocked by eligibility rules: " + "; ".join(evaluation["errors"]))
 
