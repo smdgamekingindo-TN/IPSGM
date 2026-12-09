@@ -1774,7 +1774,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
     def select_all_eligible(self):
         eligible = [
             item for item in self.table.get_children()
-            if self.table.set(item, "status") == "Ready to allocate"
+            if self.table.set(item, "status") in {"Ready to allocate", "Ready to issue chest"}
         ]
         self.table.selection_set(eligible)
 
@@ -1800,13 +1800,15 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                     continue
                 try:
                     if status == "Ready to issue chest":
-                        outcome = service.issue_chest_number(int(assigned_id)) if False else service.issue_chest_number(
-                            int(connection.execute(
-                                """SELECT id FROM event_assignments
-                                   WHERE student_id=? AND event_id=? AND competition_level_id=? AND is_active=1""",
-                                (int(item), event_id, service._level_id(level)),
-                            ).fetchone()["id"])
-                        )
+                        assignment = connection.execute(
+                            """SELECT a.id FROM event_assignments a
+                               JOIN competition_levels cl ON cl.id=a.competition_level_id
+                               WHERE a.student_id=? AND a.event_id=? AND cl.code=? AND a.is_active=1""",
+                            (int(item), event_id, level.upper()),
+                        ).fetchone()
+                        if assignment is None:
+                            raise ValueError("Existing event assignment was not found.")
+                        outcome = service.issue_chest_number(int(assignment["id"]))
                     else:
                         outcome = service.assign(student_id=int(item), event_id=event_id, competition_level=level)
                     allocated.append((self.table.set(item, "pin"), self.table.set(item, "name"), outcome["chest_number"]))
