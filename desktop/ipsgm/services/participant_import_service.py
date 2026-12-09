@@ -211,15 +211,55 @@ class ParticipantImportService:
                  len(pending_students), len(duplicates), invalid_count),
             )
             for student_id, labels, gender in inserted_ids + duplicate_choices:
+                # Re-importing a workbook after an event-matching update must
+                # also repair old combined Singles/Doubles choices that were
+                # previously stored as one unmatched preference.
+                legacy_rows = self.connection.execute(
+                    """SELECT id, source_event_name FROM participant_event_preferences
+                       WHERE student_id=? AND match_status='UNMATCHED'""",
+                    (student_id,),
+                ).fetchall()
+                for legacy in legacy_rows:
+                    category = re.match(
+                        r"^(sports|games)\\s*:\\s*(.*)$",
+                        str(legacy["source_event_name"]), flags=re.IGNORECASE,
+                    )
+                    if not category:
+                        continue
+                    expanded = self._event_labels(category.group(2))
+                    if len(expanded) > 1:
+                        self.connection.execute(
+                            "DELETE FROM participant_event_preferences WHERE id=?",
+                            (int(legacy["id"]),),
+                        )
+
                 for label in labels:
                     matched = self._match_event(label, gender)
-                    self.connection.execute(
-                        """INSERT OR IGNORE INTO participant_event_preferences
-                           (student_id, import_batch_id, source_event_name, event_id, match_status)
-                           VALUES (?, ?, ?, ?, ?)""",
-                        (student_id, batch_id, label, matched["id"] if matched else None,
-                         "MATCHED" if matched else "UNMATCHED"),
+                    existing_preference = self.connection.execute(
+                        """SELECT id FROM participant_event_preferences
+                           WHERE student_id=? AND source_event_name=?
+                           ORDER BY id LIMIT 1""",
+                        (student_id, label),
+                    ).fetchone()
+                    values = (
+                        matched["id"] if matched else None,
+                        "MATCHED" if matched else "UNMATCHED",
+                        batch_id,
                     )
+                    if existing_preference:
+                        self.connection.execute(
+                            """UPDATE participant_event_preferences
+                               SET event_id=?, match_status=?, import_batch_id=?
+                               WHERE id=?""",
+                            (*values, int(existing_preference["id"])),
+                        )
+                    else:
+                        self.connection.execute(
+                            """INSERT INTO participant_event_preferences
+                               (student_id, import_batch_id, source_event_name, event_id, match_status)
+                               VALUES (?, ?, ?, ?, ?)""",
+                            (student_id, batch_id, label, values[0], values[1]),
+                        )
                     preference_counts["matched" if matched else "unmatched"] += 1
             self.connection.execute("RELEASE SAVEPOINT participant_import")
         except Exception:
