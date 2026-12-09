@@ -263,42 +263,39 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     mobile=str(_value(row, "mobile", "phone") or "") or None,
                     staff_category=normalized_category,
                 )
-                # Staff participate in Games only (official guidelines, page 5).
+                # Staff participate in Games only. Split every comma/semicolon/newline
+                # entry and resolve the exact competition (Singles and Doubles are
+                # separate official events, not generic Badminton/Table Tennis).
                 games_value = _value(row, "games", "game", "staff games", "events")
                 if games_value and normalized_category == "PARTICIPATING_FACULTY":
                     import re
                     tokens = [
-                        value.strip() for value in re.split(r"[;,\n]+", str(games_value))
+                        value.strip() for value in re.split(r"[,;|\\n]+", str(games_value))
                         if value.strip()
                     ]
-                    available_events = service.list_staff_events()
                     levels = {
                         str(level["code"]).upper(): int(level["id"])
                         for level in connection.execute(
                             "SELECT id, code FROM competition_levels"
                         ).fetchall()
                     }
+                    seen_event_ids = set()
                     for token in tokens:
-                        normalized_token = "".join(
-                            ch for ch in token.casefold() if ch.isalnum()
-                        )
-                        matches = [
-                            event for event in available_events
-                            if normalized_token in {
-                                "".join(ch for ch in str(event["event_name"]).casefold() if ch.isalnum()),
-                                "".join(ch for ch in str(event["event_code"]).casefold() if ch.isalnum()),
-                            }
-                        ]
-                        if len(matches) != 1:
+                        event = service.find_staff_event(token, str(_value(row, "gender") or "").title())
+                        if event is None:
                             raise ValueError(
                                 f"Row {row_number}: staff game '{token}' does not match one official staff game. "
-                                "Use Table Tennis, Badminton or Cricket as listed in the IPSGM guidelines."
+                                "Use the exact event name, including Singles or Doubles where applicable."
                             )
+                        event_id = int(event["id"])
+                        if event_id in seen_event_ids:
+                            continue
+                        seen_event_ids.add(event_id)
                         for level_code in ("REGIONAL", "STATE"):
                             if level_code in levels:
                                 service.assign_event(
                                     staff_id=staff_id,
-                                    staff_event_id=int(matches[0]["id"]),
+                                    staff_event_id=event_id,
                                     competition_level=level_code,
                                 )
                 imported += 1
