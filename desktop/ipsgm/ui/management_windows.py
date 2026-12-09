@@ -465,7 +465,7 @@ class StudentManagementWindow(WorkspaceWindow):
 
 
 class StaffManagementWindow(WorkspaceWindow):
-    """Manage college-supplied faculty and assign participating faculty to staff games."""
+    """Manage college-supplied faculty and officiating staff."""
 
     def __init__(self, master):
         super().__init__(master)
@@ -551,7 +551,7 @@ class StaffManagementWindow(WorkspaceWindow):
                     if row is not None and row["approval_status"] == "PENDING":
                         pending.append(row)
                 if not pending:
-                    messagebox.showinfo("Nothing to approve", "None of the selected staff records are pending approval.", parent=self)
+                    messagebox.showinfo("Nothing to approve", "None of the selected staff records can be rejected.", parent=self)
                     return
                 if not messagebox.askyesno("Confirm staff approval", f"Approve {len(pending)} pending staff member(s)? Verify their details before confirming.", parent=self):
                     return
