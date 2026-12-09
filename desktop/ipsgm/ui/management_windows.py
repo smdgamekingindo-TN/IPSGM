@@ -12,6 +12,7 @@ from ipsgm.services.college_service import CollegeService
 from ipsgm.services.event_service import EventService
 from ipsgm.services.student_service import StudentService
 from ipsgm.services.staff_service import StaffService
+from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.payment_service import PaymentService
 from ipsgm.services.room_allocation_service import RoomAllocationService
