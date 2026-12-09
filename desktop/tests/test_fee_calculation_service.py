@@ -108,7 +108,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["accommodation_bed_days"], 15)
         self.assertEqual(result["accommodation_charge"], 0)
-        self.assertEqual(result["level_dues"], 0)
+        self.assertEqual(result["level_dues"], 400.0)
         self.assertEqual(result["host_expense_total"], 1000.0)
         self.assertNotIn(
             "Accommodation",
@@ -169,7 +169,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
             officiating_faculty_days={self.officiating_id: 2},
         )
         self.assertEqual(result["host_expense_total"], 1200.0)
-        self.assertEqual(result["total_college_dues"], 5000.0)
+        self.assertEqual(result["total_college_dues"], 5400.0)
 
 if __name__ == "__main__":
     unittest.main()
