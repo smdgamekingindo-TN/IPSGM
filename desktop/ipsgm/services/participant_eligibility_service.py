@@ -12,7 +12,7 @@ class EligibilityRules:
 
     current_ipsm_year: int = 2026
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
-        "Male": {"track": 4, "field": 2},
+        "Male": {"track": 3, "field": 3},
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {
@@ -128,11 +128,10 @@ class ParticipantEligibilityService:
                     f"{gender} athletics total is within the limit ({total_events}/{total_limit})."
                 )
             if total_events > 0:
-                required = (3, 2) if gender == "Male" else (2, 2)
-                if (counts["track"], counts["field"]) != required:
+                required_combinations = ((3, 2), (2, 3)) if gender == "Male" else ((2, 2),)
+                if (counts["track"], counts["field"]) not in required_combinations:
                     reviews.append(
-                        f"{gender} athletics participation must total {required[0]} track "
-                        f"and {required[1]} field events; current entries are "
+                        f"{gender} athletics participation must match an allowed track/field combination; current entries are "
                         f"{counts['track']} track and {counts['field']} field."
                     )
             if unknown_types:
