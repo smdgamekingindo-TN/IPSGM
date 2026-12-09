@@ -97,7 +97,7 @@ class StudentManagementWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Participant Management")
-        fit_window(self, 1180, 760, 760, 500)
+        fit_window(self, 1280, 860, 900, 600)
         self.college_service = CollegeService()
         self.colleges = self.college_service.list_colleges()
         self.college_lookup = {f"{row['college_code']} · {row['name']}": row["id"] for row in self.colleges}
@@ -114,7 +114,7 @@ class StudentManagementWindow(WorkspaceWindow):
         # The participant editor has several fields; keep it horizontally
         # scrollable on compact displays instead of letting controls overlap.
         form = ctk.CTkScrollableFrame(
-            self, orientation="horizontal", height=112)
+            self, orientation="horizontal", height=82)
         form.pack(fill="x", padx=20, pady=(0, 12))
         self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number")
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Participant name")
@@ -123,17 +123,14 @@ class StudentManagementWindow(WorkspaceWindow):
         self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile")
         self.gender_var = tk.StringVar(value="Male")
 
-        for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry), start=0):
-            widget.grid(row=1, column=col, padx=8, pady=(22, 8), sticky="ew")
-        self.branch_entry.grid(row=1, column=3, padx=8, pady=(22, 8), sticky="ew")
-        self.mobile_entry.grid(row=1, column=4, padx=8, pady=(22, 8), sticky="ew")
-        ctk.CTkLabel(form, text="Gender").grid(row=2, column=0, sticky="w", padx=8, pady=(0, 2))
-        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=3, column=0, padx=8, pady=(0, 8), sticky="w")
-        for col in range(5):
+        for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry, self.branch_entry, self.mobile_entry), start=0):
+            widget.grid(row=1, column=col, padx=8, pady=8, sticky="ew")
+        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=5, padx=8, pady=8, sticky="ew")
+        for col in range(6):
             form.grid_columnconfigure(col, weight=1)
 
         actions = ctk.CTkFrame(self, fg_color="transparent")
-        actions.pack(fill="x", padx=20, pady=(0, 8))
+        actions.pack(fill="x", padx=20, pady=(0, 5))
         self.save_button = ctk.CTkButton(actions, text="Add Student", command=self.save_student, state="normal", width=140)
         self.save_button.pack(side="left", padx=(0, 8))
         self.approve_button = ctk.CTkButton(actions, text="Approve Selected", command=self.approve_selected, fg_color="#237A4B", width=150, state="disabled")
@@ -143,9 +140,9 @@ class StudentManagementWindow(WorkspaceWindow):
         ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
 
         toolbar = ctk.CTkScrollableFrame(
-            self, orientation="horizontal", height=58,
+            self, orientation="horizontal", height=46,
             fg_color="transparent")
-        toolbar.pack(fill="x", padx=20, pady=(0, 8))
+        toolbar.pack(fill="x", padx=20, pady=(0, 5))
         self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search PIN or participant name", width=320)
         self.search_entry.pack(side="left")
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_students())
@@ -158,7 +155,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.count_label.pack(side="right")
 
         frame = ctk.CTkFrame(self)
-        frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
         columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 110)}
@@ -439,6 +436,7 @@ class StaffManagementWindow(WorkspaceWindow):
         self.staff_event_options = {}
         self.staff_filter_var = tk.StringVar(value="All Colleges")
         self.selected_staff_id = None
+        self.selected_staff_college_id = None
         self._build()
         self.refresh_staff()
 
@@ -447,22 +445,20 @@ class StaffManagementWindow(WorkspaceWindow):
         ctk.CTkLabel(self, text="Maintain participating faculty and officiating staff supplied by each college.").pack(anchor="w", padx=20, pady=(0, 12))
         form = ctk.CTkFrame(self)
         form.pack(fill="x", padx=20, pady=(0, 10))
-        self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Staff full name", width=220)
         self.code_entry = ctk.CTkEntry(form, placeholder_text="Staff code (optional)", width=150)
         self.designation_entry = ctk.CTkEntry(form, placeholder_text="Designation", width=150)
         self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile", width=140)
-        ctk.CTkOptionMenu(form, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=250, state="normal" if self.college_options else "disabled").grid(row=0, column=0, padx=6, pady=10)
-        self.name_entry.grid(row=0, column=1, padx=6, pady=10)
-        self.code_entry.grid(row=0, column=2, padx=6, pady=10)
-        self.designation_entry.grid(row=0, column=3, padx=6, pady=10)
-        self.mobile_entry.grid(row=0, column=4, padx=6, pady=10)
+        self.name_entry.grid(row=0, column=0, padx=6, pady=10)
+        self.code_entry.grid(row=0, column=1, padx=6, pady=10)
+        self.designation_entry.grid(row=0, column=2, padx=6, pady=10)
+        self.mobile_entry.grid(row=0, column=3, padx=6, pady=10)
         self.gender_var = tk.StringVar(value="Male")
         self.category_var = tk.StringVar(value="Participating Faculty")
-        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=1, padx=6, pady=(0, 10))
-        ctk.CTkOptionMenu(form, values=["Participating Faculty", "Officiating"], variable=self.category_var, width=190).grid(row=1, column=2, padx=6, pady=(0, 10))
-        ctk.CTkButton(form, text="Add Staff", command=self.add_staff, width=150).grid(row=1, column=3, padx=6, pady=(0, 10), sticky="w")
-        ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=1, column=4, padx=6, pady=(0, 10), sticky="w")
+        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=0, column=4, padx=6, pady=10)
+        ctk.CTkOptionMenu(form, values=["Participating Faculty", "Officiating"], variable=self.category_var, width=190).grid(row=0, column=5, padx=6, pady=10)
+        ctk.CTkButton(form, text="Add Staff", command=self.add_staff, width=150).grid(row=0, column=6, padx=6, pady=10, sticky="w")
+        ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=0, column=7, padx=6, pady=10, sticky="w")
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
@@ -527,9 +523,11 @@ class StaffManagementWindow(WorkspaceWindow):
             messagebox.showerror("Staff approval failed", str(exc), parent=self)
 
     def add_staff(self):
-        college_id = self.college_options.get(self.college_var.get())
+        college_id = self.selected_staff_college_id
         if college_id is None:
-            messagebox.showwarning("Select college", "Add and select a college first.", parent=self)
+            college_id = self.college_options.get(self.staff_filter_var.get())
+        if college_id is None:
+            messagebox.showwarning("Select college", "Choose a specific college in the list filter before adding staff.", parent=self)
             return
         try:
             category = "PARTICIPATING_FACULTY" if self.category_var.get() == "Participating Faculty" else "OFFICIATING"
@@ -570,10 +568,7 @@ class StaffManagementWindow(WorkspaceWindow):
             if row is None:
                 return
             self.selected_staff_id = staff_id
-            self.college_var.set(next(
-                (label for label, value in self.college_options.items() if value == row["college_id"]),
-                self.college_var.get(),
-            ))
+            self.selected_staff_college_id = int(row["college_id"])
             for entry, value in (
                 (self.name_entry, row["full_name"]),
                 (self.code_entry, row["staff_code"]),
@@ -592,6 +587,7 @@ class StaffManagementWindow(WorkspaceWindow):
 
     def clear_staff_form(self):
         self.selected_staff_id = None
+        self.selected_staff_college_id = None
         for entry in (self.name_entry, self.code_entry, self.designation_entry, self.mobile_entry):
             entry.delete(0, "end")
         for item in self.table.selection():
