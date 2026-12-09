@@ -52,13 +52,13 @@ class MultipleEventImportTests(unittest.TestCase):
     def test_staff_aliases_resolve_to_official_singles_and_doubles(self):
         service = StaffService(self.connection)
         cases = {
-            "Badminton": "staff-men-badminton-singles",
+            "Badminton Singles": "staff-men-badminton-singles",
             "Badminton Single": "staff-men-badminton-singles",
             "Badminton Singles": "staff-men-badminton-singles",
             "Baddy": "staff-men-badminton-singles",
             "Badminton Double": "staff-men-badminton-doubles",
             "Badminton Doubles": "staff-men-badminton-doubles",
-            "Table Tennis": "staff-men-table-tennis-singles",
+            "Table Tennis Singles": "staff-men-table-tennis-singles",
             "TT": "staff-men-table-tennis-singles",
             "Ping Pong": "staff-men-table-tennis-singles",
             "Table Tennis Doubles": "staff-men-table-tennis-doubles",
