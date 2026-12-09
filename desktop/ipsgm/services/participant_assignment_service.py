@@ -159,17 +159,17 @@ class ParticipantAssignmentService:
                FROM student_ipsm_participation_history WHERE student_id=?""",
             (student_id,),
         ).fetchone()
+        if history is None or not bool(history["verified"]):
+            raise ValueError(
+                "Previous IPSGM participation history must be verified in Student Management before assignment."
+            )
         evaluation = self.eligibility.evaluate(
             self._eligibility_student(student),
             competition_level.title(),
             proposed_events=current + [proposed],
-            participation_history_count=int(history["previous_participations"]) if history else None,
-            participation_history_verified=bool(history and history["verified"]),
+            participation_history_count=int(history["previous_participations"]),
+            participation_history_verified=True,
         )
-        if evaluation["status"] == "NEEDS_REVIEW":
-            raise ValueError(
-                "Eligibility needs review before assignment: " + "; ".join(evaluation["reviews"])
-            )
         if evaluation["status"] == "INELIGIBLE":
             raise ValueError("Assignment blocked by eligibility rules: " + "; ".join(evaluation["errors"]))
 
