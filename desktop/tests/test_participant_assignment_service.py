@@ -129,6 +129,29 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
                 student_id=second_student, event_id=event_id, competition_level="Regional"
             )
 
+
+    def test_inactive_student_assignment_does_not_consume_event_capacity(self):
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-chess'"
+        ).fetchone()["id"]
+        self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="Regional"
+        )
+        self.connection.execute(
+            "UPDATE students SET is_active=0 WHERE id=?", (self.student_id,)
+        )
+        replacement_id = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, date_of_birth,
+                regular_student, industrial_training, industrial_training_in_academic_schedule)
+               VALUES (?, '26010-CM-003', 'Replacement Student', 'Male', '2007-05-01', 1, 0, 0)""",
+            (self.college_id,),
+        ).lastrowid
+        outcome = self.assignments.assign(
+            student_id=replacement_id, event_id=event_id, competition_level="Regional"
+        )
+        self.assertTrue(outcome["chest_number"])
+
     def test_state_athletics_requires_same_student_to_place_first_or_second_regionally(self):
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='ath-b-100m'"
