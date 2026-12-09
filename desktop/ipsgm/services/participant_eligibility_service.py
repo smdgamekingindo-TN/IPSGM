@@ -10,7 +10,7 @@ from typing import Any, Iterable
 class EligibilityRules:
     current_ipsm_year: int = 2026
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
-        "Male": {"track": 3, "field": 2},
+        "Male": {"track": 3, "field": 3},
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
