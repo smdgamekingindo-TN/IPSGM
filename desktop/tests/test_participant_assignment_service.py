@@ -131,7 +131,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             """INSERT INTO students
                (college_id, pin_number, participant_name, gender, date_of_birth,
                 regular_student, industrial_training, industrial_training_in_academic_schedule, approval_status)
-               VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0)""",
+               VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0, 'APPROVED')""",
             (self.college_id,),
         ).lastrowid
         with self.assertRaisesRegex(ValueError, "College event limit reached"):
