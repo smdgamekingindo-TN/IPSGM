@@ -10,7 +10,7 @@ class RoomAllocationService:
         self.connection = connection
 
     def create_room(self, *, host_college_id: int, room_number: str,
-                    capacity: int, room_type: str = "STUDENT") -> int:
+                    student_capacity: int) -> int:
         number = " ".join(str(room_number or "").split())
         kind = str(room_type or "").strip().upper()
         if not number:
@@ -83,7 +83,7 @@ class RoomAllocationService:
                        WHERE a.room_id=r.id) AS allocation_count,
                       (SELECT COALESCE(MAX(level_usage.used_beds), 0)
                        FROM (
-                           SELECT SUM(a.allocated_beds) AS used_beds
+                           SELECT SUM(a.allocated_beds) AS allocated_students
                            FROM room_allocations a
                            WHERE a.room_id=r.id
                            GROUP BY a.competition_level_id
@@ -168,7 +168,7 @@ class RoomAllocationService:
         ).fetchone()
         required = int(counts["students"]) + int(counts["staff"])
         if required <= 0:
-            raise ValueError("This college has no active students or staff to allocate.")
+            raise ValueError("This college has no active students to allocate.")
         existing = int(self.connection.execute(
             """SELECT COALESCE(SUM(allocated_beds),0) FROM room_allocations
                WHERE participant_college_id=? AND competition_level_id=?""",
@@ -176,7 +176,7 @@ class RoomAllocationService:
         ).fetchone()[0])
         remaining = max(0, required - existing)
         if remaining == 0:
-            return []
+            return {"allocation_ids": [], "allocated_students": 0, "remaining_students": 0, "required_students": required}
         rooms = self.connection.execute(
             """SELECT r.id, r.capacity,
                       r.capacity - COALESCE((
