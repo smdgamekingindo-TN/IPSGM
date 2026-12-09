@@ -13,10 +13,17 @@ class ParticipantAssignmentRepository:
         cursor = self.connection.execute(
             """INSERT INTO event_assignments
                (student_id, event_id, competition_level_id, chest_number)
-               VALUES (?, ?, ?, ?)""",
-            (student_id, event_id, level_id, chest_number),
+               VALUES (?, ?, ?, NULL)""",
+            (student_id, event_id, level_id),
         )
-        return int(cursor.lastrowid)
+        assignment_id = int(cursor.lastrowid)
+        self.connection.execute(
+            """INSERT INTO event_chest_numbers
+               (assignment_id, event_id, competition_level_id, chest_number)
+               VALUES (?, ?, ?, ?)""",
+            (assignment_id, event_id, level_id, chest_number),
+        )
+        return assignment_id
 
     def list_for_student(self, student_id: int, level_id: int) -> list[sqlite3.Row]:
         return self.connection.execute(
@@ -52,7 +59,7 @@ class ParticipantAssignmentRepository:
             clauses.append("(s.pin_number LIKE ? OR s.participant_name LIKE ? OR a.chest_number LIKE ?)")
             params.extend((term, term, term))
         return self.connection.execute(
-            """SELECT a.id, a.chest_number, a.assigned_at,
+            """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number, a.assigned_at,
                       s.id AS student_id, s.pin_number, s.participant_name,
                       c.id AS college_id, c.college_code, c.name AS college_name,
                       e.id AS event_id, e.event_code, e.event_name, e.sport_type,
@@ -62,6 +69,7 @@ class ParticipantAssignmentRepository:
                JOIN colleges c ON c.id=s.college_id
                JOIN events e ON e.id=a.event_id
                JOIN competition_levels cl ON cl.id=a.competition_level_id
+               LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
                WHERE """ + " AND ".join(clauses) +
             " ORDER BY c.college_code, e.event_name, s.participant_name COLLATE NOCASE",
             params,
@@ -74,4 +82,6 @@ class ParticipantAssignmentRepository:
                WHERE id=? AND is_active=1""",
             (assignment_id,),
         )
+        if cursor.rowcount == 1:
+            self.connection.execute("DELETE FROM event_chest_numbers WHERE assignment_id=?", (assignment_id,))
         return cursor.rowcount == 1
