@@ -46,7 +46,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^0[1-9]$|^1[0-9]$|^2[0-9]$")
+        self.assertRegex(outcome["chest_number"], r"^010-KBD-(0[1-9]|1[0-9]|2[0-9])$")
         row = self.connection.execute(
             "SELECT chest_number FROM event_chest_numbers WHERE assignment_id=?",
             (outcome["assignment_id"],),
@@ -74,7 +74,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             student_id=self.student_id, event_id=second, competition_level="Regional"
         )
         for number in (one["chest_number"], two["chest_number"], other["chest_number"]):
-            self.assertRegex(number, r"^(0[1-9]|1[0-9]|2[0-9])$")
+            self.assertRegex(number, r"^010-(100M|200M)-(0[1-9]|1[0-9]|2[0-9])$")
         self.assertNotEqual(one["chest_number"], two["chest_number"])
     def test_gender_mismatch_is_blocked(self):
         event_id = self.create_event("100F", "100 Metres Women", category="Female")
@@ -118,7 +118,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertRegex(outcome["chest_number"], r"^010-KBD-(0[1-9]|1[0-9]|2[0-9])$")
 
     def test_college_event_capacity_includes_substitutes(self):
         event_id = self.connection.execute(
@@ -176,7 +176,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertRegex(state["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertRegex(state["chest_number"], r"^010-100M-(0[1-9]|1[0-9]|2[0-9])$")
 
     def test_state_relay_second_place_also_qualifies_for_state(self):
         event_id = self.connection.execute(
