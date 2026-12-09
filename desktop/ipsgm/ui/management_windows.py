@@ -114,9 +114,8 @@ class StudentManagementWindow(WorkspaceWindow):
         # The participant editor has several fields; keep it horizontally
         # scrollable on compact displays instead of letting controls overlap.
         form = ctk.CTkScrollableFrame(
-            self, orientation="horizontal", height=190)
+            self, orientation="horizontal", height=112)
         form.pack(fill="x", padx=20, pady=(0, 12))
-        self.college_var = tk.StringVar(value=next(iter(self.college_lookup), ""))
         self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number")
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Participant name")
         self.dob_entry = ctk.CTkEntry(form, placeholder_text="DOB (YYYY-MM-DD)")
@@ -124,16 +123,13 @@ class StudentManagementWindow(WorkspaceWindow):
         self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile")
         self.gender_var = tk.StringVar(value="Male")
 
-        ctk.CTkLabel(form, text="College").grid(row=0, column=0, sticky="w", padx=8, pady=(10, 2))
-        self.college_menu = ctk.CTkOptionMenu(form, values=list(self.college_lookup) or ["No colleges added"], variable=self.college_var, width=270, state="normal" if self.college_lookup else "disabled")
-        self.college_menu.grid(row=1, column=0, padx=8, pady=(0, 8), sticky="ew")
-        for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry), start=1):
+        for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry), start=0):
             widget.grid(row=1, column=col, padx=8, pady=(22, 8), sticky="ew")
-        self.branch_entry.grid(row=1, column=4, padx=8, pady=(22, 8), sticky="ew")
-        self.mobile_entry.grid(row=1, column=5, padx=8, pady=(22, 8), sticky="ew")
-        ctk.CTkLabel(form, text="Gender").grid(row=2, column=1, sticky="w", padx=8, pady=(0, 2))
-        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=3, column=1, padx=8, pady=(0, 8), sticky="w")
-        for col in range(6):
+        self.branch_entry.grid(row=1, column=3, padx=8, pady=(22, 8), sticky="ew")
+        self.mobile_entry.grid(row=1, column=4, padx=8, pady=(22, 8), sticky="ew")
+        ctk.CTkLabel(form, text="Gender").grid(row=2, column=0, sticky="w", padx=8, pady=(0, 2))
+        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=3, column=0, padx=8, pady=(0, 8), sticky="w")
+        for col in range(5):
             form.grid_columnconfigure(col, weight=1)
 
         actions = ctk.CTkFrame(self, fg_color="transparent")
@@ -191,9 +187,9 @@ class StudentManagementWindow(WorkspaceWindow):
             with get_connection() as connection:
                 service = StudentService(connection)
                 if self.selected_student_id is None:
-                    college_id = self.college_lookup.get(self.college_var.get())
+                    college_id = self.college_lookup.get(self.student_filter_var.get())
                     if college_id is None:
-                        raise ValueError("Select an active college.")
+                        raise ValueError("Choose a college in the list filter before adding a student.")
                     payload.update({"college_id": college_id, "pin_number": self.pin_entry.get()})
                     service.create_student(payload)
                     message = "Student record created."
@@ -219,10 +215,6 @@ class StudentManagementWindow(WorkspaceWindow):
             if row is None or not row["is_active"]:
                 return
             self.selected_student_id = student_id
-            self.college_var.set(next(
-                (label for label, value in self.college_lookup.items() if value == row["college_id"]),
-                self.college_var.get(),
-            ))
             self.pin_entry.configure(state="normal")
             self.pin_entry.delete(0, "end")
             self.pin_entry.insert(0, row["pin_number"])
@@ -736,7 +728,6 @@ class FeeSummaryWindow(WorkspaceWindow):
 
     def _build(self):
         ctk.CTkLabel(self, text="College Fee Summary", font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w", padx=20, pady=(18, 4))
-        ctk.CTkLabel(self, text="Participant fees are counted once per participant per level; participating faculty are charged per event.").pack(anchor="w", padx=20, pady=(0, 12))
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 10))
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
@@ -766,11 +757,6 @@ class FeeSummaryWindow(WorkspaceWindow):
             self.person_table.heading(key, text=label)
             self.person_table.column(key, width=width, minwidth=65)
         self.person_table.pack(fill="both", expand=True, padx=8, pady=8)
-        ctk.CTkLabel(
-            self,
-            text="The PDF provides free, unfurnished accommodation on request; room occupancy is for logistics and adds no fee. Officiating honorarium is a host expense, not a college fee.",
-            wraplength=840, text_color=("gray40", "gray70"),
-        ).pack(anchor="w", padx=20, pady=(0, 16))
 
     def _load_person_rows(self, college_id):
         level = self.level_var.get().upper()
