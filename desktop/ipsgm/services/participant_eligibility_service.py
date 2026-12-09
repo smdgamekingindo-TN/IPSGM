@@ -103,10 +103,6 @@ class ParticipantEligibilityService:
         else:
             reviews.append("Student status needs confirmation (regular student / industrial training in academic schedule).")
 
-        reviews.append(
-            "Participation history needs review: first-/second-/third-year repeat limits "
-            "require official interpretation and verified prior-edition records."
-        )
         if competition_level.strip().casefold() == "state":
             reviews.append(
                 "Regional-to-State qualification needs review because the official qualifying criteria "
