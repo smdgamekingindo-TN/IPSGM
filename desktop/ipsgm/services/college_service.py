@@ -75,3 +75,91 @@ class CollegeService:
         with get_connection() as connection:
             if not CollegeRepository(connection).deactivate(college_id):
                 raise ValueError("College was not found or is already inactive.")
+
+
+    def delete_college(self, college_id: int) -> None:
+        """Permanently delete a college and every operational record linked to it."""
+        with get_connection() as connection:
+            connection.execute("SAVEPOINT delete_college")
+            try:
+                college = connection.execute(
+                    "SELECT id FROM colleges WHERE id=?", (int(college_id),)
+                ).fetchone()
+                if college is None:
+                    raise ValueError("College was not found.")
+
+                tables = [
+                    row["name"] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                        "AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                ]
+                foreign_keys = {}
+                for table in tables:
+                    safe_table = table.replace('"', '""')
+                    foreign_keys[table] = connection.execute(
+                        f'PRAGMA foreign_key_list("{safe_table}")'
+                    ).fetchall()
+
+                deleted = set()
+
+                def delete_row(table: str, rowid: int) -> None:
+                    key = (table, int(rowid))
+                    if key in deleted:
+                        return
+                    deleted.add(key)
+                    safe_table = table.replace('"', '""')
+                    row = connection.execute(
+                        f'SELECT * FROM "{safe_table}" WHERE rowid=?', (int(rowid),)
+                    ).fetchone()
+                    if row is None:
+                        return
+                    parent_columns = {name for name in row.keys()}
+                    for child_table in tables:
+                        safe_child = child_table.replace('"', '""')
+                        for fk in foreign_keys[child_table]:
+                            if fk["table"] != table:
+                                continue
+                            parent_column = fk["to"] or "id"
+                            child_column = fk["from"]
+                            if parent_column not in parent_columns:
+                                continue
+                            value = row[parent_column]
+                            child_rows = connection.execute(
+                                f'SELECT rowid FROM "{safe_child}" WHERE "{child_column}"=?',
+                                (value,),
+                            ).fetchall()
+                            for child in child_rows:
+                                delete_row(child_table, child["rowid"])
+
+                    # Also cover legacy tables that store college_id without a
+                    # declared SQLite foreign key.
+                    if table == "colleges":
+                        for child_table in tables:
+                            if child_table == "colleges":
+                                continue
+                            safe_child = child_table.replace('"', '""')
+                            columns = {
+                                info["name"] for info in connection.execute(
+                                    f'PRAGMA table_info("{safe_child}")'
+                                ).fetchall()
+                            }
+                            if "college_id" not in columns:
+                                continue
+                            child_rows = connection.execute(
+                                f'SELECT rowid FROM "{safe_child}" WHERE college_id=?',
+                                (int(row["id"]),),
+                            ).fetchall()
+                            for child in child_rows:
+                                delete_row(child_table, child["rowid"])
+
+                    connection.execute(
+                        f'DELETE FROM "{safe_table}" WHERE rowid=?', (int(rowid),)
+                    )
+
+                delete_row("colleges", int(college_id))
+                connection.execute("RELEASE SAVEPOINT delete_college")
+            except Exception:
+                connection.execute("ROLLBACK TO SAVEPOINT delete_college")
+                connection.execute("RELEASE SAVEPOINT delete_college")
+                raise
