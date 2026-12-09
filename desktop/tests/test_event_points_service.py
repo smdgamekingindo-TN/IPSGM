@@ -79,6 +79,14 @@ class EventPointsServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot be negative"):
             self.service.record_score(assignment_id=assignment, points=-1)
 
+    def test_inactive_assignment_cannot_receive_a_result(self):
+        assignment = self.add_assignment(self.college_id, "game-b-kabaddi", "P04")
+        self.connection.execute(
+            "UPDATE event_assignments SET is_active=0 WHERE id=?", (assignment,)
+        )
+        with self.assertRaisesRegex(ValueError, "active participant assignment"):
+            self.service.record_result(assignment_id=assignment, place=1)
+
     def test_inactive_assignment_is_excluded_from_results_and_standings(self):
         assignment = self.add_assignment(self.college_id, "game-b-kabaddi", "P01")
         self.service.record_score(assignment_id=assignment, points=9)
