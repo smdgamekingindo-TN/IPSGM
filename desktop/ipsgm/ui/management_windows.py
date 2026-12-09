@@ -1630,19 +1630,20 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         ).pack(anchor="w", padx=20, pady=(0, 12))
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 10))
+        self.category_var = tk.StringVar(value="Sports")
         self.event_var = tk.StringVar()
         self.level_var = tk.StringVar(value="Regional")
-        with get_connection() as connection:
-            rows = EventService(connection).list_events()
-        self.events = {f'{row["event_code"]} · {row["event_name"]}': int(row["id"]) for row in rows}
-        event_values = list(self.events) or ["No events available"]
-        self.event_var.set(event_values[0])
+        ctk.CTkOptionMenu(
+            toolbar, values=["Sports", "Games"], variable=self.category_var,
+            width=120, command=lambda _v: self.refresh_event_options(),
+        ).pack(side="left")
+        self.events = {}
         self.event_menu = ctk.CTkOptionMenu(
-            toolbar, values=event_values, variable=self.event_var, width=330,
+            toolbar, values=["Loading events"], variable=self.event_var, width=300,
             command=lambda _v: self.refresh_candidates(),
-            state="normal" if self.events else "disabled",
         )
-        self.event_menu.pack(side="left")
+        self.event_menu.pack(side="left", padx=6)
+        self.refresh_event_options()
         ctk.CTkOptionMenu(
             toolbar, values=["Regional", "State"], variable=self.level_var,
             width=125, command=lambda _v: self.refresh_candidates(),
@@ -1671,6 +1672,17 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         vertical.pack(side="right", fill="y", padx=(0, 8), pady=(8, 0))
         horizontal.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
 
+    def refresh_event_options(self):
+        sport_type = "athletics" if self.category_var.get() == "Sports" else "games"
+        with get_connection() as connection:
+            rows = EventService(connection).list_events()
+        rows = [row for row in rows if str(row["sport_type"]).casefold() == sport_type]
+        self.events = {f'{row["event_code"]} · {row["event_name"]}': int(row["id"]) for row in rows}
+        values = list(self.events) or [f"No {self.category_var.get().lower()} events available"]
+        self.event_var.set(values[0])
+        self.event_menu.configure(values=values, state="normal" if self.events else "disabled")
+        self.refresh_candidates()
+
     def refresh_candidates(self):
         if not hasattr(self, "table"):
             return
@@ -1683,10 +1695,21 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
             level = self.level_var.get()
             with get_connection() as connection:
                 event = connection.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
-                students = StudentRepository(connection).list()
                 service = ParticipantAssignmentService(connection)
                 assignments = service.list_assignments(event_id=event_id, competition_level=level)
                 assigned = {int(row["student_id"]): row for row in assignments}
+                # Only show students whose imported workbook explicitly selected
+                # this event. Existing assignments remain visible even if their
+                # original import preference was created before preference linking.
+                preference_rows = connection.execute(
+                    """SELECT DISTINCT student_id FROM participant_event_preferences
+                       WHERE event_id=? AND match_status IN ('MATCHED', 'ASSIGNED')""",
+                    (event_id,),
+                ).fetchall()
+                candidate_ids = {int(row["student_id"]) for row in preference_rows}
+                candidate_ids.update(assigned)
+                all_students = StudentRepository(connection).list()
+                students = [row for row in all_students if int(row["id"]) in candidate_ids]
                 eligible_count = 0
                 for student in students:
                     student_id = int(student["id"])
@@ -1712,7 +1735,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                         f'{student["college_code"]} · {student["college_name"]}',
                         event["event_name"], level, chest, status,
                     ))
-            self.status.configure(text=f"{len(students)} active students · {len(assigned)} already allocated · {eligible_count} ready")
+            self.status.configure(text=f"{self.category_var.get()} · {len(students)} students selected this event · {len(assigned)} already allocated · {eligible_count} ready")
         except Exception as exc:
             messagebox.showerror("Allocator refresh failed", str(exc), parent=self)
 
