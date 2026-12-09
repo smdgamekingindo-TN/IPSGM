@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, datetime
 import re
 from typing import Any, Iterable
 
@@ -13,7 +14,23 @@ class EligibilityRules:
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
-    version: str = "IPSGM-2026-27-guidelines-v5"
+    version: str = "IPSGM-2026-27-guidelines-v6"
+
+
+def _date_of_birth(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    for pattern in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(raw, pattern).date()
+        except ValueError:
+            continue
+    raise ValueError("Date of birth must use YYYY-MM-DD, DD/MM/YYYY or DD-MM-YYYY.")
 
 
 def _pin_admission_year(pin_number: Any) -> int | None:
@@ -39,6 +56,30 @@ class ParticipantEligibilityService:
         errors: list[str] = []
         reviews: list[str] = []
         passed: list[str] = []
+
+        reference_date = date(self.rules.current_ipsm_year, 1, 1)
+        try:
+            dob = _date_of_birth(student.get("date_of_birth"))
+            if dob is None:
+                reviews.append("Date of birth is missing; age eligibility needs manual verification.")
+            elif dob > reference_date:
+                errors.append(
+                    f"Date of birth {dob.isoformat()} is after the official reference date {reference_date.isoformat()}."
+                )
+            else:
+                age = reference_date.year - dob.year - (
+                    (reference_date.month, reference_date.day) < (dob.month, dob.day)
+                )
+                if age >= 21:
+                    errors.append(
+                        f"Age condition failed: student is {age} on {reference_date.isoformat()}; participants must be under 21."
+                    )
+                else:
+                    passed.append(
+                        f"Age condition passed: student is {age} on {reference_date.isoformat()} (under 21)."
+                    )
+        except ValueError as exc:
+            errors.append(f"Invalid date of birth: {exc}")
 
         admission_year = _pin_admission_year(student.get("pin_number"))
         first_year = self.rules.current_ipsm_year - 2
@@ -127,6 +168,6 @@ class ParticipantEligibilityService:
         return {
             "status": status, "errors": errors, "reviews": reviews, "passed": passed,
             "rule_version": self.rules.version, "ipsm_year": self.rules.current_ipsm_year,
-            "reference_date": f"{self.rules.current_ipsm_year}-01-01",
+            "reference_date": reference_date.isoformat(),
             "competition_level": competition_level,
         }
