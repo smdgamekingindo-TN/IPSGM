@@ -154,13 +154,10 @@ class StaffService:
             return []
         normalized_gender = self._normalize_gender(gender)
         rows = self.list_staff_events(normalized_gender)
-        # Plain racket-sport labels mean both official variants.
+        # A plain racket-sport label defaults to Singles. Doubles must be
+        # explicitly named in the workbook.
         if normalized in {"badminton", "tabletennis"}:
-            return [
-                row for row in rows
-                if self._normalize_event_label(row["event_name"]).startswith(normalized)
-                and self._normalize_event_label(row["event_name"]).endswith(("singles", "doubles"))
-            ]
+            normalized += "singles"
         canonical = self._staff_event_alias(label) or normalized
         matches = [
             row for row in rows
