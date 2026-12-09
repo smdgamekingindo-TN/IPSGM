@@ -218,6 +218,134 @@ class StaffService:
         )
         return int(cursor.lastrowid)
 
+    def list_staff_assignments(
+        self, *, staff_event_id: int | None = None,
+        competition_level: str | None = None,
+    ):
+        sql = """SELECT a.id AS assignment_id, a.staff_id, a.staff_event_id,
+                        cl.code AS level_code, s.staff_code, s.full_name,
+                        s.gender, s.staff_category, s.approval_status,
+                        s.is_active, s.college_id, c.college_code,
+                        c.name AS college_name, e.event_name, e.event_code,
+                        e.chest_short_code, cn.chest_number
+                 FROM staff_event_assignments a
+                 JOIN staff_members s ON s.id=a.staff_id
+                 JOIN colleges c ON c.id=s.college_id
+                 JOIN staff_events e ON e.id=a.staff_event_id
+                 JOIN competition_levels cl ON cl.id=a.competition_level_id
+                 LEFT JOIN staff_event_chest_numbers cn ON cn.assignment_id=a.id
+                 WHERE s.is_active=1 AND c.is_active=1 AND e.is_active=1"""
+        params: list[Any] = []
+        if staff_event_id is not None:
+            sql += " AND a.staff_event_id=?"
+            params.append(int(staff_event_id))
+        if competition_level:
+            code = str(competition_level).strip().upper()
+            if code not in {"REGIONAL", "STATE"}:
+                raise ValueError("Competition level must be Regional or State.")
+            sql += " AND cl.code=?"
+            params.append(code)
+        sql += " ORDER BY c.college_code, s.full_name COLLATE NOCASE"
+        return self.connection.execute(sql, params).fetchall()
+
+    def _next_staff_chest_number(
+        self, college_code: str, event_short_name: str,
+        college_id: int, staff_event_id: int, level_id: int,
+    ) -> str:
+        used = {
+            str(row["chest_number"]).rsplit("-", 1)[-1]
+            for row in self.connection.execute(
+                """SELECT chest_number FROM staff_event_chest_numbers
+                   WHERE college_id=? AND staff_event_id=? AND competition_level_id=?""",
+                (college_id, staff_event_id, level_id),
+            ).fetchall()
+        }
+        available = [f"{number:02d}" for number in range(1, 30) if f"{number:02d}" not in used]
+        if not available:
+            raise ValueError("All staff chest numbers 01–29 are allocated for this college, event and level.")
+        college_part = re.sub(r"[^A-Za-z0-9]", "", str(college_code)).upper()
+        event_part = re.sub(r"[^A-Za-z0-9]", "", str(event_short_name or "STAFF"))
+        event_part = re.sub(r"^STAFF", "", event_part, flags=re.IGNORECASE).upper() or "STAFF"
+        if not college_part:
+            raise ValueError("College code is required for staff chest-number generation.")
+        return f"{college_part}-{event_part}-{secrets.choice(available)}"
+
+    def issue_chest_number(self, assignment_id: int) -> dict[str, Any]:
+        """Issue a unique chest number to approved participating faculty."""
+        self.connection.execute("SAVEPOINT issue_staff_chest")
+        try:
+            row = self.connection.execute(
+                """SELECT a.id AS assignment_id, a.staff_id, a.staff_event_id,
+                          a.competition_level_id, s.college_id, s.approval_status,
+                          s.is_active, s.staff_category, c.college_code,
+                          e.chest_short_code, e.event_code
+                   FROM staff_event_assignments a
+                   JOIN staff_members s ON s.id=a.staff_id
+                   JOIN colleges c ON c.id=s.college_id
+                   JOIN staff_events e ON e.id=a.staff_event_id
+                   WHERE a.id=? AND s.is_active=1 AND c.is_active=1 AND e.is_active=1""",
+                (int(assignment_id),),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Active staff event assignment not found.")
+            if row["approval_status"] != "APPROVED":
+                raise ValueError("Staff approval is required before issuing a chest number.")
+            if row["staff_category"] != "PARTICIPATING_FACULTY":
+                raise ValueError("Only participating faculty can receive event chest numbers.")
+            existing = self.connection.execute(
+                "SELECT chest_number FROM staff_event_chest_numbers WHERE assignment_id=?",
+                (int(assignment_id),),
+            ).fetchone()
+            if existing:
+                self.connection.execute("RELEASE SAVEPOINT issue_staff_chest")
+                return {"assignment_id": int(assignment_id), "chest_number": existing["chest_number"]}
+            level = self.connection.execute(
+                "SELECT code FROM competition_levels WHERE id=?",
+                (int(row["competition_level_id"]),),
+            ).fetchone()
+            level_code = str(level["code"]).upper()
+            required = self.connection.execute(
+                "SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'"
+            ).fetchone()
+            event_count = int(self.connection.execute(
+                """SELECT COUNT(*) FROM staff_event_assignments a
+                   JOIN staff_members s ON s.id=a.staff_id
+                   WHERE s.college_id=? AND s.is_active=1
+                     AND s.staff_category='PARTICIPATING_FACULTY'
+                     AND s.approval_status='APPROVED'
+                     AND a.competition_level_id=?""",
+                (int(row["college_id"]), int(row["competition_level_id"])),
+            ).fetchone()[0])
+            paid = int(self.connection.execute(
+                """SELECT COALESCE(SUM(amount_paise),0) FROM payment_records
+                   WHERE college_id=? AND charge_code='FACULTY_EVENT' AND level_code=?""",
+                (int(row["college_id"]), level_code),
+            ).fetchone()[0])
+            required_total = event_count * int(required["amount_paise"]) if required else 0
+            if required is None or paid < required_total:
+                raise ValueError(
+                    f"Full participating-faculty event fee must be paid for {level_code.title()} "
+                    f"(₹{required_total / 100:,.2f} required, ₹{paid / 100:,.2f} paid)."
+                )
+            chest = self._next_staff_chest_number(
+                row["college_code"], row["chest_short_code"] or row["event_code"],
+                int(row["college_id"]), int(row["staff_event_id"]),
+                int(row["competition_level_id"]),
+            )
+            self.connection.execute(
+                """INSERT INTO staff_event_chest_numbers
+                   (assignment_id,college_id,staff_event_id,competition_level_id,chest_number)
+                   VALUES (?,?,?,?,?)""",
+                (int(assignment_id), int(row["college_id"]), int(row["staff_event_id"]),
+                 int(row["competition_level_id"]), chest),
+            )
+            self.connection.execute("RELEASE SAVEPOINT issue_staff_chest")
+            return {"assignment_id": int(assignment_id), "chest_number": chest}
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT issue_staff_chest")
+            self.connection.execute("RELEASE SAVEPOINT issue_staff_chest")
+            raise
+
     def update_staff(self, staff_id: int, *, college_id: int, full_name: str,
                      staff_category: str, gender: str | None = None,
                      staff_code: str | None = None, designation: str | None = None,
