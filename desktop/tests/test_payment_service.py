@@ -31,6 +31,7 @@ class PaymentServiceTests(unittest.TestCase):
                VALUES (?,'PIN-001','Student One','Male','2007-05-01',1,0,0)""",
             (self.college_id,),
         ).lastrowid
+        self.connection.execute("UPDATE students SET approval_status='APPROVED' WHERE id=?", (student_id,))
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
         ).fetchone()["id"]
