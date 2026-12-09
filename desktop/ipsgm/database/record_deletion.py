@@ -42,12 +42,12 @@ def delete_record_tree(
             )
         ]
 
-    if table_name not in quoted_tables or primary_key not in {
-        column["name"]
-        for column in connection.execute(
-            f"PRAGMA table_info({quoted_tables.get(table_name, '"missing"')})"
-        ).fetchall()
-    }:
+    if table_name not in quoted_tables:
+        raise ValueError(f"Unknown deletion target table: {table_name}")
+    target_columns = connection.execute(
+        f"PRAGMA table_info({quoted_tables[table_name]})"
+    ).fetchall()
+    if primary_key not in {column["name"] for column in target_columns}:
         raise ValueError(f"Unknown deletion target: {table_name}.{primary_key}")
 
     deleted: set[tuple[str, tuple[Any, ...]]] = set()
