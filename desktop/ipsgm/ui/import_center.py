@@ -254,11 +254,19 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     normalized_category = "PARTICIPATING_FACULTY"
                 else:
                     normalized_category = "OFFICIATING"
+                raw_gender = str(_value(row, "gender") or "").strip().casefold()
+                normalized_gender = {
+                    "m": "Male", "male": "Male", "men": "Male", "boy": "Male",
+                    "f": "Female", "female": "Female", "women": "Female", "girl": "Female",
+                    "other": "Other",
+                }.get(raw_gender)
+                if raw_gender and normalized_gender is None:
+                    raise ValueError(f"Row {row_number}: Gender must be Male, Female or Other.")
                 staff_id = service.create_staff(
                     college_id=college_id,
                     full_name=str(name),
                     staff_code=str(staff_code).strip() if staff_code else None,
-                    gender=str(_value(row, "gender") or "").title() or None,
+                    gender=normalized_gender,
                     designation=str(_value(row, "designation") or "") or None,
                     mobile=str(_value(row, "mobile", "phone") or "") or None,
                     staff_category=normalized_category,
@@ -281,7 +289,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     }
                     seen_event_ids = set()
                     for token in tokens:
-                        event = service.find_staff_event(token, str(_value(row, "gender") or "").title())
+                        event = service.find_staff_event(token, normalized_gender)
                         if event is None:
                             raise ValueError(
                                 f"Row {row_number}: staff game '{token}' does not match one official staff game. "
