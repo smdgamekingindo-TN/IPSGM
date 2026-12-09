@@ -92,6 +92,61 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(row["college_id"], self.college_id)
         self.assertEqual(row["regular_student"], 1)
 
+    def add_event_preference(self, student_id, event_id, *, batch_id="ATHLETICS-IMPORT"):
+        self.connection.execute(
+            """INSERT OR IGNORE INTO import_batches
+               (id,college_id,source_file,source_sheet,status,total_rows,inserted_rows)
+               VALUES (?,?,'students.xlsx','Students','COMPLETED',1,1)""",
+            (batch_id, self.college_id),
+        )
+        event = self.connection.execute(
+            "SELECT event_name FROM events WHERE id=?", (event_id,)
+        ).fetchone()
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id,import_batch_id,source_event_name,event_id,match_status)
+               VALUES (?,?,?,?, 'MATCHED')""",
+            (student_id, batch_id, event["event_name"], event_id),
+        )
+
+    def test_approval_enforces_two_student_college_limit_for_athletics_event(self):
+        event_id = self.create_event("ath-b-100m", "100 Metres", "track", "Male")
+        self.connection.execute(
+            "INSERT INTO event_participation_limits (event_id,max_on_field,max_substitutes,source_page) VALUES (?,2,0,8)",
+            (event_id,),
+        )
+        students = [
+            self.create_student(
+                pin_number=f"26010-CM-{index:03d}",
+                participant_name=f"Athlete {index}",
+            )
+            for index in range(1, 4)
+        ]
+        for student_id in students:
+            self.add_event_preference(student_id, event_id)
+        self.assertTrue(self.service.approve_student(students[0], "Regional"))
+        self.assertTrue(self.service.approve_student(students[1], "Regional"))
+        with self.assertRaisesRegex(ValueError, "College event capacity exceeded"):
+            self.service.approve_student(students[2], "Regional")
+        status = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (students[2],)
+        ).fetchone()["approval_status"]
+        self.assertEqual(status, "PENDING")
+
+    def test_approval_applies_boys_athletics_track_and_field_limits_to_imported_choices(self):
+        student_id = self.create_student()
+        event_specs = [
+            ("ath-b-t1", "Track 1", "track"),
+            ("ath-b-t2", "Track 2", "track"),
+            ("ath-b-t3", "Track 3", "track"),
+            ("ath-b-t4", "Track 4", "track"),
+        ]
+        for code, name, event_type in event_specs:
+            event_id = self.create_event(code, name, event_type, "Male")
+            self.add_event_preference(student_id, event_id, batch_id=f"IMPORT-{code}")
+        with self.assertRaisesRegex(ValueError, "track events; maximum is 3"):
+            self.service.approve_student(student_id, "Regional")
+
     def test_valid_regular_student_can_be_approved(self):
         student_id = self.create_student()
         self.assertTrue(self.service.approve_student(student_id))
