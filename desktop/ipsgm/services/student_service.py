@@ -4,6 +4,7 @@ import json
 import sqlite3
 from typing import Any
 
+from ipsgm.database.record_deletion import delete_record_tree
 from ipsgm.repositories.participant_assignment_repository import ParticipantAssignmentRepository
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService
@@ -173,7 +174,7 @@ class StudentService:
             raise ValueError("Active student record not found.")
         return True
 
-    def deactivate_student(self, student_id: int) -> bool:
-        if not self.students.deactivate(student_id):
-            raise ValueError("Active student record not found.")
+    def delete_student(self, student_id: int) -> bool:
+        if not delete_record_tree(self.connection, "students", "id", int(student_id)):
+            raise ValueError("Student record not found.")
         return True
