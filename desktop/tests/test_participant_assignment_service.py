@@ -27,6 +27,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
                VALUES (?, '26010-CM-001', 'Student One', 'Male', '2007-05-01', 1, 0, 0)""",
             (self.college_id,),
         ).lastrowid
+        self.connection.execute("UPDATE students SET approval_status='APPROVED' WHERE id=?", (self.student_id,))
         self.events = EventService(self.connection)
         self.assignments = ParticipantAssignmentService(self.connection)
 
@@ -45,32 +46,36 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^010-KBD-\d{4}$")
+        self.assertRegex(outcome["chest_number"], r"^0[1-9]$|^1[0-9]$|^2[0-9]$")
         row = self.connection.execute(
             "SELECT chest_number FROM event_assignments WHERE id=?",
             (outcome["assignment_id"],),
         ).fetchone()
         self.assertEqual(row["chest_number"], outcome["chest_number"])
 
-    def test_chest_numbers_are_random_and_unique_per_college_and_event(self):
+    def test_chest_numbers_are_two_digit_and_unique_per_event_level(self):
         first = self.create_event("100M", "100 Metres")
         second = self.create_event("200M", "200 Metres")
+        second_student = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, date_of_birth,
+                regular_student, industrial_training, industrial_training_in_academic_schedule,
+                approval_status)
+               VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0, 'APPROVED')""",
+            (self.college_id,),
+        ).lastrowid
         one = self.assignments.assign(
             student_id=self.student_id, event_id=first, competition_level="Regional"
         )
-        self.assignments.unassign(one["assignment_id"])
         two = self.assignments.assign(
-            student_id=self.student_id, event_id=first, competition_level="Regional"
+            student_id=second_student, event_id=first, competition_level="Regional"
         )
         other = self.assignments.assign(
             student_id=self.student_id, event_id=second, competition_level="Regional"
         )
-        self.assertRegex(one["chest_number"], r"^010-100M-\d{4}$")
-        self.assertRegex(two["chest_number"], r"^010-100M-\d{4}$")
-        self.assertRegex(other["chest_number"], r"^010-200M-\d{4}$")
+        for number in (one["chest_number"], two["chest_number"], other["chest_number"]):
+            self.assertRegex(number, r"^(0[1-9]|1[0-9]|2[0-9])$")
         self.assertNotEqual(one["chest_number"], two["chest_number"])
-        self.assertEqual(len({one["chest_number"], two["chest_number"], other["chest_number"]}), 3)
-
     def test_gender_mismatch_is_blocked(self):
         event_id = self.create_event("100F", "100 Metres Women", category="Female")
         with self.assertRaisesRegex(ValueError, "gender does not match"):
@@ -113,7 +118,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^010-KBD-\d{4}$")
+        self.assertRegex(outcome["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
 
     def test_college_event_capacity_includes_substitutes(self):
         event_id = self.connection.execute(
