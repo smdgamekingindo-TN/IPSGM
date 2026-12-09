@@ -74,6 +74,16 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(standings[1]["college_id"], self.other_college_id)
         self.assertEqual(standings[1]["total_points"], 15)
 
+    def test_college_standings_filters_individual_and_relay_groups(self):
+        individual = self.add_assignment(self.college_id, "ath-b-100m", "P01")
+        relay = self.add_assignment(self.college_id, "ath-b-100x4", "P02")
+        self.service.record_score(assignment_id=individual, points=5)
+        self.service.record_score(assignment_id=relay, points=8)
+        individual_rows = self.service.college_standings(event_group="INDIVIDUAL")
+        relay_rows = self.service.college_standings(event_group="RELAY")
+        self.assertEqual(individual_rows[0]["total_points"], 5)
+        self.assertEqual(relay_rows[0]["total_points"], 8)
+
     def test_negative_points_are_rejected(self):
         assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
         with self.assertRaisesRegex(ValueError, "cannot be negative"):
