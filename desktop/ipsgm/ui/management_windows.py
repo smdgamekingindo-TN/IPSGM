@@ -769,25 +769,27 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, c.name AS college_name,
+                          s.mobile, c.name AS college_name, COUNT(a.id) AS event_count,
                           GROUP_CONCAT(CASE WHEN e.sport_type='athletics' THEN e.event_name END, ', ') AS sports,
                           GROUP_CONCAT(CASE WHEN e.sport_type='games' THEN e.event_name END, ', ') AS games
-                   FROM event_assignments a JOIN students s ON s.id=a.student_id
-                   JOIN colleges c ON c.id=s.college_id JOIN events e ON e.id=a.event_id
-                   WHERE s.college_id=? AND s.is_active=1 AND a.is_active=1 AND a.competition_level_id=?
+                   FROM students s JOIN colleges c ON c.id=s.college_id
+                   LEFT JOIN event_assignments a ON a.student_id=s.id AND a.is_active=1 AND a.competition_level_id=?
+                   LEFT JOIN events e ON e.id=a.event_id
+                   WHERE s.college_id=? AND s.is_active=1
                    GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
-                (college_id, level_id),
+                (level_id, college_id),
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
                           f.full_name AS person_name, f.mobile, c.name AS college_name,
                           COUNT(*) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
-                   FROM staff_event_assignments a JOIN staff_members f ON f.id=a.staff_id
-                   JOIN colleges c ON c.id=f.college_id JOIN staff_events e ON e.id=a.staff_event_id
-                   WHERE f.college_id=? AND f.is_active=1 AND f.staff_category='PARTICIPATING_FACULTY'
-                     AND a.competition_level_id=?
+                   FROM staff_members f JOIN colleges c ON c.id=f.college_id
+                   LEFT JOIN staff_event_assignments a ON a.staff_id=f.id AND a.competition_level_id=?
+                   LEFT JOIN staff_events e ON e.id=a.staff_event_id
+                   WHERE f.college_id=? AND f.is_active=1
+                     AND f.staff_category='PARTICIPATING_FACULTY'
                    GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
-                (college_id, level_id),
+                (level_id, college_id),
             ).fetchall()
             payment_rows = connection.execute(
                 "SELECT notes FROM payment_records WHERE college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'",
@@ -801,7 +803,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
-                "sports": row["sports"] or "—", "games": row["games"] or "—", "amount": student_rate,
+                "sports": row["sports"] or "—", "games": row["games"] or "—", "amount": student_rate if int(row["event_count"]) else 0,
                 "marker": marker, "paid": marker in paid_markers,
             })
         for row in staff:
