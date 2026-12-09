@@ -58,10 +58,19 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         self.assertEqual(result["status"], "INELIGIBLE")
         self.assertTrue(any("must be under 21" in item for item in result["errors"]))
 
-    def test_participation_history_requires_review_until_rule_is_confirmed(self):
+    def test_valid_regular_student_is_eligible_without_global_history_warning(self):
         result = self.service.evaluate(self.student(), "Regional")
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertEqual(result["reviews"], [])
+
+    def test_missing_student_status_requires_review(self):
+        result = self.service.evaluate(
+            self.student(regular_student=None, industrial_training=None,
+                         industrial_training_in_academic_schedule=None),
+            "Regional",
+        )
         self.assertEqual(result["status"], "NEEDS_REVIEW")
-        self.assertTrue(any("Participation history needs review" in item for item in result["reviews"]))
+        self.assertTrue(any("Student status needs confirmation" in item for item in result["reviews"]))
 
     def test_missing_date_of_birth_requires_manual_review(self):
         result = self.service.evaluate(self.student(date_of_birth=None), "Regional")
