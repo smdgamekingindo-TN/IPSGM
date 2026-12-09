@@ -105,7 +105,8 @@ class FeeCalculationServiceTests(unittest.TestCase):
             competition_level="Regional",
             officiating_faculty_days={self.officiating_id: 2},
         )
-        self.assertEqual(result["accommodation_bed_days"], 15)
+        # Accommodation is free and the legacy bed-day metric is no longer tracked.
+        self.assertEqual(result["accommodation_bed_days"], 0)
         self.assertEqual(result["accommodation_charge"], 0)
         self.assertEqual(result["level_dues"], 400.0)
         self.assertEqual(result["host_expense_total"], 1000.0)
