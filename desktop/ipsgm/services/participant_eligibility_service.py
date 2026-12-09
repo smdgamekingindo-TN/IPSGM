@@ -10,7 +10,7 @@ from typing import Any, Iterable
 class EligibilityRules:
     current_ipsm_year: int = 2026
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
-        "Male": {"track": 3, "field": 3},
+        "Male": {"track": 3, "field": 2},
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
@@ -169,8 +169,6 @@ class ParticipantEligibilityService:
                 errors.append(f"{gender} athletics total exceeded: {total}; maximum is {total_limit}.")
             else:
                 passed.append(f"{gender} athletics total is within limit ({total}/{total_limit}).")
-            if total and gender == "Male" and (counts["track"], counts["field"]) not in ((3, 2), (2, 3)):
-                reviews.append(f"Male athletics participation must use an allowed track/field combination: 3 track + 2 field or 2 track + 3 field; currently {counts['track']} track and {counts['field']} field.")
             if unknown:
                 reviews.append("Athletics event type must be classified as track or field: " + ", ".join(unknown))
 
