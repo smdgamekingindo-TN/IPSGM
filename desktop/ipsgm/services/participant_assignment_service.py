@@ -150,8 +150,8 @@ class ParticipantAssignmentService:
             assigned_count = self.connection.execute(
                 """SELECT COUNT(*) FROM event_assignments a
                    JOIN students s ON s.id=a.student_id
-                   WHERE s.college_id=? AND s.gender=? AND a.event_id=?
-                     AND a.competition_level_id=? AND a.is_active=1""",
+                   WHERE s.college_id=? AND s.gender=? AND s.is_active=1
+                     AND a.event_id=? AND a.competition_level_id=? AND a.is_active=1""",
                 (student["college_id"], student["gender"], event_id, level_id),
             ).fetchone()[0]
             event_capacity = int(event_limit["max_on_field"]) + int(event_limit["max_substitutes"])
@@ -175,7 +175,7 @@ class ParticipantAssignmentService:
                     """SELECT COUNT(*) FROM event_assignments a
                        JOIN students s ON s.id=a.student_id
                        JOIN events e ON e.id=a.event_id
-                       WHERE s.college_id=? AND s.gender=?
+                       WHERE s.college_id=? AND s.gender=? AND s.is_active=1
                          AND a.competition_level_id=? AND a.is_active=1
                          AND e.sport_type='athletics'
                          AND CASE
