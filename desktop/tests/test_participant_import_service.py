@@ -43,6 +43,26 @@ class ParticipantImportServiceTests(unittest.TestCase):
         batches = self.connection.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0]
         self.assertEqual(students, 2)
         self.assertEqual(batches, 1)
+        status = self.connection.execute(
+            "SELECT regular_student, industrial_training, industrial_training_in_academic_schedule FROM students WHERE pin_number='26010-CM-001'"
+        ).fetchone()
+        self.assertEqual(tuple(status), (1, 0, 0))
+
+    def test_import_preserves_explicit_industrial_training_status(self):
+        row = self.record("26010-CM-003", "Industrial Trainee")
+        row.update({
+            "regular_student": "No",
+            "industrial_training": "Yes",
+            "industrial_training_in_academic_schedule": "Yes",
+        })
+        self.service.import_records(
+            college_id=self.college_id, source_file="college.xlsx",
+            source_sheet="Students", records=[row],
+        )
+        status = self.connection.execute(
+            "SELECT regular_student, industrial_training, industrial_training_in_academic_schedule FROM students WHERE pin_number='26010-CM-003'"
+        ).fetchone()
+        self.assertEqual(tuple(status), (0, 1, 1))
 
     def test_pin_whitespace_is_normalized_before_insert(self):
         result = self.service.import_records(
