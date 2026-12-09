@@ -14,17 +14,65 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         value = {
             "participant_name": "Student One",
             "pin_number": "26010-CM-053",
-            "date_of_birth": "1980-01-01",
+            "date_of_birth": "2007-01-01",
             "gender": "Male",
             "regular_student": True,
         }
         value.update(overrides)
         return value
 
-    def test_age_is_not_an_eligibility_rule_in_the_guidelines(self):
+    def test_age_under_21_on_commencement_date_is_eligible(self):
+        result = self.service.evaluate(self.student(date_of_birth="2005-06-02"), "Regional")
+        self.assertFalse(any("Age" in item for item in result["errors"]))
+        self.assertTrue(any("under 21" in item for item in result["passed"]))
+
+    def test_age_21_on_commencement_date_is_ineligible(self):
+        result = self.service.evaluate(self.student(date_of_birth="2005-06-01"), "Regional")
+        self.assertEqual(result["status"], "INELIGIBLE")
+        self.assertTrue(any("must be under 21" in item for item in result["errors"]))
+
+    def test_missing_or_invalid_dob_is_ineligible(self):
+        result = self.service.evaluate(self.student(date_of_birth=""), "Regional")
+        self.assertEqual(result["status"], "INELIGIBLE")
+        self.assertTrue(any("Date of birth" in item for item in result["errors"]))
+
+    def test_participation_history_limit_by_current_study_year(self):
+        first_year = self.service.evaluate(
+            self.student(pin_number="26010CM001"), "Regional",
+            participation_history_count=3, participation_history_verified=True,
+        )
+        second_year = self.service.evaluate(
+            self.student(pin_number="25010-CM-001"), "Regional",
+            participation_history_count=2, participation_history_verified=True,
+        )
+        third_year = self.service.evaluate(
+            self.student(pin_number="24010-CM-001"), "Regional",
+            participation_history_count=1, participation_history_verified=True,
+        )
+        for result in (first_year, second_year, third_year):
+            self.assertEqual(result["status"], "INELIGIBLE")
+            self.assertTrue(any("Participation history limit reached" in e for e in result["errors"]))
+
+    def test_unverified_participation_history_requires_review(self):
         result = self.service.evaluate(self.student(), "Regional")
-        self.assertNotEqual(result["status"], "INELIGIBLE")
-        self.assertFalse(any("Age" in item for item in result["errors"] + result["passed"]))
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertTrue(any("history has not been verified" in item for item in result["reviews"]))
+
+    def test_gender_mismatch_is_ineligible_during_eligibility_check(self):
+        result = self.service.evaluate(
+            self.student(gender="Female"), "Regional",
+            [{"event_id": 3, "event_name": "Boys Kabaddi", "gender_category": "Male", "sport_type": "games"}],
+        )
+        self.assertEqual(result["status"], "INELIGIBLE")
+        self.assertTrue(any("Gender mismatch" in item for item in result["errors"]))
+
+    def test_college_event_roster_capacity_is_checked(self):
+        result = self.service.evaluate(
+            self.student(), "Regional",
+            college_event_counts={12: {"assigned": 13, "capacity": 12}},
+        )
+        self.assertEqual(result["status"], "INELIGIBLE")
+        self.assertTrue(any("College event capacity exceeded" in item for item in result["errors"]))
 
     def test_pin_cohorts_2024_2025_2026_are_eligible_for_2026_ipsm(self):
         for pin in ("24010-CM-053", "25010-CM-053", "26010CS053"):
