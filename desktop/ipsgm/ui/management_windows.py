@@ -456,6 +456,10 @@ class StudentManagementWindow(WorkspaceWindow):
                     result = service.evaluate_eligibility(student_id, self.level_var.get())
                     counts[result["status"]] = counts.get(result["status"], 0) + 1
                     results.append(f"{row['pin_number']} — {row['participant_name']}: {result['status']}")
+                    for reason in result.get("errors", []):
+                        results.append(f"    FAIL: {reason}")
+                    for reason in result.get("reviews", []):
+                        results.append(f"    REVIEW: {reason}")
             summary = (
                 f"Checked {len(results)} visible participant(s) for {self.level_var.get()} level.\n"
                 f"Eligible: {counts['ELIGIBLE']} | Ineligible: {counts['INELIGIBLE']} | "
