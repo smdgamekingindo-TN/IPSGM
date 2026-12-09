@@ -443,7 +443,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     ).grid(row=21, column=0, columnspan=3, sticky="w", padx=6, pady=(6, 2))
                 target.grid_columnconfigure(0, weight=1)
 
-            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var, include=include):
+            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var, include=include, level=level_frame):
                 reverse = {label: key for key, label in DATASET_LABELS.items()}
                 kind = reverse.get(value, "unknown")
                 if self.expected_dataset and kind not in {self.expected_dataset, "unknown"}:
@@ -451,9 +451,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     type_variable.set(DATASET_LABELS[kind])
                 current["dataset_type"] = kind
                 if kind == "staff":
-                    level_frame.grid(row=1, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 4))
+                    level.grid(row=1, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 4))
                 else:
-                    level_frame.grid_remove()
+                    level.grid_remove()
                 fallback = LocalMappingAssistant._fallback_sheet_analysis(
                     current["sheet"]["source_columns"], dataset_type=kind)
                 current["mappings"] = fallback["mappings"]
