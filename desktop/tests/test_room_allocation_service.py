@@ -38,6 +38,29 @@ class RoomAllocationServiceTests(unittest.TestCase):
                 "regular_student": True,
             })
 
+    def test_allocate_college_counts_students_and_staff_together(self):
+        self.add_students(3)
+        for index in range(2):
+            self.connection.execute(
+                """INSERT INTO staff_members
+                   (college_id, staff_code, full_name, staff_category)
+                   VALUES (?, ?, ?, 'PARTICIPATING_FACULTY')""",
+                (self.other_college_id, f"F{index+1}", f"Faculty {index+1}"),
+            )
+        self.service.create_room(
+            host_college_id=self.college_id, room_number="M-01", student_capacity=4
+        )
+        outcome = self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        self.assertEqual(outcome["student_count"], 3)
+        self.assertEqual(outcome["staff_count"], 2)
+        self.assertEqual(outcome["required_participants"], 5)
+        self.assertEqual(outcome["total_allocated_students"], 4)
+        self.assertEqual(outcome["remaining_students"], 1)
+
     def test_room_student_capacity_is_shared_across_college_allocations(self):
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="A-101", student_capacity=10
