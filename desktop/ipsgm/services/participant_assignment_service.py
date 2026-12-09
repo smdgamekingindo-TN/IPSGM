@@ -114,6 +114,7 @@ class ParticipantAssignmentService:
                      AND regional_assignment.competition_level_id=?
                      AND regional_assignment.is_active=1
                      AND regional_student.is_active=1
+                     AND rr.placement_confirmed=1
                    ORDER BY rr.place LIMIT 1""",
                 (student_id, event_id, int(regional_level["id"])),
             ).fetchone()
