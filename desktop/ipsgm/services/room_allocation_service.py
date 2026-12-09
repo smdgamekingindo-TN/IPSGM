@@ -79,13 +79,18 @@ class RoomAllocationService:
         return self.connection.execute(
             """SELECT r.id, r.room_number, r.capacity, r.room_type,
                       h.name AS host_college,
-                      COUNT(DISTINCT a.id) AS allocation_count,
-                      COALESCE(SUM(a.allocated_beds), 0) AS allocated_beds
+                      (SELECT COUNT(*) FROM room_allocations a
+                       WHERE a.room_id=r.id) AS allocation_count,
+                      (SELECT COALESCE(MAX(level_usage.used_beds), 0)
+                       FROM (
+                           SELECT SUM(a.allocated_beds) AS used_beds
+                           FROM room_allocations a
+                           WHERE a.room_id=r.id
+                           GROUP BY a.competition_level_id
+                       ) AS level_usage) AS allocated_beds
                FROM accommodation_rooms r
                JOIN colleges h ON h.id=r.host_college_id
-               LEFT JOIN room_allocations a ON a.room_id=r.id
                WHERE r.is_active=1
-               GROUP BY r.id
                ORDER BY h.name COLLATE NOCASE, r.room_number COLLATE NOCASE"""
         ).fetchall()
 
