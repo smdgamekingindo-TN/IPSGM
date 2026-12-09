@@ -737,13 +737,19 @@ class FeeSummaryWindow(WorkspaceWindow):
         person_toolbar = ctk.CTkFrame(self, fg_color="transparent")
         person_toolbar.pack(fill="x", padx=20, pady=(0, 5))
         ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection", font=ctk.CTkFont(size=16, weight="bold")).pack(side="left")
+        ctk.CTkButton(person_toolbar, text="Select All", command=self.select_all_people, width=105).pack(side="left", padx=(12, 6))
         ctk.CTkButton(person_toolbar, text="Mark Selected as Paid", command=self.mark_person_paid, width=175).pack(side="right")
-        self.person_total_label = ctk.CTkLabel(person_toolbar, text="Total: ₹0.00", font=ctk.CTkFont(size=15, weight="bold"))
-        self.person_total_label.pack(side="right", padx=14)
+        self.person_total_label = ctk.CTkLabel(
+            person_toolbar, text="Approved students: 0  |  Approved staff: 0  |  Total due: ₹0.00  |  Paid: ₹0.00",
+            font=ctk.CTkFont(size=13, weight="bold"), corner_radius=8,
+            fg_color=("white", "#1F2937"), text_color=("gray10", "gray90"),
+            border_width=1, border_color=("gray75", "#475569"), padx=12, pady=8,
+        )
+        self.person_total_label.pack(side="right", padx=10)
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
         columns = ("id_label", "name", "college", "mobile", "sports", "games", "amount", "status")
-        self.person_table = ttk.Treeview(person_frame, columns=columns, show="headings", selectmode="browse", height=9)
+        self.person_table = ttk.Treeview(person_frame, columns=columns, show="headings", selectmode="extended", height=9)
         for key, label, width in (
             ("id_label", "PIN / Staff ID", 130), ("name", "Name", 170),
             ("college", "College", 220), ("mobile", "Mobile", 115),
@@ -771,7 +777,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                    FROM students s JOIN colleges c ON c.id=s.college_id
                    LEFT JOIN event_assignments a ON a.student_id=s.id AND a.is_active=1 AND a.competition_level_id=?
                    LEFT JOIN events e ON e.id=a.event_id
-                   WHERE s.college_id=? AND s.is_active=1
+                   WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'
                    GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
                 (level_id, college_id),
             ).fetchall()
@@ -784,6 +790,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                    LEFT JOIN staff_events e ON e.id=a.staff_event_id
                    WHERE f.college_id=? AND f.is_active=1
                      AND f.staff_category='PARTICIPATING_FACULTY'
+                     AND f.approval_status='APPROVED'
                    GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
                 (level_id, college_id),
             ).fetchall()
@@ -799,7 +806,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
-                "sports": row["sports"] or "—", "games": row["games"] or "—", "amount": student_rate if int(row["event_count"]) else 0,
+                "sports": row["sports"] or "—", "games": row["games"] or "—", "amount": student_rate,
                 "marker": marker, "paid": marker in paid_markers,
             })
         for row in staff:
@@ -821,39 +828,56 @@ class FeeSummaryWindow(WorkspaceWindow):
             ))
         total = sum(person["amount"] for person in people)
         paid = sum(person["amount"] for person in people if person["paid"])
-        self.person_total_label.configure(text=f"Total: ₹{total / 100:,.2f} | Paid: ₹{paid / 100:,.2f}")
+        student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
+        staff_count = sum(1 for person in people if person["iid"].startswith("STAFF-"))
+        self.person_total_label.configure(
+            text=f"Approved students: {student_count}  |  Approved staff: {staff_count}  |  Total due: ₹{total / 100:,.2f}  |  Paid: ₹{paid / 100:,.2f}"
+        )
+
+    def select_all_people(self):
+        self.person_table.selection_set(self.person_table.get_children())
 
     def mark_person_paid(self):
         selected = self.person_table.selection()
         if not selected:
-            messagebox.showwarning("Select a person", "Select one student or staff member first.", parent=self)
+            messagebox.showwarning("Select people", "Select one or more approved students or staff first.", parent=self)
             return
-        person = self.person_records.get(selected[0])
-        if not person:
+        people = [self.person_records[item] for item in selected if item in self.person_records]
+        unpaid = [person for person in people if not person["paid"] and int(person["amount"]) > 0]
+        if not unpaid:
+            messagebox.showinfo("Nothing to pay", "All selected people are already paid or have no payable amount.", parent=self)
             return
-        if person["paid"]:
-            messagebox.showinfo("Already paid", "This person is already marked as paid.", parent=self)
-            return
-        if int(person["amount"]) <= 0:
-            messagebox.showwarning(
-                "No event fee",
-                "This person has no event assignment at the selected competition level, so there is no participation fee to collect.",
-                parent=self,
-            )
+        total_paise = sum(int(person["amount"]) for person in unpaid)
+        preview = "\\n".join(f'{person["name"]} ({person["code"]}): ₹{person["amount"] / 100:,.2f}' for person in unpaid[:12])
+        if len(unpaid) > 12:
+            preview += f"\\n…and {len(unpaid) - 12} more"
+        if not messagebox.askyesno(
+            "Confirm selected payments",
+            f"Record full payment for {len(unpaid)} selected person(s)?\\nTotal: ₹{total_paise / 100:,.2f}\\n\\n{preview}",
+            parent=self,
+        ):
             return
         college_id = self.college_options.get(self.college_var.get())
-        if not messagebox.askyesno("Confirm payment", f"Record ₹{person['amount'] / 100:,.2f} as paid for {person['name']} ({person['code']})?", parent=self):
-            return
+        recorded, failed = 0, []
         try:
             with get_connection() as connection:
-                receipt = PaymentService(connection).record_payment(
-                    college_id=college_id, charge_code=person["charge"],
-                    level_code=self.level_var.get().upper(),
-                    amount=person["amount"] / 100, payment_method="UPI",
-                    notes=person["marker"],
-                )
+                service = PaymentService(connection)
+                for person in unpaid:
+                    try:
+                        service.record_payment(
+                            college_id=college_id, charge_code=person["charge"],
+                            level_code=self.level_var.get().upper(),
+                            amount=person["amount"] / 100, payment_method="UPI",
+                            notes=person["marker"],
+                        )
+                        recorded += 1
+                    except Exception as exc:
+                        failed.append(f'{person["code"]}: {exc}')
             self.calculate()
-            messagebox.showinfo("Payment recorded", f"Receipt: {receipt['receipt_number']}\nAmount: ₹{receipt['amount']:,.2f}", parent=self)
+            summary = f"Payments recorded: {recorded}\\nTotal collected: ₹{sum(int(p['amount']) for p in unpaid if p['code'] not in {x.split(':',1)[0] for x in failed}) / 100:,.2f}"
+            if failed:
+                summary += "\\n\\nFailed:\\n" + "\\n".join(failed[:12])
+            messagebox.showinfo("Payment result", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Payment not recorded", str(exc), parent=self)
 
