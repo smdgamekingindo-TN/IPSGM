@@ -331,7 +331,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 kind = current["dataset_type"]
                 fields = {
                     "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "event_name", "sports", "games", "mobile"],
+                    "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
                     "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
