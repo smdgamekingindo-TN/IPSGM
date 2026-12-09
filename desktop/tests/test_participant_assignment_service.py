@@ -220,7 +220,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertRegex(state["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertRegex(state["chest_number"], r"^010-100X4-(0[1-9]|[1-2][0-9])$")
 
     def test_state_relay_first_place_qualifies_for_state(self):
         event_id = self.connection.execute(
@@ -236,7 +236,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertRegex(state["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertRegex(state["chest_number"], r"^010-100X4-(0[1-9]|[1-2][0-9])$")
 
     def test_numeric_score_does_not_fake_a_regional_placing_for_state_qualification(self):
         event_id = self.connection.execute(
