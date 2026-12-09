@@ -51,6 +51,23 @@ class StaffServiceTests(unittest.TestCase):
         self.assertEqual(statuses[approved_id], "APPROVED")
         self.assertEqual(statuses[rejected_id], "REJECTED")
 
+    def test_staff_game_labels_split_only_on_delimiters(self):
+        labels = self.service.split_staff_game_labels(
+            "Badminton Singles, Table Tennis Doubles; Chess|Carrom\\nVolleyball"
+        )
+        self.assertEqual(labels, [
+            "Badminton Singles", "Table Tennis Doubles", "Chess", "Carrom", "Volleyball"
+        ])
+
+    def test_approved_staff_can_be_rejected(self):
+        staff_id = self.create_staff("Already Approved")
+        self.service.approve_staff(staff_id)
+        self.assertTrue(self.service.reject_staff(staff_id))
+        status = self.connection.execute(
+            "SELECT approval_status FROM staff_members WHERE id=?", (staff_id,)
+        ).fetchone()["approval_status"]
+        self.assertEqual(status, "REJECTED")
+
     def test_delete_staff_removes_only_selected_record(self):
         selected_id = self.create_staff("Selected Staff")
         retained_id = self.create_staff("Retained Staff")
