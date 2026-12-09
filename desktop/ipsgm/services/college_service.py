@@ -37,7 +37,7 @@ class CollegeService:
             raise ValueError("College name cannot exceed 200 characters.")
         if normalized["contact_email"]:
             from re import fullmatch
-            if not fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", normalized["contact_email"]):
+            if not fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized["contact_email"]):
                 raise ValueError("Enter a valid contact email address.")
         return normalized
 
@@ -154,14 +154,16 @@ class CollegeService:
 
                     if table == "colleges":
                         for child_table in tables:
-                            if child_table == "colleges" or "college_id" not in {
+                            safe_child = child_table.replace('"', '""')
+                            columns = {
                                 item["name"] for item in connection.execute(
-                                    f'PRAGMA table_info("{child_table.replace(chr(34), chr(34)*2)}")'
+                                    f'PRAGMA table_info("{safe_child}")'
                                 ).fetchall()
-                            }:
+                            }
+                            if child_table == "colleges" or "college_id" not in columns:
                                 continue
                             children = connection.execute(
-                                f'SELECT * FROM "{child_table.replace(chr(34), chr(34)*2)}" WHERE college_id=?',
+                                f'SELECT * FROM "{safe_child}" WHERE college_id=?',
                                 (row["id"],),
                             ).fetchall()
                             for child in children:
