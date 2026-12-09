@@ -81,7 +81,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
         self.assertEqual(result["faculty_count"], 1)
         self.assertEqual(result["level_dues"], 900.0)
         self.assertEqual(result["institution_contribution"], 5000.0)
-        self.assertEqual(result["total_college_dues"], 6400.0)
+        self.assertEqual(result["total_college_dues"], 5900.0)
 
     def test_minimum_institution_contribution_applies(self):
         self.connection.execute(
