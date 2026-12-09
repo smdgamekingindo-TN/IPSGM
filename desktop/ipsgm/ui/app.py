@@ -229,9 +229,14 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             details_scroll, text="Deactivate Selected", command=self.deactivate_selected,
             height=34, fg_color="#9B3B45",
             hover_color="#7C2E36").pack(fill="x", padx=10, pady=4)
+        ctk.CTkButton(
+            details_scroll, text="Delete College & All Related Data",
+            command=self.delete_selected_college, height=38,
+            fg_color="#8F1D2C", hover_color="#6F1521",
+        ).pack(fill="x", padx=10, pady=(4, 8))
         ctk.CTkLabel(
             details_scroll,
-            text="Selecting a college loads its details for editing. Deactivation preserves historical records.",
+            text="Select a college to edit, deactivate, or permanently delete its related data.",
             wraplength=245, justify="left",
             text_color=("gray40", "gray70")).pack(
                 anchor="w", padx=10, pady=(10, 8))
@@ -804,6 +809,48 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         if row:
             self.selected_college_id = college_id
             self._set_form(row)
+
+
+    def delete_selected_college(self):
+        selection = self.table.selection()
+        if not selection:
+            messagebox.showwarning(
+                "Select a college", "Select a college from the table first.", parent=self
+            )
+            return
+        college_id = int(selection[0])
+        college = self.colleges.get_college(college_id)
+        if not college:
+            messagebox.showerror("College not found", "Refresh the list and try again.", parent=self)
+            return
+        label = f'{college["college_code"]} · {college["name"]}'
+        if not messagebox.askyesno(
+            "Permanently delete college",
+            f"Delete {label} and ALL data linked to it?\n\n"
+            "This includes students, staff, approvals, event entries, chest numbers, "
+            "payments, room allocations, points/results, and import records.\n\n"
+            "This cannot be undone. Create a database backup first if you may need this data.",
+            icon="warning", parent=self,
+        ):
+            return
+        if not messagebox.askyesno(
+            "Final confirmation",
+            f"Confirm permanent deletion of {label}? There is no undo.",
+            icon="warning", parent=self,
+        ):
+            return
+        try:
+            self.colleges.delete_college(college_id)
+            self.clear_form()
+            self.refresh_colleges()
+            messagebox.showinfo(
+                "College deleted", f"{label} and its linked operational data were deleted.",
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror(
+                "College deletion failed", str(exc), parent=self
+            )
 
     def deactivate_selected(self):
         selection = self.table.selection()
