@@ -276,11 +276,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 # separate official events, not generic Badminton/Table Tennis).
                 games_value = _value(row, "games", "game", "staff games", "events")
                 if games_value and normalized_category == "PARTICIPATING_FACULTY":
-                    import re
-                    tokens = [
-                        value.strip() for value in re.split(r"[,;|\n]+", str(games_value))
-                        if value.strip()
-                    ]
+                    tokens = service.split_staff_game_labels(games_value)
                     levels = {
                         str(level["code"]).upper(): int(level["id"])
                         for level in connection.execute(
