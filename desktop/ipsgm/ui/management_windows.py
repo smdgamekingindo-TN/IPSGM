@@ -21,7 +21,7 @@ from ipsgm.ui.window_utils import fit_window
 
 
 
-def _add_horizontal_scrollbar("rank", "Position", 90), ("participant", "Student / Staff", 320), ("college", "College", 390), ("event", "Event", 340), ("points", "Points", 120)tree, parent):
+def _add_horizontal_scrollbar(tree, parent):
     """Add horizontal scrolling without changing the existing vertical scrollbar."""
     try:
         original_pack = tree.pack_info()
