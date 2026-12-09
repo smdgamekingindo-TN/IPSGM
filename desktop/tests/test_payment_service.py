@@ -100,6 +100,56 @@ class PaymentServiceTests(unittest.TestCase):
                         level_code="REGIONAL", amount=amount,
                     )
 
+    def test_faculty_fee_is_one_time_per_staff_member_even_with_multiple_events(self):
+        from ipsgm.services.staff_service import StaffService
+
+        staff = StaffService(self.connection)
+        faculty_id = staff.create_staff(
+            college_id=self.college_id, full_name="Faculty One",
+            staff_category="PARTICIPATING_FACULTY", gender="Male",
+        )
+        self.connection.execute(
+            "UPDATE staff_members SET approval_status='APPROVED' WHERE id=?",
+            (faculty_id,),
+        )
+        event_ids = [
+            self.connection.execute(
+                "SELECT id FROM staff_events WHERE event_code=?", (code,)
+            ).fetchone()["id"]
+            for code in (
+                "staff-men-table-tennis-singles",
+                "staff-men-badminton-singles",
+            )
+        ]
+        for event_id in event_ids:
+            staff.assign_event(
+                staff_id=faculty_id, staff_event_id=int(event_id),
+                competition_level="REGIONAL",
+            )
+
+        summary = self.service.college_summary(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        faculty_line = next(
+            line for line in summary["lines"] if line["charge_code"] == "FACULTY_EVENT"
+        )
+        self.assertEqual(faculty_line["due"], 500.0)
+
+        receipt = self.service.record_payment(
+            college_id=self.college_id, charge_code="FACULTY_EVENT",
+            level_code="REGIONAL", amount=500,
+            notes=f"PERSON_PAYMENT|STAFF|{faculty_id}|REGIONAL",
+        )
+        self.assertTrue(receipt["receipt_number"])
+        summary = self.service.college_summary(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        faculty_line = next(
+            line for line in summary["lines"] if line["charge_code"] == "FACULTY_EVENT"
+        )
+        self.assertEqual(faculty_line["paid"], 500.0)
+        self.assertEqual(faculty_line["balance"], 0.0)
+
     def test_payment_history_is_scoped_to_college_and_level(self):
         self._add_participant()
         self.service.record_payment(
