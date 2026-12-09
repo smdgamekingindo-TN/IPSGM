@@ -118,7 +118,7 @@ class StaffService:
         """Split comma, semicolon, pipe or newline-separated staff game choices."""
         if value is None:
             return []
-        return [part.strip() for part in re.split(r"[,;|\\n]+", str(value)) if part.strip()]
+        return [part.strip() for part in re.split(r"[,;|\n]+", str(value)) if part.strip()]
 
     @staticmethod
     def _normalize_event_label(value: str) -> str:
