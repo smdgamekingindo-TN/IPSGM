@@ -13,7 +13,8 @@ class ParticipantImportService:
 
     STUDENT_FIELDS = {
         "pin_number", "participant_name", "gender", "date_of_birth",
-        "year_or_branch", "mobile",
+        "year_or_branch", "mobile", "regular_student", "industrial_training",
+        "industrial_training_in_academic_schedule",
     }
 
     EVENT_ALIASES = {
