@@ -5,6 +5,7 @@ from typing import Any
 import re
 
 from ipsgm.database.record_deletion import delete_record_tree
+from ipsgm.database.migrations import run_migrations
 
 
 class StaffService:
@@ -12,6 +13,9 @@ class StaffService:
 
     def __init__(self, connection: sqlite3.Connection):
         self.connection = connection
+        # Importing staff events must never rely on an old database schema.
+        # The runner is idempotent and applies 0020 on existing installations.
+        run_migrations(self.connection)
 
     def create_staff(self, *, college_id: int, full_name: str, staff_category: str,
                      gender: str | None = None, staff_code: str | None = None,
