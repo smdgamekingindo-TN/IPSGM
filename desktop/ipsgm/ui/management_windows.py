@@ -964,7 +964,6 @@ class FeeSummaryWindow(WorkspaceWindow):
             parent=self,
         ):
             return
-        college_id = self.college_options.get(self.college_var.get())
         recorded, failed = 0, []
         try:
             with get_connection() as connection:
@@ -972,7 +971,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 for person in unpaid:
                     try:
                         service.record_payment(
-                            college_id=college_id, charge_code=person["charge"],
+                            college_id=person["college_id"], charge_code=person["charge"],
                             level_code=self.level_var.get().upper(),
                             amount=person["amount"] / 100, payment_method="UPI",
                             notes=person["marker"],
@@ -991,7 +990,7 @@ class FeeSummaryWindow(WorkspaceWindow):
     def open_payment_dialog(self):
         college_id = self.college_options.get(self.college_var.get())
         if college_id is None:
-            messagebox.showwarning("Select college", "Select a college first.", parent=self)
+            messagebox.showwarning("Choose a specific college", "Manual college-level payments require selecting one college. Individual selected-person payments work with All Colleges.", parent=self)
             return
         dialog = ctk.CTkToplevel(self)
         dialog.title("Record College Payment")
@@ -1049,24 +1048,36 @@ class FeeSummaryWindow(WorkspaceWindow):
                 self.after_idle(self.calculate)
             return
         college_id = self.college_options.get(self.college_var.get())
-        if college_id is None:
-            messagebox.showwarning("Select college", "Select a college first.", parent=self)
-            return
         try:
             with get_connection() as connection:
-                result = FeeCalculationService(connection).calculate_college(
-                    college_id=college_id, competition_level=self.level_var.get(),
+                calculator = FeeCalculationService(connection)
+                selected_ids = (
+                    [int(row["id"]) for row in self.colleges]
+                    if college_id is None else [int(college_id)]
                 )
+                results = [
+                    calculator.calculate_college(
+                        college_id=selected_id, competition_level=self.level_var.get(),
+                    )
+                    for selected_id in selected_ids
+                ]
             self._load_person_rows(college_id)
 
-            line_by_description = {line["description"]: line for line in result["lines"]}
-            student_line = line_by_description.get("Student participation fee", {})
-            faculty_line = line_by_description.get("Participating faculty participation fee", {})
+            participant_count = sum(result["participant_count"] for result in results)
+            faculty_count = sum(result["faculty_event_count"] for result in results)
+            student_amounts = []
+            faculty_amounts = []
+            for result in results:
+                lines = {line["description"]: line for line in result["lines"]}
+                student_amounts.append(lines.get("Student participation fee", {}).get("amount"))
+                faculty_amounts.append(lines.get("Participating faculty participation fee", {}).get("amount"))
+            def total_amount(values):
+                return None if any(value is None for value in values) else sum(values)
             money = lambda value: "Needs input" if value is None else f"₹{value:,.2f}"
-            self.fee_card_values["participants"].configure(text=str(result["participant_count"]))
-            self.fee_card_values["faculty"].configure(text=str(result["faculty_event_count"]))
-            self.fee_card_values["student_fee"].configure(text=money(student_line.get("amount")))
-            self.fee_card_values["faculty_fee"].configure(text=money(faculty_line.get("amount")))
+            self.fee_card_values["participants"].configure(text=str(participant_count))
+            self.fee_card_values["faculty"].configure(text=str(faculty_count))
+            self.fee_card_values["student_fee"].configure(text=money(total_amount(student_amounts)))
+            self.fee_card_values["faculty_fee"].configure(text=money(total_amount(faculty_amounts)))
 
         except Exception as exc:
             messagebox.showerror("Fee calculation failed", str(exc), parent=self)
