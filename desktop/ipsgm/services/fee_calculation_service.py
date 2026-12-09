@@ -52,13 +52,15 @@ class FeeCalculationService:
                 (college_id,),
             ).fetchall()
         ]
-        staff_event_count = int(self.connection.execute(
-            """SELECT COUNT(*) FROM staff_event_assignments a
-               JOIN staff_members s ON s.id=a.staff_id
+        faculty_count = int(self.connection.execute(
+            """SELECT COUNT(DISTINCT s.id) FROM staff_members s
                WHERE s.college_id=? AND s.is_active=1
                  AND s.staff_category='PARTICIPATING_FACULTY'
                  AND s.approval_status='APPROVED'
-                 AND a.competition_level_id=?""",
+                 AND EXISTS (
+                     SELECT 1 FROM staff_event_assignments a
+                     WHERE a.staff_id=s.id AND a.competition_level_id=?
+                 )""",
             (college_id, level_id),
         ).fetchone()[0])
 
@@ -69,11 +71,11 @@ class FeeCalculationService:
             student_rate, student_fee,
             "Charged once per participant per competition level, regardless of event count.",
         ))
-        faculty_fee = staff_event_count * faculty_rate
+        faculty_fee = faculty_count * faculty_rate
         lines.append(self._line(
-            "Participating faculty event fee", staff_event_count,
+            "Participating faculty participation fee", faculty_count,
             faculty_rate, faculty_fee,
-            "Charged for each participating faculty event at this competition level.",
+            "Charged once per approved participating faculty member per competition level, regardless of how many events they enter.",
         ))
 
         room_bed_days = int(self.connection.execute(
@@ -126,7 +128,8 @@ class FeeCalculationService:
             "college_name": college["name"],
             "competition_level": level.title(),
             "participant_count": len(participant_ids),
-            "faculty_event_count": staff_event_count,
+            "faculty_count": faculty_count,
+            "faculty_event_count": faculty_count,
             "accommodation_bed_days": room_bed_days,
             "accommodation_charge": 0,
             "level_dues": self._rupees(level_total),
