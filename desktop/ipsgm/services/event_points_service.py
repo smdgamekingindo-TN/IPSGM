@@ -189,6 +189,12 @@ class EventPointsService:
         if event_id is not None:
             clauses.append("e.id=?")
             params.append(int(event_id))
+        if event_group:
+            group = str(event_group).strip().upper()
+            if group not in {"INDIVIDUAL", "RELAY"}:
+                raise ValueError("Event group must be Individual or Relay.")
+            clauses.append("CASE WHEN e.event_code LIKE ? OR e.event_code LIKE ? THEN ? ELSE ? END=?")
+            params.extend(("%100x4", "%400x4", "RELAY", "INDIVIDUAL", group))
         where = " WHERE " + " AND ".join(clauses)
         rows = self.connection.execute(
             """SELECT c.id AS college_id, c.college_code, c.name AS college_name,
