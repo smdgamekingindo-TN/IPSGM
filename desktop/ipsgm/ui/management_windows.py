@@ -791,13 +791,19 @@ class FeeSummaryWindow(WorkspaceWindow):
         ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection", font=ctk.CTkFont(size=16, weight="bold")).pack(side="left")
         ctk.CTkButton(person_toolbar, text="Select All", command=self.select_all_people, width=105).pack(side="left", padx=(12, 6))
         ctk.CTkButton(person_toolbar, text="Mark Selected as Paid", command=self.mark_person_paid, width=175).pack(side="right")
-        self.person_total_label = ctk.CTkLabel(
-            person_toolbar, text="Approved students: 0  |  Approved staff: 0  |  Total due: ₹0.00  |  Paid: ₹0.00",
-            font=ctk.CTkFont(size=13, weight="bold"), corner_radius=8,
-            fg_color=("white", "#1F2937"), text_color=("gray10", "gray90"),
-            border_width=1, border_color=("gray75", "#475569"), padx=12, pady=8,
+        self.person_total_frame = ctk.CTkFrame(
+            person_toolbar, corner_radius=8, border_width=1,
+            border_color=("gray75", "#475569"),
+            fg_color=("white", "#1F2937"),
         )
-        self.person_total_label.pack(side="right", padx=10)
+        self.person_total_frame.pack(side="right", padx=10)
+        self.person_total_label = ctk.CTkLabel(
+            self.person_total_frame,
+            text="Approved students: 0  |  Approved staff: 0  |  Total due: ₹0.00  |  Paid: ₹0.00",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=("gray10", "gray90"),
+        )
+        self.person_total_label.pack(padx=12, pady=8)
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
         columns = ("id_label", "name", "college", "mobile", "sports", "games", "amount", "status")
