@@ -172,6 +172,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             (self.college_id,),
         ).lastrowid
         self._record_student_payment(second_student)
+        self._verify_history(second_student)
         with self.assertRaisesRegex(ValueError, "College event limit reached"):
             self.assignments.assign(
                 student_id=second_student, event_id=event_id, competition_level="Regional"
