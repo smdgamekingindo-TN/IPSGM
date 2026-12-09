@@ -44,19 +44,24 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         old = service.evaluate(self.student(pin_number="24010-CM-001"), "Regional")
         self.assertEqual(old["status"], "INELIGIBLE")
 
-    def test_age_under_21_on_official_reference_date_is_eligible(self):
+    def test_age_under_21_on_june_1_reference_date_is_eligible(self):
         result = self.service.evaluate(
-            self.student(date_of_birth="2005-01-02"), "Regional"
+            self.student(date_of_birth="2005-06-02"), "Regional"
         )
         self.assertNotEqual(result["status"], "INELIGIBLE")
         self.assertTrue(any("Age condition passed" in item for item in result["passed"]))
 
-    def test_age_21_on_official_reference_date_is_ineligible(self):
+    def test_age_21_on_june_1_reference_date_is_ineligible(self):
         result = self.service.evaluate(
-            self.student(date_of_birth="2005-01-01"), "Regional"
+            self.student(date_of_birth="2005-06-01"), "Regional"
         )
         self.assertEqual(result["status"], "INELIGIBLE")
         self.assertTrue(any("must be under 21" in item for item in result["errors"]))
+
+    def test_participation_history_requires_review_until_rule_is_confirmed(self):
+        result = self.service.evaluate(self.student(), "Regional")
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertTrue(any("Participation history needs review" in item for item in result["reviews"]))
 
     def test_missing_date_of_birth_requires_manual_review(self):
         result = self.service.evaluate(self.student(date_of_birth=None), "Regional")
