@@ -78,10 +78,16 @@ class StudentService:
             "date_of_birth": data.get("date_of_birth") or None,
             "year_or_branch": data.get("year_or_branch") or None,
             "mobile": data.get("mobile") or None,
-            "regular_student": self._bool_or_none(data.get("regular_student")),
-            "industrial_training": self._bool_or_none(data.get("industrial_training")),
+            "regular_student": self._bool_or_none(
+                data.get("regular_student") if data.get("regular_student") not in (None, "")
+                else (False if self._bool_or_none(data.get("industrial_training")) else True)
+            ),
+            "industrial_training": self._bool_or_none(
+                data.get("industrial_training") if data.get("industrial_training") not in (None, "") else False
+            ),
             "industrial_training_in_academic_schedule": self._bool_or_none(
                 data.get("industrial_training_in_academic_schedule")
+                if data.get("industrial_training_in_academic_schedule") not in (None, "") else False
             ),
             "source_import_batch": data.get("source_import_batch") or None,
         }
@@ -148,16 +154,27 @@ class StudentService:
         gender = gender_aliases.get(gender_value)
         if gender_value and gender is None:
             raise ValueError("Gender must be Male, Female or Other.")
+        existing = self.students.get(student_id)
+        if existing is None or not existing["is_active"]:
+            raise ValueError("Active student record not found.")
         payload = {
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender,
             "date_of_birth": data.get("date_of_birth") or None,
             "year_or_branch": data.get("year_or_branch") or None,
             "mobile": data.get("mobile") or None,
-            "regular_student": self._bool_or_none(data.get("regular_student")),
-            "industrial_training": self._bool_or_none(data.get("industrial_training")),
+            "regular_student": self._bool_or_none(
+                data.get("regular_student") if data.get("regular_student") not in (None, "")
+                else existing["regular_student"]
+            ),
+            "industrial_training": self._bool_or_none(
+                data.get("industrial_training") if data.get("industrial_training") not in (None, "")
+                else existing["industrial_training"]
+            ),
             "industrial_training_in_academic_schedule": self._bool_or_none(
                 data.get("industrial_training_in_academic_schedule")
+                if data.get("industrial_training_in_academic_schedule") not in (None, "")
+                else existing["industrial_training_in_academic_schedule"]
             ),
         }
         if not self.students.update(student_id, payload):
