@@ -1436,7 +1436,7 @@ class RoomManagementWindow(WorkspaceWindow):
                 RoomAllocationService(connection).create_room(
                     host_college_id=host_id,
                     room_number=self.room_number_entry.get(),
-                    participant_capacity=int(self.capacity_entry.get()),
+                    student_capacity=int(self.capacity_entry.get()),
                 )
             self.room_number_entry.delete(0, "end")
             self.capacity_entry.delete(0, "end")
@@ -1477,7 +1477,7 @@ class RoomManagementWindow(WorkspaceWindow):
                 with get_connection() as connection:
                     RoomAllocationService(connection).update_room(
                         room_id, room_number=number_entry.get(),
-                        participant_capacity=int(capacity_entry.get()),
+                        student_capacity=int(capacity_entry.get()),
                     )
                 dialog.destroy()
                 self.refresh_allocations()
@@ -1528,7 +1528,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     "", "end", iid=str(room["id"]),
                     values=(
                         room["room_number"], room["host_college"],
-                        room["participant_capacity"], room["allocated_participants"], room["allocation_count"],
+                        room["student_capacity"], room["allocated_participants"], room["allocation_count"],
                     ),
                 )
             self.table.delete(*self.table.get_children())
@@ -1538,7 +1538,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     values=(
                         row["room_number"], row["host_college"],
                         row["participant_college"], row["competition_level"],
-                        row["allocated_participants"], row["participant_capacity"],
+                        row["allocated_participants"], row["student_capacity"],
                     ),
                 )
             self.title(f"Room Allocation · {len(rooms)} registered rooms")
