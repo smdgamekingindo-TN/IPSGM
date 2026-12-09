@@ -1457,10 +1457,11 @@ class EventResultsWindow(WorkspaceWindow):
                     (self.level_var.get().upper(),),
                 ).fetchone()["id"]
                 rows = connection.execute(
-                    """SELECT a.id, a.chest_number, s.pin_number, s.participant_name,
-                              rr.points
+                    """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number,
+                              s.pin_number, s.participant_name, rr.points
                        FROM event_assignments a
                        JOIN students s ON s.id=a.student_id
+                       LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
                        LEFT JOIN event_result_entries rr ON rr.assignment_id=a.id
                        WHERE a.event_id=? AND a.competition_level_id=?
                          AND s.college_id=? AND a.is_active=1 AND s.is_active=1
