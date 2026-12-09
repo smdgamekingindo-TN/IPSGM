@@ -53,7 +53,7 @@ class StaffServiceTests(unittest.TestCase):
 
     def test_staff_game_labels_split_only_on_delimiters(self):
         labels = self.service.split_staff_game_labels(
-            "Badminton Singles, Table Tennis Doubles; Chess|Carrom\\nVolleyball"
+            "Badminton Singles, Table Tennis Doubles; Chess|Carrom\nVolleyball"
         )
         self.assertEqual(labels, [
             "Badminton Singles", "Table Tennis Doubles", "Chess", "Carrom", "Volleyball"
