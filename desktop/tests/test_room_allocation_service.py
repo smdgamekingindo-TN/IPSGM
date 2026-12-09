@@ -34,6 +34,7 @@ class RoomAllocationServiceTests(unittest.TestCase):
                 "pin_number": f"26020-CM-{index + 1:03d}",
                 "participant_name": f"Student {index + 1}",
                 "gender": "Male",
+                "date_of_birth": "2007-05-01",
                 "regular_student": True,
             })
 
