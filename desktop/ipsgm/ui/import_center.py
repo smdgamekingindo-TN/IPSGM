@@ -93,30 +93,12 @@ class ImportCenterWindow(ctk.CTkToplevel):
             ctk.CTkLabel(card, text=description, text_color=("gray40", "gray70")).pack(anchor="w", padx=14, pady=(0, 10))
             ctk.CTkButton(card, text=f"Choose {title} Excel file", width=190, command=lambda selected=kind: self.choose_file(selected)).pack(anchor="e", padx=14, pady=(0, 12))
 
-        all_in_one = ctk.CTkFrame(content, border_width=1)
-        all_in_one.pack(fill="x", padx=24, pady=(12, 8))
-        ctk.CTkLabel(
-            all_in_one, text="One workbook · Multiple worksheets",
-            font=ctk.CTkFont(size=18, weight="bold")
-        ).pack(anchor="w", padx=14, pady=(12, 3))
-        ctk.CTkLabel(
-            all_in_one,
-            text="Identify Colleges, Students, Staff, Rooms and Points sheets, map their columns, and import the selected sheets together.",
-            wraplength=680, justify="left", text_color=("gray40", "gray70"),
-        ).pack(anchor="w", padx=14, pady=(0, 10))
-        ctk.CTkButton(
-            all_in_one, text="Import All-in-One Excel Workbook",
-            command=self.open_all_in_one, height=40
-        ).pack(anchor="e", padx=14, pady=(0, 12))
-
         ctk.CTkLabel(
             content,
-            text="Separate import options remain available. The all-in-one importer supports the five IPSGM data categories listed above; unrelated worksheets are skipped.",
+            text="Choose the data category you want to import. Each category uses its own Excel file and validation workflow.",
             wraplength=700, justify="left", text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=24, pady=14)
 
-    def open_all_in_one(self):
-        self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
 
     def close(self):
         self.destroy()
