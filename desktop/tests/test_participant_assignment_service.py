@@ -211,12 +211,12 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         EventPointsService(self.connection).record_score(
             assignment_id=regional["assignment_id"], points=100
         )
-        with self.assertRaisesRegex(ValueError, "requires this same participant"):
-            self.assignments.assign(
-                student_id=self.student_id, event_id=event_id, competition_level="State"
-            )
+        state = self.assignments.assign(
+            student_id=self.student_id, event_id=event_id, competition_level="State"
+        )
+        self.assertTrue(state["chest_number"])
 
-    def test_state_games_requires_same_student_to_win_regionally(self):
+    def test_state_games_allows_same_student_who_places_first_or_second_regionally(self):
         event_id = self.connection.execute(
             "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
         ).fetchone()["id"]
