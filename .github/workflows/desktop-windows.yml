@@ -47,6 +47,29 @@ jobs:
       - name: Build standalone executable
         run: pyinstaller --clean --noconfirm IPSGM.spec
 
+      - name: Smoke-test packaged Windows executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist/IPSGM.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Packaged executable was not found: $exe"
+          }
+
+          $process = Start-Process -FilePath $exe -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "IPSGM.exe exited during startup with code $($process.ExitCode)."
+            }
+            Write-Host "IPSGM.exe remained running after startup."
+          }
+          finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
