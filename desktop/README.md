@@ -104,9 +104,9 @@ The eligibility service currently evaluates the rules that can be represented wi
 - Athletics event limits: boys/Male: maximum 3 track and 2 field; girls/Female: maximum 2 track and 2 field.
 - Existing and proposed athletics entries are counted together for the selected competition level.
 
-The service returns `ELIGIBLE`, `INELIGIBLE`, or `NEEDS_REVIEW`, with passed checks, errors, unresolved checks, reference date and rule version. The PDF also limits participation history by academic year (first-year students up to three meet participations, second-year up to two, third-year up to one); because “times” is not defined as event entries versus annual meet appearances, this remains a manual review condition rather than being guessed.
+The service returns `ELIGIBLE`, `INELIGIBLE`, or `NEEDS_REVIEW`, with passed checks, errors, unresolved checks, reference date and rule version. Joining-year eligibility is derived from the first two digits of the PIN, regardless of hyphens or branch-code layout. For an IPSGM year of 2026, joining cohorts 2024, 2025 and 2026 are within the allowed three-year window; 2023 and earlier are outside it. The window is calculated from `EligibilityRules.current_ipsm_year`, so it moves automatically when the configured meet year changes.
 
-**Intentionally not auto-decided:** previous participation-history limits (the academic-year interpretation is unresolved), Regional-to-State qualification, event-specific limits not yet fully transcribed, and unclassified athletics events. Missing DOB or unconfirmed student status produces review rather than a guessed decision. Verify the original official guidelines and confirm interpretations before production use.
+**Intentionally not auto-decided:** Regional-to-State qualification, event-specific limits not yet fully transcribed, and unclassified athletics events. Missing DOB or unconfirmed student status produces review rather than a guessed decision. Verify the original official guidelines and confirm interpretations before production use.
 
 Eligibility checks are available from the Participant Management window and are persisted with their rule version and decision details. The unresolved official rules remain review-only.
 
