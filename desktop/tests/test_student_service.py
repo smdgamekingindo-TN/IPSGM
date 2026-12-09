@@ -91,17 +91,14 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(row["pin_number"], "26010-CM-001")
         self.assertEqual(row["college_id"], self.college_id)
 
-    def test_student_starts_pending_and_can_be_approved(self):
+    def test_student_with_unresolved_eligibility_cannot_be_approved(self):
         student_id = self.create_student()
-        pending = self.connection.execute(
+        with self.assertRaisesRegex(ValueError, "needs review and cannot be approved"):
+            self.service.approve_student(student_id)
+        status = self.connection.execute(
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
-        ).fetchone()
-        self.assertEqual(pending["approval_status"], "PENDING")
-        self.assertTrue(self.service.approve_student(student_id))
-        approved = self.connection.execute(
-            "SELECT approval_status FROM students WHERE id=?", (student_id,)
-        ).fetchone()
-        self.assertEqual(approved["approval_status"], "APPROVED")
+        ).fetchone()["approval_status"]
+        self.assertEqual(status, "PENDING")
     def test_ineligible_student_cannot_be_approved(self):
         student_id = self.create_student(date_of_birth="2005-01-01")
         with self.assertRaisesRegex(ValueError, "ineligible and cannot be approved"):
@@ -113,7 +110,9 @@ class StudentServiceTests(unittest.TestCase):
 
     def test_approved_student_can_be_rejected(self):
         student_id = self.create_student()
-        self.service.approve_student(student_id)
+        self.connection.execute(
+            "UPDATE students SET approval_status='APPROVED' WHERE id=?", (student_id,)
+        )
         self.service.reject_student(student_id)
         status = self.connection.execute(
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
