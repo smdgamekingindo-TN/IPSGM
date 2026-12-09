@@ -150,6 +150,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Set IPSGM History", command=self.set_participation_history, width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Process Imported Choices (Bulk)", command=self.bulk_assign_imported_choices, width=220).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
         self.count_label.pack(side="right")
@@ -389,6 +390,53 @@ class StudentManagementWindow(WorkspaceWindow):
             messagebox.showinfo("Bulk event processing complete", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Bulk processing failed", str(exc), parent=self)
+
+    def set_participation_history(self):
+        selected = self.table.selection()
+        if len(selected) != 1:
+            messagebox.showwarning(
+                "Select one student",
+                "Select exactly one student before recording previous IPSGM participation.",
+                parent=self,
+            )
+            return
+        student_id = int(selected[0])
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Verify Previous IPSGM Participation")
+        fit_window(dialog, 430, 300, 390, 280)
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(
+            dialog, text="Previous IPSGM participation",
+            font=ctk.CTkFont(size=19, weight="bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 8))
+        ctk.CTkLabel(
+            dialog,
+            text="Enter the number of previous IPSGM years in which this student participated (0–3). Verify this against official records.",
+            wraplength=380, justify="left",
+        ).pack(anchor="w", padx=20, pady=(0, 12))
+        count_entry = ctk.CTkEntry(dialog, placeholder_text="Previous participations: 0–3", width=380)
+        count_entry.pack(padx=20, pady=5)
+        notes_entry = ctk.CTkEntry(dialog, placeholder_text="Verification source / note (optional)", width=380)
+        notes_entry.pack(padx=20, pady=5)
+
+        def save():
+            try:
+                count = int(count_entry.get().strip())
+                with get_connection() as connection:
+                    StudentService(connection).set_participation_history(
+                        student_id, count, verified=True, notes=notes_entry.get(),
+                    )
+                dialog.destroy()
+                messagebox.showinfo(
+                    "History saved",
+                    "Verified previous IPSGM participation history saved. Run Check Eligibility again.",
+                    parent=self,
+                )
+            except Exception as exc:
+                messagebox.showerror("History not saved", str(exc), parent=dialog)
+
+        ctk.CTkButton(dialog, text="Save Verified History", command=save, width=380).pack(padx=20, pady=(12, 18))
 
     def check_eligibility(self):
         student_ids = [int(item) for item in self.table.get_children()]
