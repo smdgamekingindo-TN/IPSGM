@@ -346,6 +346,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 ).fetchone()
                 if assignment is None:
                     raise ValueError(f"Row {row_number}: No active event assignment matches college {college_code}, PIN {pin}, event '{event_name}'. Import students and assign events first.")
-                service.record_score(assignment_id=int(assignment["id"]), points=int(score))
+                service.record_score(assignment_id=int(assignment["id"]), points=score)
                 imported += 1
         return {"imported": imported, "skipped": skipped}
