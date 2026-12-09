@@ -50,6 +50,19 @@ class ParticipantImportService:
         self.students = StudentRepository(connection)
 
     @staticmethod
+    def _bool_or_none(value: Any) -> int | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            return int(value)
+        normalized = str(value).strip().casefold()
+        if normalized in {"1", "yes", "true", "y"}:
+            return 1
+        if normalized in {"0", "no", "false", "n"}:
+            return 0
+        raise ValueError(f"Expected yes/no student-status value, received: {value}")
+
+    @staticmethod
     def _event_labels(value: Any) -> list[str]:
         if value is None:
             return []
@@ -187,13 +200,23 @@ class ParticipantImportService:
                     continue
 
                 payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
+                training = self._bool_or_none(record.get("industrial_training"))
+                regular = self._bool_or_none(record.get("regular_student"))
+                if regular is None:
+                    # Student lists submitted by colleges are regular-student
+                    # rosters unless the workbook explicitly identifies trainees.
+                    regular = 0 if training == 1 else 1
                 payload.update({
                     "college_id": college_id,
                     "pin_number": pin,
                     "participant_name": name,
-                    "regular_student": None,
-                    "industrial_training": None,
-                    "industrial_training_in_academic_schedule": None,
+                    "regular_student": regular,
+                    "industrial_training": training if training is not None else 0,
+                    "industrial_training_in_academic_schedule": (
+                        self._bool_or_none(record.get("industrial_training_in_academic_schedule"))
+                        if self._bool_or_none(record.get("industrial_training_in_academic_schedule")) is not None
+                        else 0
+                    ),
                     "source_import_batch": batch_id,
                 })
                 pending_students.append((payload, labels))
