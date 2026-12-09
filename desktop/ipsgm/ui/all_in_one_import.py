@@ -356,13 +356,23 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 text_color=("gray40", "gray70"))
             confidence_label.grid(row=0, column=2, sticky="e", padx=10, pady=(8, 4))
 
+            level_frame = ctk.CTkFrame(row, fg_color="transparent")
+            level_var = tk.StringVar(value="REGIONAL")
+            item["_competition_level_var"] = level_var
+            ctk.CTkLabel(level_frame, text="Import competition level:").pack(side="left", padx=(6, 8))
+            ctk.CTkOptionMenu(
+                level_frame, values=["REGIONAL", "STATE"], variable=level_var, width=150
+            ).pack(side="left")
+            if item["dataset_type"] == "staff":
+                level_frame.grid(row=1, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 4))
+
             mapping_frame = ctk.CTkFrame(row, fg_color="transparent")
-            mapping_frame.grid(row=1, column=1, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
+            mapping_frame.grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
             reason_label = ctk.CTkLabel(
                 row, text=str(item.get("reason") or ""), anchor="w", justify="left",
                 wraplength=850, font=ctk.CTkFont(size=10),
                 text_color=("gray45", "gray65"))
-            reason_label.grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
+            reason_label.grid(row=3, column=1, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
 
             def render_mapping_controls(current=item, target=mapping_frame):
                 for child in target.winfo_children():
@@ -440,6 +450,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     kind = self.expected_dataset
                     type_variable.set(DATASET_LABELS[kind])
                 current["dataset_type"] = kind
+                if kind == "staff":
+                    level_frame.grid(row=1, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 4))
+                else:
+                    level_frame.grid_remove()
                 fallback = LocalMappingAssistant._fallback_sheet_analysis(
                     current["sheet"]["source_columns"], dataset_type=kind)
                 current["mappings"] = fallback["mappings"]
@@ -557,7 +571,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     result = self._import_students(item, records)
                 elif kind == "staff":
                     records = self._apply_default_college(records, create_missing=True)
-                    result = self.handlers._import_staff(records)
+                    result = self.handlers._import_staff(
+                        records,
+                        competition_level=item["_competition_level_var"].get(),
+                    )
                 elif kind == "rooms":
                     records = self._apply_default_college(records)
                     result = self.handlers._import_rooms(records)
