@@ -105,7 +105,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Money Calculator", self.open_fee_summary)
         nav("Room Allocation", self.open_room_management)
         nav("Points Entry", self.open_event_results)
-        nav("Winners & Results", self.open_event_results)
         nav("College Details", lambda: self.search_entry.focus_set())
         nav("Database Backup & Restore", self.manage_database_backup)
         nav("Clear All Data", self.clear_all_data)
