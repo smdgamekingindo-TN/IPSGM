@@ -27,6 +27,12 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "sports": ("sports", "sport", "sports events", "sport events"),
     "games": ("games", "game", "games events", "game events"),
     "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
+    "regular_student": ("regular student", "is regular student", "regular", "bona fide regular student"),
+    "industrial_training": ("industrial training", "is industrial trainee", "industrial trainee"),
+    "industrial_training_in_academic_schedule": (
+        "industrial training in academic schedule", "training in academic schedule",
+        "industrial training included in academic schedule",
+    ),
     # Shared IPSGM workbook fields used by the multi-sheet importer.
     "full_name": ("staff name", "faculty name", "employee name", "full name", "name of staff"),
     "staff_code": ("staff code", "employee id", "staff id", "cfms id"),
