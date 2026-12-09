@@ -164,7 +164,11 @@ class StudentService:
             raise ValueError("Active student record not found.")
         return True
 
-    def approve_student(self, student_id: int) -> bool:
+    def approve_student(self, student_id: int, competition_level: str = "Regional") -> bool:
+        result = self.evaluate_eligibility(student_id, competition_level)
+        if result["status"] == "INELIGIBLE":
+            reasons = "; ".join(result.get("errors", [])[:3])
+            raise ValueError("This student is ineligible and cannot be approved. " + reasons)
         if not self.students.set_approval_status(student_id, "APPROVED"):
             raise ValueError("Active student record not found.")
         return True
