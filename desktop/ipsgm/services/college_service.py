@@ -146,7 +146,7 @@ class CollegeService:
                             if parent_column not in row.keys():
                                 continue
                             children = connection.execute(
-                                f'SELECT * FROM "{safe_child}" WHERE "{child_column}"=?',
+                                f'SELECT rowid, * FROM "{safe_child}" WHERE "{child_column}"=?',
                                 (row[parent_column],),
                             ).fetchall()
                             for child in children:
