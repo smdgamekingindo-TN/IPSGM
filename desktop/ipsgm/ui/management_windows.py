@@ -834,7 +834,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             self.person_table.insert("", "end", iid=person["iid"], values=(
                 person["code"], person["name"], person["college"], person["mobile"],
                 person["sports"], person["games"], f"{person['amount'] / 100:,.2f}",
-                "PAID" if person["paid"] else "UNPAID",
+                "NO EVENT" if int(person["fee_amount"]) == 0 else "PAID" if person["paid"] else "UNPAID",
             ))
         total = sum(person["fee_amount"] for person in people)
         paid = sum(person["paid_amount"] for person in people)
