@@ -68,6 +68,53 @@ class StaffServiceTests(unittest.TestCase):
         ).fetchone()["approval_status"]
         self.assertEqual(status, "REJECTED")
 
+    def test_staff_chest_number_requires_approval_and_full_faculty_event_fee(self):
+        staff_id = self.create_staff("Chest Number Staff")
+        event = self.service.find_staff_event("Badminton", "Male")
+        assignment_id = self.service.assign_event(
+            staff_id=staff_id, staff_event_id=int(event["id"]),
+            competition_level="REGIONAL",
+        )
+        with self.assertRaisesRegex(ValueError, "approval is required"):
+            self.service.issue_chest_number(assignment_id)
+        self.service.approve_staff(staff_id)
+        with self.assertRaisesRegex(ValueError, "Full participating-faculty event fee"):
+            self.service.issue_chest_number(assignment_id)
+        self.connection.execute(
+            """INSERT INTO payment_records
+               (receipt_number,college_id,charge_code,level_code,amount_paise,
+                paid_on,payment_method,notes)
+               VALUES ('STAFF-FEE-TEST',?,'FACULTY_EVENT','REGIONAL',50000,
+                       '2026-12-10','UPI','Staff chest test')""",
+            (self.college_id,),
+        )
+        result = self.service.issue_chest_number(assignment_id)
+        self.assertRegex(result["chest_number"], r"^010-BADMINTONSINGLES-(0[1-9]|1[0-9]|2[0-9])$")
+        again = self.service.issue_chest_number(assignment_id)
+        self.assertEqual(again["chest_number"], result["chest_number"])
+
+    def test_staff_chest_numbers_are_unique_per_college_event_and_level(self):
+        event = self.service.find_staff_event("Badminton", "Male")
+        staff_ids = [self.create_staff("Staff Chest One"), self.create_staff("Staff Chest Two")]
+        assignment_ids = []
+        for staff_id in staff_ids:
+            self.service.approve_staff(staff_id)
+            assignment_ids.append(self.service.assign_event(
+                staff_id=staff_id, staff_event_id=int(event["id"]),
+                competition_level="REGIONAL",
+            ))
+        self.connection.execute(
+            """INSERT INTO payment_records
+               (receipt_number,college_id,charge_code,level_code,amount_paise,
+                paid_on,payment_method,notes)
+               VALUES ('STAFF-FEE-TEST-2',?,'FACULTY_EVENT','REGIONAL',100000,
+                       '2026-12-10','UPI','Staff chest test')""",
+            (self.college_id,),
+        )
+        numbers = [self.service.issue_chest_number(item)["chest_number"] for item in assignment_ids]
+        self.assertEqual(len(set(numbers)), 2)
+        self.assertTrue(all(number.startswith("010-BADMINTONSINGLES-") for number in numbers))
+
     def test_delete_staff_removes_only_selected_record(self):
         selected_id = self.create_staff("Selected Staff")
         retained_id = self.create_staff("Retained Staff")
