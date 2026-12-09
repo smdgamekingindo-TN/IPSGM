@@ -63,10 +63,30 @@ class MultipleEventImportTests(unittest.TestCase):
                 self.assertIsNotNone(event)
                 self.assertEqual(event["event_code"], event_code)
 
-    def test_generic_racket_sport_name_is_not_guessed_as_singles_or_doubles(self):
+    def test_generic_racket_sport_name_assigns_both_singles_and_doubles(self):
         service = StaffService(self.connection)
-        self.assertIsNone(service.find_staff_event("Badminton", "Male"))
-        self.assertIsNone(service.find_staff_event("Table Tennis", "Female"))
+        for gender in ("Male", "Female"):
+            for label in ("Badminton", "Table Tennis"):
+                with self.subTest(gender=gender, label=label):
+                    events = service.find_staff_events(label, gender)
+                    self.assertEqual(len(events), 2)
+                    self.assertEqual(
+                        {row["event_name"].rsplit(" ", 1)[-1] for row in events},
+                        {"Singles", "Doubles"},
+                    )
+
+    def test_explicit_racket_event_assigns_only_requested_variant(self):
+        service = StaffService(self.connection)
+        events = service.find_staff_events("Badminton Singles", "Male")
+        self.assertEqual(len(events), 1)
+        self.assertTrue(events[0]["event_name"].endswith("Singles"))
+
+    def test_combined_generic_games_resolve_to_four_events(self):
+        service = StaffService(self.connection)
+        resolved = []
+        for label in service.split_staff_game_labels("Table Tennis, Badminton"):
+            resolved.extend(service.find_staff_events(label, "Male"))
+        self.assertEqual(len(resolved), 4)
 
     def test_legacy_combined_staff_events_are_inactive_but_retained(self):
         rows = self.connection.execute(
