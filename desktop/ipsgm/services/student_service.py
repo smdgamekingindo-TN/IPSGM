@@ -168,6 +168,11 @@ class StudentService:
             raise ValueError("Active student record not found.")
         return True
 
+    def reject_student(self, student_id: int) -> bool:
+        if not self.students.set_approval_status(student_id, "REJECTED"):
+            raise ValueError("Active student record not found.")
+        return True
+
     def deactivate_student(self, student_id: int) -> bool:
         if not self.students.deactivate(student_id):
             raise ValueError("Active student record not found.")
