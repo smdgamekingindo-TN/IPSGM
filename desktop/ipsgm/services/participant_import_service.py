@@ -58,17 +58,23 @@ class ParticipantImportService:
         return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
     def _match_event(self, label: str, gender: str | None):
-        # Retain Sports/Games category in the stored source label; match only
-        # the event name against the official event catalogue.
+        # The workbook column is authoritative: Sports choices can only match
+        # athletics events, and Games choices can only match games events.
+        category_match = re.match(r"^(sports|games)\s*:\s*", label, flags=re.IGNORECASE)
         event_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
+        sport_type = (
+            "athletics" if category_match and category_match.group(1).casefold() == "sports"
+            else "games" if category_match else None
+        )
         alias = self.EVENT_ALIASES.get(event_label.casefold().strip(), event_label)
         normalized = self._normalize_event_label(alias)
-        rows = self.connection.execute(
-            """SELECT id, event_name, event_code, chest_short_code
-               FROM events
-               WHERE gender_category=? AND is_active=1""",
-            (gender,),
-        ).fetchall()
+        query = """SELECT id, event_name, event_code, chest_short_code
+                   FROM events WHERE gender_category=? AND is_active=1"""
+        params: list[Any] = [gender]
+        if sport_type:
+            query += " AND lower(sport_type)=?"
+            params.append(sport_type)
+        rows = self.connection.execute(query, params).fetchall()
         matches = [
             row for row in rows
             if normalized in {
