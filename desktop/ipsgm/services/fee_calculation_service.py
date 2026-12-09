@@ -45,11 +45,11 @@ class FeeCalculationService:
 
         participant_ids = [
             row["student_id"] for row in self.connection.execute(
-                """SELECT DISTINCT a.student_id
-                   FROM event_assignments a JOIN students s ON s.id=a.student_id
+                """SELECT s.id AS student_id
+                   FROM students s
                    WHERE s.college_id=? AND s.is_active=1
-                     AND a.competition_level_id=? AND a.is_active=1""",
-                (college_id, level_id),
+                     AND s.approval_status='APPROVED'""",
+                (college_id,),
             ).fetchall()
         ]
         staff_event_count = int(self.connection.execute(
@@ -57,6 +57,7 @@ class FeeCalculationService:
                JOIN staff_members s ON s.id=a.staff_id
                WHERE s.college_id=? AND s.is_active=1
                  AND s.staff_category='PARTICIPATING_FACULTY'
+                 AND s.approval_status='APPROVED'
                  AND a.competition_level_id=?""",
             (college_id, level_id),
         ).fetchone()[0])
