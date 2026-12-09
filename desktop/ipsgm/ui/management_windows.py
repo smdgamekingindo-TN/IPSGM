@@ -1576,7 +1576,7 @@ class EventResultsWindow(WorkspaceWindow):
         self.after(3000, self._auto_refresh_results)
 
     def _build(self):
-        ctk.CTkLabel(self, text="Points Entry", font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=22, pady=(18, 4))
+        ctk.CTkLabel(self, text="Points Entry & Winnings", font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=22, pady=(18, 4))
         selectors = ctk.CTkFrame(self)
         selectors.pack(fill="x", padx=20, pady=(0, 12))
         self.level_var = tk.StringVar(value="Regional")
@@ -1596,8 +1596,13 @@ class EventResultsWindow(WorkspaceWindow):
             command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=280)
         self.event_menu.grid(row=1, column=3, padx=8, pady=(0, 10), sticky="w")
 
-        entry = ctk.CTkFrame(self)
-        entry.pack(fill="both", expand=True, padx=20, pady=(0, 12))
+        self.results_tabs = ctk.CTkTabview(self)
+        self.results_tabs.pack(fill="both", expand=True, padx=20, pady=(0, 18))
+        entry_tab = self.results_tabs.add("Points Entry")
+        results_tab = self.results_tabs.add("Winnings · Live Results")
+
+        entry = ctk.CTkFrame(entry_tab, fg_color="transparent")
+        entry.pack(fill="both", expand=True)
         ctk.CTkLabel(entry, text="Participants in selected college (or all colleges) and event",
             font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=12, pady=(10, 6))
         self.participant_table = ttk.Treeview(entry, columns=("chest", "pin", "name", "score"), show="headings", height=10)
@@ -1615,9 +1620,9 @@ class EventResultsWindow(WorkspaceWindow):
         self.selected_assignment_id = None
         self.selected_assignment_type = "STUDENT"
 
-        results = ctk.CTkFrame(self)
-        results.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        ctk.CTkLabel(results, text="Winnings · Live Results", font=ctk.CTkFont(size=19, weight="bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        results = ctk.CTkFrame(results_tab, fg_color="transparent")
+        results.pack(fill="both", expand=True)
+        ctk.CTkLabel(results, text="Live standings for scored students and staff in the selected event and college filter. Refreshes automatically every 3 seconds.", font=ctk.CTkFont(size=16), text_color="gray").pack(anchor="w", padx=12, pady=(12, 10))
         ctk.CTkLabel(results, text="Shows scored students/staff across the selected college or all colleges. Automatically refreshes every 3 seconds.", text_color="gray").pack(anchor="w", padx=12, pady=(0, 8))
         self.results_table = ttk.Treeview(results, columns=("rank", "participant", "college", "event", "points"), show="headings", height=18)
         for key, label, width in (("rank", "Position", 100), ("participant", "Student / Staff", 340), ("college", "College", 440), ("event", "Event", 360), ("points", "Points", 130)):
