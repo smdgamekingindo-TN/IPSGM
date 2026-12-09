@@ -63,6 +63,15 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         result = self.service.evaluate(self.student(), "Regional", events)
         self.assertFalse(any("athletics participation must total" in item for item in result["reviews"]))
 
+    def test_boys_athletics_two_track_three_field_is_also_valid(self):
+        events = [
+            {"sport_type": "athletics", "event_type": "track"} for _ in range(2)
+        ] + [
+            {"sport_type": "athletics", "event_type": "field"} for _ in range(3)
+        ]
+        result = self.service.evaluate(self.student(), "Regional", events)
+        self.assertFalse(any("athletics participation must total" in item for item in result["reviews"]))
+
     def test_incomplete_boys_athletics_mix_requires_review(self):
         events = [
             {"sport_type": "athletics", "event_type": "track"} for _ in range(2)
