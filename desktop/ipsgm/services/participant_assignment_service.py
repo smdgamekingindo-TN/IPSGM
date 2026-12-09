@@ -100,13 +100,17 @@ class ParticipantAssignmentService:
         level_code = str(competition_level or "").strip().upper()
         paid_marker = f"PERSON_PAYMENT|STUDENT|{int(student_id)}|{level_code}"
         payment = self.connection.execute(
-            """SELECT 1 FROM payment_records
-               WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?
-               LIMIT 1""",
+            """SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
+               FROM payment_records
+               WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
             (int(student["college_id"]), f"STUDENT_{level_code}", level_code, paid_marker),
         ).fetchone()
-        if payment is None:
-            raise ValueError("Full student participation fee must be recorded in the Money Calculator before a chest number can be issued.")
+        required_fee = self.connection.execute(
+            "SELECT amount_paise FROM fee_rules WHERE charge_code=?",
+            (f"STUDENT_{level_code}",),
+        ).fetchone()
+        if required_fee is None or int(payment["paid_paise"]) < int(required_fee["amount_paise"]):
+            raise ValueError("Full student participation fee must be paid in the Money Calculator before a chest number can be issued.")
         event = self.connection.execute(
             "SELECT * FROM events WHERE id=? AND is_active=1", (event_id,)
         ).fetchone()
@@ -258,13 +262,17 @@ class ParticipantAssignmentService:
             level_code = str(level_row["code"]).upper()
             marker = f"PERSON_PAYMENT|STUDENT|{int(row['student_id'])}|{level_code}"
             paid = self.connection.execute(
-                """SELECT 1 FROM payment_records
-                   WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?
-                   LIMIT 1""",
+                """SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
+                   FROM payment_records
+                   WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
                 (int(row["college_id"]), f"STUDENT_{level_code}", level_code, marker),
             ).fetchone()
-            if paid is None:
-                raise ValueError("Full student participation fee must be recorded before a chest number can be issued.")
+            required_fee = self.connection.execute(
+                "SELECT amount_paise FROM fee_rules WHERE charge_code=?",
+                (f"STUDENT_{level_code}",),
+            ).fetchone()
+            if required_fee is None or int(paid["paid_paise"]) < int(required_fee["amount_paise"]):
+                raise ValueError("Full student participation fee must be paid before a chest number can be issued.")
             if row["chest_number"]:
                 self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
                 return {"assignment_id": int(assignment_id), "chest_number": row["chest_number"]}
