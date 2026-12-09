@@ -80,7 +80,7 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         ]
         result = self.service.evaluate(self.student(), "Regional", events)
         self.assertEqual(result["status"], "NEEDS_REVIEW")
-        self.assertTrue(any("3 track and 2 field" in item for item in result["reviews"]))
+        self.assertTrue(any("allowed track/field combination" in item for item in result["reviews"]))
 
     def test_boys_athletics_total_cannot_exceed_five_events(self):
         events = [
