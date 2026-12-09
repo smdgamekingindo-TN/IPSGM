@@ -1946,12 +1946,14 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                                  AND a.competition_level_id=?""",
                             (int(row["college_id"]), int(level_id)),
                         ).fetchone()[0])
+                        paid_marker = f"PERSON_PAYMENT|STAFF|{staff_id}|{level.upper()}"
                         paid = int(connection.execute(
                             """SELECT COALESCE(SUM(amount_paise),0) FROM payment_records
-                               WHERE college_id=? AND charge_code='FACULTY_EVENT' AND level_code=?""",
-                            (int(row["college_id"]), level.upper()),
+                               WHERE college_id=? AND charge_code='FACULTY_EVENT'
+                                 AND level_code=? AND notes=?""",
+                            (int(row["college_id"]), level.upper(), paid_marker),
                         ).fetchone()[0])
-                        required = event_count * int(fee_rule["amount_paise"]) if fee_rule else 0
+                        required = int(fee_rule["amount_paise"]) if fee_rule else 0
                         if paid < required:
                             status = "Payment pending"
                         elif row["staff_category"] != "PARTICIPATING_FACULTY":
@@ -2068,10 +2070,10 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                     paid = required_row is not None and int(paid_row["paid_paise"]) >= int(required_row["amount_paise"])
                     if student["approval_status"] != "APPROVED":
                         status = "Pending approval"
-                    elif not paid:
-                        status = "Payment pending"
                     elif existing and chest:
                         status = "Allocated"
+                    elif not paid:
+                        status = "Payment pending"
                     elif existing:
                         status = "Ready to issue chest"
                         eligible_count += 1
