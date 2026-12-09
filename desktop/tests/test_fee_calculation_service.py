@@ -47,7 +47,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
         self.context.__exit__(None, None, None)
         self.temp_dir.cleanup()
 
-    def test_student_fee_is_once_per_level_and_faculty_fee_is_per_event(self):
+    def test_student_and_staff_fees_are_once_per_person_per_level_regardless_of_event_count(self):
         kabaddi = self.connection.execute(
             "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
         ).fetchone()["id"]
@@ -78,7 +78,8 @@ class FeeCalculationServiceTests(unittest.TestCase):
             college_id=self.college_id, competition_level="Regional"
         )
         self.assertEqual(result["participant_count"], 1)
-        self.assertEqual(result["level_dues"], 1400.0)
+        self.assertEqual(result["faculty_count"], 1)
+        self.assertEqual(result["level_dues"], 900.0)
         self.assertEqual(result["institution_contribution"], 5000.0)
         self.assertEqual(result["total_college_dues"], 6400.0)
 
