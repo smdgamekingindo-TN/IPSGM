@@ -102,6 +102,14 @@ class StudentServiceTests(unittest.TestCase):
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
         ).fetchone()
         self.assertEqual(approved["approval_status"], "APPROVED")
+    def test_student_can_be_marked_not_approved(self):
+        student_id = self.create_student()
+        self.assertTrue(self.service.reject_student(student_id))
+        row = self.connection.execute(
+            "SELECT approval_status FROM students WHERE id=?", (student_id,)
+        ).fetchone()
+        self.assertEqual(row["approval_status"], "REJECTED")
+
     def test_student_can_be_permanently_deleted_with_eligibility_history(self):
         student_id = self.create_student()
         self.service.evaluate_eligibility(student_id, "Regional")
