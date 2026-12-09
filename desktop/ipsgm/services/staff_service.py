@@ -85,7 +85,7 @@ class StaffService:
             current_count = self.connection.execute(
                 """SELECT COUNT(*) FROM staff_event_assignments a
                    JOIN staff_members s ON s.id=a.staff_id
-                   WHERE s.college_id=? AND a.staff_event_id=?
+                   WHERE s.college_id=? AND s.is_active=1 AND a.staff_event_id=?
                      AND a.competition_level_id=?""",
                 (staff["college_id"], staff_event_id, level["id"]),
             ).fetchone()[0]
