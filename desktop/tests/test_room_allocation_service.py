@@ -90,7 +90,7 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual(room["room_number"], "C-304")
         self.assertEqual(room["student_capacity"], 10)
         self.assertEqual(room["allocated_students"], 8)
-        with self.assertRaisesRegex(ValueError, "Student capacity cannot be lower"):
+        with self.assertRaisesRegex(ValueError, "Participant capacity cannot be lower"):
             self.service.update_room(room_id, room_number="C-305", student_capacity=7)
 
     def test_partial_allocation_is_kept_and_remaining_students_are_reported(self):
