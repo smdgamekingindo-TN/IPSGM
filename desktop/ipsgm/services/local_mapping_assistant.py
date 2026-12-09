@@ -27,7 +27,7 @@ class LocalMappingAssistant:
         schemas = {
             "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
             "students": ["college_code", "college_name", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
-            "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category"],
+            "staff": ["college_code", "college_name", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category", "games"],
             "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
             "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
         }
@@ -175,6 +175,7 @@ class LocalMappingAssistant:
                 "staff_code": ("staff code", "employee id", "cfms id"),
                 "gender": ("gender", "sex"), "designation": ("designation", "job title", "role"),
                 "mobile": ("mobile", "mobile no", "phone"), "staff_category": ("staff category", "employee category", "category"),
+                "games": ("games", "game", "games played", "game participation", "staff games", "events"),
             },
             "rooms": {
                 "college_code": ("host college code", "college code", "institution code"),
