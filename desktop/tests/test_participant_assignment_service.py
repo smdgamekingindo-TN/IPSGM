@@ -28,8 +28,20 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             (self.college_id,),
         ).lastrowid
         self.connection.execute("UPDATE students SET approval_status='APPROVED' WHERE id=?", (self.student_id,))
+        self._record_student_payment(self.student_id)
         self.events = EventService(self.connection)
         self.assignments = ParticipantAssignmentService(self.connection)
+
+    def _record_student_payment(self, student_id):
+        self.connection.execute(
+            """INSERT INTO payment_records
+               (receipt_number, college_id, charge_code, level_code, amount_paise,
+                paid_on, payment_method, notes)
+               VALUES (?, ?, 'STUDENT_REGIONAL', 'REGIONAL', 10000,
+                       '2026-12-09', 'UPI', ?)""",
+            (f"TEST-STUDENT-{student_id}", self.college_id,
+             f"PERSON_PAYMENT|STUDENT|{student_id}|REGIONAL"),
+        )
 
     def tearDown(self):
         self.connection_context.__exit__(None, None, None)
@@ -64,6 +76,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
                VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0, 'APPROVED')""",
             (self.college_id,),
         ).lastrowid
+        self._record_student_payment(second_student)
         one = self.assignments.assign(
             student_id=self.student_id, event_id=first, competition_level="Regional"
         )
@@ -76,6 +89,17 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         for number in (one["chest_number"], two["chest_number"], other["chest_number"]):
             self.assertRegex(number, r"^010-(100M|200M)-(0[1-9]|1[0-9]|2[0-9])$")
         self.assertNotEqual(one["chest_number"], two["chest_number"])
+    def test_chest_number_is_blocked_until_full_student_payment_is_recorded(self):
+        event_id = self.create_event("KBD", "Kabaddi", event_type=None, sport_type="Games")
+        self.connection.execute(
+            "DELETE FROM payment_records WHERE notes=?",
+            (f"PERSON_PAYMENT|STUDENT|{self.student_id}|REGIONAL",),
+        )
+        with self.assertRaisesRegex(ValueError, "Full student participation fee"):
+            self.assignments.assign(
+                student_id=self.student_id, event_id=event_id, competition_level="Regional"
+            )
+
     def test_gender_mismatch_is_blocked(self):
         event_id = self.create_event("100F", "100 Metres Women", category="Female")
         with self.assertRaisesRegex(ValueError, "gender does not match"):
@@ -134,6 +158,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
                VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0, 'APPROVED')""",
             (self.college_id,),
         ).lastrowid
+        self._record_student_payment(second_student)
         with self.assertRaisesRegex(ValueError, "College event limit reached"):
             self.assignments.assign(
                 student_id=second_student, event_id=event_id, competition_level="Regional"
@@ -157,6 +182,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
                VALUES (?, '26010-CM-003', 'Replacement Student', 'Male', '2007-05-01', 1, 0, 0, 'APPROVED')""",
             (self.college_id,),
         ).lastrowid
+        self._record_student_payment(replacement_id)
         outcome = self.assignments.assign(
             student_id=replacement_id, event_id=event_id, competition_level="Regional"
         )
