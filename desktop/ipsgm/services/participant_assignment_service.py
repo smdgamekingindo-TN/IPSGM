@@ -230,6 +230,62 @@ class ParticipantAssignmentService:
             "eligibility": evaluation,
         }
 
+    def issue_chest_number(self, assignment_id: int) -> dict[str, Any]:
+        """Issue a chest number for an existing approved and fully paid assignment."""
+        self.connection.execute("SAVEPOINT issue_chest_number")
+        try:
+            row = self.connection.execute(
+                """SELECT a.id, a.student_id, a.event_id, a.competition_level_id,
+                          s.college_id, s.approval_status, s.is_active,
+                          c.college_code, e.chest_short_code, e.event_code,
+                          cn.chest_number
+                   FROM event_assignments a
+                   JOIN students s ON s.id=a.student_id
+                   JOIN colleges c ON c.id=s.college_id
+                   JOIN events e ON e.id=a.event_id
+                   LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
+                   WHERE a.id=? AND a.is_active=1""",
+                (int(assignment_id),),
+            ).fetchone()
+            if row is None or not row["is_active"]:
+                raise ValueError("Active participant assignment not found.")
+            if row["approval_status"] != "APPROVED":
+                raise ValueError("Student approval is required before issuing a chest number.")
+            level_row = self.connection.execute(
+                "SELECT code FROM competition_levels WHERE id=?",
+                (row["competition_level_id"],),
+            ).fetchone()
+            level_code = str(level_row["code"]).upper()
+            marker = f"PERSON_PAYMENT|STUDENT|{int(row['student_id'])}|{level_code}"
+            paid = self.connection.execute(
+                """SELECT 1 FROM payment_records
+                   WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?
+                   LIMIT 1""",
+                (int(row["college_id"]), f"STUDENT_{level_code}", level_code, marker),
+            ).fetchone()
+            if paid is None:
+                raise ValueError("Full student participation fee must be recorded before a chest number can be issued.")
+            if row["chest_number"]:
+                self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
+                return {"assignment_id": int(assignment_id), "chest_number": row["chest_number"]}
+            chest = self._next_chest_number(
+                row["college_code"], row["chest_short_code"] or row["event_code"],
+                int(row["college_id"]), int(row["event_id"]), int(row["competition_level_id"]),
+            )
+            self.connection.execute(
+                """INSERT INTO event_chest_numbers
+                   (assignment_id, college_id, event_id, competition_level_id, chest_number)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (int(assignment_id), int(row["college_id"]), int(row["event_id"]),
+                 int(row["competition_level_id"]), chest),
+            )
+            self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
+            return {"assignment_id": int(assignment_id), "chest_number": chest}
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT issue_chest_number")
+            self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
+            raise
+
     def list_assignments(
         self,
         *,
