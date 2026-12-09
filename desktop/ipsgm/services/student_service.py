@@ -70,6 +70,19 @@ class StudentService:
         gender = gender_aliases.get(gender_value)
         if gender_value and gender is None:
             raise ValueError("Gender must be Male, Female or Other.")
+        training_value = (
+            self._bool_or_none(data.get("industrial_training"))
+            if "industrial_training" in data else 0
+        )
+        regular_value = (
+            self._bool_or_none(data.get("regular_student"))
+            if "regular_student" in data
+            else (0 if training_value == 1 else 1)
+        )
+        schedule_value = (
+            self._bool_or_none(data.get("industrial_training_in_academic_schedule"))
+            if "industrial_training_in_academic_schedule" in data else 0
+        )
         payload = {
             "college_id": int(data["college_id"]),
             "pin_number": str(data["pin_number"]).strip().upper(),
@@ -78,17 +91,9 @@ class StudentService:
             "date_of_birth": data.get("date_of_birth") or None,
             "year_or_branch": data.get("year_or_branch") or None,
             "mobile": data.get("mobile") or None,
-            "regular_student": self._bool_or_none(
-                data.get("regular_student") if data.get("regular_student") not in (None, "")
-                else (False if self._bool_or_none(data.get("industrial_training")) else True)
-            ),
-            "industrial_training": self._bool_or_none(
-                data.get("industrial_training") if data.get("industrial_training") not in (None, "") else False
-            ),
-            "industrial_training_in_academic_schedule": self._bool_or_none(
-                data.get("industrial_training_in_academic_schedule")
-                if data.get("industrial_training_in_academic_schedule") not in (None, "") else False
-            ),
+            "regular_student": regular_value,
+            "industrial_training": training_value,
+            "industrial_training_in_academic_schedule": schedule_value,
             "source_import_batch": data.get("source_import_batch") or None,
         }
         try:
