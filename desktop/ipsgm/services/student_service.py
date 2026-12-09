@@ -134,6 +134,11 @@ class StudentService:
         for row in assignments:
             proposed_by_event[int(row["event_id"])] = row
         proposed_events = list(proposed_by_event.values())
+        unmatched_count = int(self.connection.execute(
+            """SELECT COUNT(*) FROM participant_event_preferences
+               WHERE student_id=? AND match_status='UNMATCHED'""",
+            (student_id,),
+        ).fetchone()[0])
 
         # Count already-approved students from both imported choices and
         # manually assigned events. UNION prevents one student being counted
@@ -240,8 +245,14 @@ class StudentService:
                     f"College {student['gender'].lower()} athletics {group.lower()} limit exceeded: "
                     f"{total}/{int(limit_row['max_total'])} event entries."
                 )
+        if unmatched_count:
+            result["reviews"].append(
+                f"{unmatched_count} imported event choice(s) could not be matched to official events."
+            )
         if result["errors"]:
             result["status"] = "INELIGIBLE"
+        elif result["reviews"]:
+            result["status"] = "NEEDS_REVIEW"
 
         self.connection.execute(
             """INSERT INTO eligibility_checks
