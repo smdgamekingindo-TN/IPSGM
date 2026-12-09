@@ -5,6 +5,7 @@ from pathlib import Path
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
 from ipsgm.services.room_allocation_service import RoomAllocationService
+from ipsgm.services.student_service import StudentService
 
 
 class RoomAllocationServiceTests(unittest.TestCase):
@@ -20,57 +21,84 @@ class RoomAllocationServiceTests(unittest.TestCase):
             "INSERT INTO colleges (college_code,name) VALUES ('020','Visiting College')"
         ).lastrowid
         self.service = RoomAllocationService(self.connection)
+        self.student_service = StudentService(self.connection)
 
     def tearDown(self):
         self.context.__exit__(None, None, None)
         self.temp_dir.cleanup()
 
-    def test_room_capacity_is_shared_across_college_allocations(self):
-        room_id = self.service.create_room(
-            host_college_id=self.college_id, room_number="A-101", capacity=10
-        )
-        self.service.allocate_room(
-            room_id=room_id, participant_college_id=self.college_id,
-            competition_level="Regional", allocated_beds=6,
-        )
-        with self.assertRaisesRegex(ValueError, "Room capacity exceeded"):
-            self.service.allocate_room(
-                room_id=room_id, participant_college_id=self.other_college_id,
-                competition_level="Regional", allocated_beds=5,
-            )
+    def add_students(self, count):
+        for index in range(count):
+            self.student_service.create_student({
+                "college_id": self.other_college_id,
+                "pin_number": f"26020-CM-{index + 1:03d}",
+                "participant_name": f"Student {index + 1}",
+                "gender": "Male",
+                "regular_student": True,
+            })
 
-    def test_room_can_be_edited_and_capacity_cannot_drop_below_allocations(self):
+    def test_room_student_capacity_is_shared_across_college_allocations(self):
         room_id = self.service.create_room(
-            host_college_id=self.college_id, room_number="C-303", capacity=12
+            host_college_id=self.college_id, room_number="A-101", student_capacity=10
         )
         self.service.allocate_room(
             room_id=room_id, participant_college_id=self.other_college_id,
-            competition_level="Regional", allocated_beds=8,
+            competition_level="Regional", allocated_students=6,
+        )
+        with self.assertRaisesRegex(ValueError, "student capacity exceeded|Student capacity exceeded|student capacity"):
+            self.service.allocate_room(
+                room_id=room_id, participant_college_id=self.college_id,
+                competition_level="Regional", allocated_students=5,
+            )
+
+    def test_room_can_be_edited_and_capacity_cannot_drop_below_allocated_students(self):
+        room_id = self.service.create_room(
+            host_college_id=self.college_id, room_number="C-303", student_capacity=12
+        )
+        self.service.allocate_room(
+            room_id=room_id, participant_college_id=self.other_college_id,
+            competition_level="Regional", allocated_students=8,
         )
         self.service.update_room(
-            room_id, room_number="C-304", capacity=10, room_type="MIXED"
+            room_id, room_number="C-304", student_capacity=10
         )
         room = next(row for row in self.service.list_rooms() if int(row["id"]) == room_id)
         self.assertEqual(room["room_number"], "C-304")
-        self.assertEqual(room["capacity"], 10)
-        self.assertEqual(room["allocated_beds"], 8)
-        with self.assertRaisesRegex(ValueError, "Capacity cannot be lower"):
-            self.service.update_room(room_id, room_number="C-305", capacity=7)
+        self.assertEqual(room["student_capacity"], 10)
+        self.assertEqual(room["allocated_students"], 8)
+        with self.assertRaisesRegex(ValueError, "Student capacity cannot be lower"):
+            self.service.update_room(room_id, room_number="C-305", student_capacity=7)
 
-    def test_occupancy_cannot_exceed_allocated_beds(self):
-        room_id = self.service.create_room(
-            host_college_id=self.college_id, room_number="B-202", capacity=8
+    def test_partial_allocation_is_kept_and_remaining_students_are_reported(self):
+        self.add_students(12)
+        self.service.create_room(
+            host_college_id=self.college_id, room_number="R-01", student_capacity=5
         )
-        allocation_id = self.service.allocate_room(
-            room_id=room_id, participant_college_id=self.other_college_id,
-            competition_level="State", allocated_beds=4, stay_days=2,
+        self.service.create_room(
+            host_college_id=self.college_id, room_number="R-02", student_capacity=4
         )
-        with self.assertRaisesRegex(ValueError, "Occupied beds"):
-            self.service.set_occupancy(allocation_id, 5)
-        self.service.set_occupancy(allocation_id, 3)
-        row = self.service.list_allocations(competition_level="State")[0]
-        self.assertEqual(row["occupied_beds"], 3)
-        self.assertEqual(row["room_number"], "B-202")
+        outcome = self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        self.assertEqual(outcome["required_students"], 12)
+        self.assertEqual(outcome["allocated_students"], 9)
+        self.assertEqual(outcome["total_allocated_students"], 9)
+        self.assertEqual(outcome["remaining_students"], 3)
+        self.assertEqual(len(self.service.list_allocations()), 2)
+
+        self.service.create_room(
+            host_college_id=self.college_id, room_number="R-03", student_capacity=5
+        )
+        next_outcome = self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        self.assertEqual(next_outcome["allocated_students"], 3)
+        self.assertEqual(next_outcome["remaining_students"], 0)
+        self.assertEqual(next_outcome["total_allocated_students"], 12)
 
 
 if __name__ == "__main__":
