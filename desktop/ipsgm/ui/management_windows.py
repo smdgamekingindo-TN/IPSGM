@@ -21,7 +21,7 @@ from ipsgm.ui.window_utils import fit_window
 
 
 
-def _add_horizontal_scrollbar(tree, parent):
+def _add_horizontal_scrollbar("rank", "Position", 90), ("participant", "Student / Staff", 320), ("college", "College", 390), ("event", "Event", 340), ("points", "Points", 120)tree, parent):
     """Add horizontal scrolling without changing the existing vertical scrollbar."""
     try:
         original_pack = tree.pack_info()
@@ -1552,7 +1552,7 @@ class EventResultsWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Points Entry & Winners")
-        fit_window(self, 1180, 760, 520, 380)
+        fit_window(self, 1480, 980, 1180, 760)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {"All Colleges": None}
         self.college_options.update({
@@ -1573,6 +1573,7 @@ class EventResultsWindow(WorkspaceWindow):
         self._build()
         self.refresh_participants()
         self.refresh_results()
+        self.after(3000, self._auto_refresh_results)
 
     def _build(self):
         ctk.CTkLabel(self, text="Points Entry", font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=22, pady=(18, 4))
@@ -1587,7 +1588,7 @@ class EventResultsWindow(WorkspaceWindow):
         ctk.CTkOptionMenu(selectors, values=["Regional", "State"], variable=self.level_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results())).grid(row=1, column=0, padx=8, pady=(0, 10), sticky="w")
         ctk.CTkOptionMenu(selectors, values=list(self.college_options) or ["No colleges"], variable=self.college_var,
-            command=lambda _v: self.refresh_participants(), width=240,
+            command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=300,
             state="normal" if self.college_options else "disabled").grid(row=1, column=1, padx=8, pady=(0, 10), sticky="w")
         ctk.CTkOptionMenu(selectors, values=["Students", "Staff"], variable=self.participant_type_var,
             command=self.on_participant_type_changed, width=120).grid(row=1, column=2, padx=8, pady=(0, 10), sticky="w")
@@ -1616,8 +1617,9 @@ class EventResultsWindow(WorkspaceWindow):
 
         results = ctk.CTkFrame(self)
         results.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        ctk.CTkLabel(results, text="Event Results", font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=12, pady=(10, 6))
-        self.results_table = ttk.Treeview(results, columns=("rank", "participant", "college", "event", "points"), show="headings", height=8)
+        ctk.CTkLabel(results, text="Winnings · Live Results", font=ctk.CTkFont(size=19, weight="bold")).pack(anchor="w", padx=12, pady=(10, 2))
+        ctk.CTkLabel(results, text="Shows scored students/staff across the selected college or all colleges. Automatically refreshes every 3 seconds.", text_color="gray").pack(anchor="w", padx=12, pady=(0, 8))
+        self.results_table = ttk.Treeview(results, columns=("rank", "participant", "college", "event", "points"), show="headings", height=18)
         for key, label, width in (("rank", "Position", 80), ("participant", "Student / Staff", 230), ("college", "College", 300), ("event", "Event", 260), ("points", "Points", 100)):
             self.results_table.heading(key, text=label)
             self.results_table.column(key, width=width, minwidth=60)
@@ -1707,7 +1709,13 @@ class EventResultsWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Score save failed", str(exc), parent=self)
 
-    def refresh_results(self):
+    def _auto_refresh_results(self):
+        if not self.winfo_exists():
+            return
+        self.refresh_results(silent=True)
+        self.after(3000, self._auto_refresh_results)
+
+    def refresh_results(self, silent=False):
         if not hasattr(self, "results_table"):
             return
         option = self.event_options.get(self.event_var.get())
@@ -1730,7 +1738,8 @@ class EventResultsWindow(WorkspaceWindow):
                     f'{row["college_code"]} · {row["college_name"]}',
                     row["event_name"], row["points"]))
         except Exception as exc:
-            messagebox.showerror("Results refresh failed", str(exc), parent=self)
+            if not silent:
+                messagebox.showerror("Results refresh failed", str(exc), parent=self)
 
 
 class EventPreferenceReviewWindow(WorkspaceWindow):
