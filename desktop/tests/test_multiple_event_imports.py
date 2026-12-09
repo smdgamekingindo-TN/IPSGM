@@ -127,14 +127,17 @@ class MultipleEventImportTests(unittest.TestCase):
                 self.assertIsNotNone(event)
                 self.assertEqual(event["event_code"], event_code)
 
-    def test_generic_racket_sport_name_defaults_to_singles_only(self):
+    def test_plain_racket_sport_name_resolves_to_singles_and_doubles(self):
         service = StaffService(self.connection)
         for gender in ("Male", "Female"):
             for label in ("Badminton", "Table Tennis"):
                 with self.subTest(gender=gender, label=label):
                     events = service.find_staff_events(label, gender)
-                    self.assertEqual(len(events), 1)
-                    self.assertTrue(events[0]["event_name"].endswith("Singles"))
+                    self.assertEqual(len(events), 2)
+                    self.assertEqual(
+                        {row["event_name"].rsplit(" ", 1)[-1] for row in events},
+                        {"Singles", "Doubles"},
+                    )
 
     def test_explicit_racket_event_assigns_only_requested_variant(self):
         service = StaffService(self.connection)
@@ -142,13 +145,19 @@ class MultipleEventImportTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertTrue(events[0]["event_name"].endswith("Singles"))
 
-    def test_combined_generic_games_resolve_to_two_singles_events(self):
+    def test_combined_generic_games_resolve_to_four_singles_and_doubles_events(self):
         service = StaffService(self.connection)
         resolved = []
         for label in service.split_staff_game_labels("Table Tennis, Badminton"):
             resolved.extend(service.find_staff_events(label, "Male"))
-        self.assertEqual(len(resolved), 2)
-        self.assertTrue(all(row["event_name"].endswith("Singles") for row in resolved))
+        self.assertEqual(len(resolved), 4)
+        self.assertEqual(
+            {row["event_name"] for row in resolved},
+            {
+                "Table Tennis Singles", "Table Tennis Doubles",
+                "Badminton Singles", "Badminton Doubles",
+            },
+        )
 
     def test_legacy_combined_staff_events_are_inactive_but_retained(self):
         rows = self.connection.execute(
