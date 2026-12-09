@@ -110,6 +110,10 @@ class ParticipantEligibilityService:
             )
 
         gender = str(student.get("gender") or "").strip().title()
+        # sqlite3.Row supports key indexing but not dict.get(); normalize rows
+        # at the service boundary so all downstream eligibility rules use mappings.
+        existing_events = [dict(item) for item in existing_events]
+        proposed_events = [dict(item) for item in proposed_events]
         level_events = [
             item for item in list(existing_events) + list(proposed_events)
             if str(item.get("competition_level") or competition_level).casefold() == competition_level.casefold()
