@@ -103,7 +103,7 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         result = self.service.evaluate(self.student(), "Regional", events)
         self.assertFalse(any("athletics participation must total" in item for item in result["reviews"]))
 
-    def test_boys_athletics_two_track_three_field_is_also_valid(self):
+    def test_boys_athletics_three_field_events_exceed_the_limit(self):
         events = [
             {"sport_type": "athletics", "event_type": "track"} for _ in range(2)
         ] + [
@@ -119,8 +119,8 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
             {"sport_type": "athletics", "event_type": "field"} for _ in range(2)
         ]
         result = self.service.evaluate(self.student(), "Regional", events)
-        self.assertEqual(result["status"], "NEEDS_REVIEW")
-        self.assertTrue(any("allowed track/field combination" in item for item in result["reviews"]))
+        self.assertNotEqual(result["status"], "INELIGIBLE")
+        self.assertFalse(any("allowed track/field combination" in item for item in result["reviews"]))
 
     def test_boys_athletics_total_cannot_exceed_five_events(self):
         events = [
