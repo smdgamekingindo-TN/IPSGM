@@ -285,23 +285,24 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     }
                     seen_event_ids = set()
                     for token in tokens:
-                        event = service.find_staff_event(token, normalized_gender)
-                        if event is None:
+                        events = service.find_staff_events(token, normalized_gender)
+                        if not events:
                             raise ValueError(
-                                f"Row {row_number}: staff game '{token}' does not match one official staff game. "
-                                "Use the exact event name, including Singles or Doubles where applicable."
+                                f"Row {row_number}: staff game '{token}' does not match an official staff game "
+                                f"for {normalized_gender or 'the selected gender'}."
                             )
-                        event_id = int(event["id"])
-                        if event_id in seen_event_ids:
-                            continue
-                        seen_event_ids.add(event_id)
-                        for level_code in ("REGIONAL", "STATE"):
-                            if level_code in levels:
-                                service.assign_event(
-                                    staff_id=staff_id,
-                                    staff_event_id=event_id,
-                                    competition_level=level_code,
-                                )
+                        for event in events:
+                            event_id = int(event["id"])
+                            if event_id in seen_event_ids:
+                                continue
+                            seen_event_ids.add(event_id)
+                            for level_code in ("REGIONAL", "STATE"):
+                                if level_code in levels:
+                                    service.assign_event(
+                                        staff_id=staff_id,
+                                        staff_event_id=event_id,
+                                        competition_level=level_code,
+                                    )
                 imported += 1
         return {"imported": imported, "skipped": skipped}
 
