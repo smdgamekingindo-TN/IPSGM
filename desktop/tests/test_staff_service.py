@@ -35,6 +35,22 @@ class StaffServiceTests(unittest.TestCase):
             gender="Male",
         )
 
+    def test_staff_can_be_approved_or_marked_not_approved(self):
+        approved_id = self.create_staff("Approved Staff")
+        rejected_id = self.create_staff("Rejected Staff")
+
+        self.assertTrue(self.service.approve_staff(approved_id))
+        self.assertTrue(self.service.reject_staff(rejected_id))
+
+        statuses = {
+            row["id"]: row["approval_status"]
+            for row in self.connection.execute(
+                "SELECT id, approval_status FROM staff_members"
+            ).fetchall()
+        }
+        self.assertEqual(statuses[approved_id], "APPROVED")
+        self.assertEqual(statuses[rejected_id], "REJECTED")
+
     def test_delete_staff_removes_only_selected_record(self):
         selected_id = self.create_staff("Selected Staff")
         retained_id = self.create_staff("Retained Staff")
