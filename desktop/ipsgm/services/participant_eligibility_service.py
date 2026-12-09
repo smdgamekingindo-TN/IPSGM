@@ -56,7 +56,7 @@ class ParticipantEligibilityService:
         training = student.get("industrial_training")
         in_schedule = student.get("industrial_training_in_academic_schedule")
         if regular is True or (training is True and in_schedule is True):
-            passed.append("Student is a bona fide regular student or eligible academic-schedule industrial trainee.")
+            passed.append("Student status confirmed: bona fide regular student or eligible academic-schedule industrial trainee.")
         elif regular is False and not (training is True and in_schedule is True):
             errors.append("Student is not confirmed as a bona fide regular student or eligible academic-schedule industrial trainee.")
         else:
@@ -119,7 +119,7 @@ class ParticipantEligibilityService:
             else:
                 passed.append(f"{gender} athletics total is within limit ({total}/{total_limit}).")
             if total and gender == "Male" and (counts["track"], counts["field"]) not in ((3, 2), (2, 3)):
-                reviews.append(f"Male athletics combination must be 3 track + 2 field or 2 track + 3 field; currently {counts['track']} track and {counts['field']} field.")
+                reviews.append(f"Male athletics participation must use an allowed track/field combination: 3 track + 2 field or 2 track + 3 field; currently {counts['track']} track and {counts['field']} field.")
             if unknown:
                 reviews.append("Athletics event type must be classified as track or field: " + ", ".join(unknown))
 
