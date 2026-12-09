@@ -798,13 +798,13 @@ class FeeSummaryWindow(WorkspaceWindow):
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
                                  OR lower(p.source_event_name) LIKE 'sports:%'
                                  THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
-                            END, ', '
+                            END
                           ) AS sports,
                           GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='games'
                                  OR lower(p.source_event_name) LIKE 'games:%'
                                  THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
-                            END, ', '
+                            END
                           ) AS games
                    FROM students s JOIN colleges c ON c.id=s.college_id
                    LEFT JOIN participant_event_preferences p ON p.student_id=s.id
