@@ -98,6 +98,15 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         result = self.service.evaluate(self.student(gender="Female"), "Regional", events)
         self.assertEqual(result["status"], "INELIGIBLE")
 
+    def test_girls_athletics_counts_are_maximums_not_required_exact_counts(self):
+        events = [
+            {"sport_type": "athletics", "event_type": "track"},
+            {"sport_type": "athletics", "event_type": "field"},
+        ]
+        result = self.service.evaluate(self.student(gender="Female"), "Regional", events)
+        self.assertNotEqual(result["status"], "INELIGIBLE")
+        self.assertFalse(any("participation must total" in item for item in result["reviews"]))
+
     def test_duplicate_event_registration_is_ineligible(self):
         proposed = [{"event_id": 12, "sport_type": "games", "event_name": "Kabaddi"}]
         existing = [{"event_id": 12, "sport_type": "games", "event_name": "Kabaddi"}]
