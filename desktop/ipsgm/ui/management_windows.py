@@ -782,7 +782,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             staff = connection.execute(
                 """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
                           f.full_name AS person_name, f.mobile, c.name AS college_name,
-                          COUNT(*) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
+                          COUNT(a.id) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
                    FROM staff_members f JOIN colleges c ON c.id=f.college_id
                    LEFT JOIN staff_event_assignments a ON a.staff_id=f.id AND a.competition_level_id=?
                    LEFT JOIN staff_events e ON e.id=a.staff_event_id
@@ -1708,7 +1708,9 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                         status, chest = "Allocated", existing["chest_number"]
                     else:
                         chest = ""
-                        if event["gender_category"] in {"Male", "Female"} and student["gender"] != event["gender_category"]:
+                        if student["approval_status"] != "APPROVED":
+                            status = "Pending approval"
+                        elif event["gender_category"] in {"Male", "Female"} and student["gender"] != event["gender_category"]:
                             status = "Gender mismatch"
                         else:
                             try:
