@@ -37,7 +37,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             """INSERT INTO payment_records
                (receipt_number, college_id, charge_code, level_code, amount_paise,
                 paid_on, payment_method, notes)
-               VALUES (?, ?, 'STUDENT_REGIONAL', 'REGIONAL', 10000,
+               VALUES (?, ?, 'STUDENT_REGIONAL', 'REGIONAL', 40000,
                        '2026-12-09', 'UPI', ?)""",
             (f"TEST-STUDENT-{student_id}", self.college_id,
              f"PERSON_PAYMENT|STUDENT|{student_id}|REGIONAL"),
