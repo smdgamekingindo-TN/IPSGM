@@ -73,13 +73,27 @@ class StaffService:
     def _normalize_event_label(value: str) -> str:
         return "".join(character for character in str(value or "").casefold() if character.isalnum())
 
-    def find_staff_event(self, label: str, gender: str | None):
-        """Resolve one exact official staff event, including Singles/Doubles variants."""
+    def find_staff_events(self, label: str, gender: str | None):
+        """Resolve a staff game label to its official event(s).
+
+        Generic Badminton/Table Tennis labels intentionally resolve to both
+        Singles and Doubles for the supplied gender. Explicit Singles/Doubles
+        labels resolve to only that event.
+        """
         normalized = self._normalize_event_label(label)
         if not normalized:
-            return None
+            return []
         normalized_gender = str(gender or "").strip().title()
         rows = self.list_staff_events(normalized_gender)
+        generic_bases = {"badminton", "tabletennis"}
+        if normalized in generic_bases:
+            return [
+                row for row in rows
+                if self._normalize_event_label(row["event_name"]).startswith(normalized)
+                and self._normalize_event_label(row["event_name"]) in {
+                    normalized + "singles", normalized + "doubles"
+                }
+            ]
         matches = [
             row for row in rows
             if normalized in {
@@ -88,6 +102,11 @@ class StaffService:
                 self._normalize_event_label(row["chest_short_code"]),
             }
         ]
+        return matches if len(matches) == 1 else []
+
+    def find_staff_event(self, label: str, gender: str | None):
+        """Backward-compatible exact single-event resolver."""
+        matches = self.find_staff_events(label, gender)
         return matches[0] if len(matches) == 1 else None
 
     def assign_event(self, *, staff_id: int, staff_event_id: int, competition_level: str) -> int:
