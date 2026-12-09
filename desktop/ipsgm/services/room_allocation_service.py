@@ -32,6 +32,63 @@ class RoomAllocationService:
         )
         return int(cursor.lastrowid)
 
+    def update_room(self, room_id: int, *, room_number: str, capacity: int,
+                    room_type: str = "MIXED") -> None:
+        number = " ".join(str(room_number or "").split())
+        kind = str(room_type or "").strip().upper()
+        if not number:
+            raise ValueError("Room number is required.")
+        if int(capacity) <= 0:
+            raise ValueError("Room capacity must be greater than zero.")
+        if kind not in {"STUDENT", "STAFF", "MIXED"}:
+            raise ValueError("Room type must be Student, Staff or Mixed.")
+        room = self.connection.execute(
+            "SELECT id, host_college_id FROM accommodation_rooms WHERE id=? AND is_active=1",
+            (room_id,),
+        ).fetchone()
+        if room is None:
+            raise ValueError("Active room not found.")
+        duplicate = self.connection.execute(
+            """SELECT id FROM accommodation_rooms
+               WHERE host_college_id=? AND lower(room_number)=lower(?) AND id<>? AND is_active=1""",
+            (int(room["host_college_id"]), number, room_id),
+        ).fetchone()
+        if duplicate:
+            raise ValueError("That room number already exists in this host college.")
+        maximum_used = int(self.connection.execute(
+            """SELECT COALESCE(MAX(total_beds), 0) FROM (
+                   SELECT SUM(allocated_beds) AS total_beds
+                   FROM room_allocations WHERE room_id=?
+                   GROUP BY competition_level_id
+               )""",
+            (room_id,),
+        ).fetchone()[0])
+        if int(capacity) < maximum_used:
+            raise ValueError(
+                f"Capacity cannot be lower than the {maximum_used} beds already allocated "
+                "for a competition level."
+            )
+        self.connection.execute(
+            """UPDATE accommodation_rooms
+               SET room_number=?, capacity=?, room_type=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=?""",
+            (number, int(capacity), kind, room_id),
+        )
+
+    def list_rooms(self):
+        return self.connection.execute(
+            """SELECT r.id, r.room_number, r.capacity, r.room_type,
+                      h.name AS host_college,
+                      COUNT(DISTINCT a.id) AS allocation_count,
+                      COALESCE(SUM(a.allocated_beds), 0) AS allocated_beds
+               FROM accommodation_rooms r
+               JOIN colleges h ON h.id=r.host_college_id
+               LEFT JOIN room_allocations a ON a.room_id=r.id
+               WHERE r.is_active=1
+               GROUP BY r.id
+               ORDER BY h.name COLLATE NOCASE, r.room_number COLLATE NOCASE"""
+        ).fetchall()
+
     def allocate_room(self, *, room_id: int, participant_college_id: int,
                       competition_level: str, allocated_beds: int,
                       stay_days: int = 0, notes: str | None = None) -> int:
