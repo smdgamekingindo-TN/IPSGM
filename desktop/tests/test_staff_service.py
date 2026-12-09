@@ -89,7 +89,7 @@ class StaffServiceTests(unittest.TestCase):
             (self.college_id,),
         )
         result = self.service.issue_chest_number(assignment_id)
-        self.assertRegex(result["chest_number"], r"^010-BADMINTONSINGLES-(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertRegex(result["chest_number"], r"^010-BDS-(0[1-9]|1[0-9]|2[0-9])$")
         again = self.service.issue_chest_number(assignment_id)
         self.assertEqual(again["chest_number"], result["chest_number"])
 
@@ -113,7 +113,7 @@ class StaffServiceTests(unittest.TestCase):
         )
         numbers = [self.service.issue_chest_number(item)["chest_number"] for item in assignment_ids]
         self.assertEqual(len(set(numbers)), 2)
-        self.assertTrue(all(number.startswith("010-BADMINTONSINGLES-") for number in numbers))
+        self.assertTrue(all(number.startswith("010-BDS-") for number in numbers))
 
     def test_delete_staff_removes_only_selected_record(self):
         selected_id = self.create_staff("Selected Staff")
