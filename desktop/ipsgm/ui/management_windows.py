@@ -772,7 +772,15 @@ class FeeSummaryWindow(WorkspaceWindow):
         ):
             self.person_table.heading(key, text=label)
             self.person_table.column(key, width=width, minwidth=65)
-        self.person_table.pack(fill="both", expand=True, padx=8, pady=8)
+        person_vertical = ttk.Scrollbar(person_frame, orient="vertical", command=self.person_table.yview)
+        person_horizontal = ttk.Scrollbar(person_frame, orient="horizontal", command=self.person_table.xview)
+        self.person_table.configure(
+            yscrollcommand=person_vertical.set,
+            xscrollcommand=person_horizontal.set,
+        )
+        self.person_table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(8, 0))
+        person_vertical.pack(side="right", fill="y", padx=(0, 8), pady=(8, 0))
+        person_horizontal.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
 
     def _load_person_rows(self, college_id):
         level = self.level_var.get().upper()
@@ -786,13 +794,13 @@ class FeeSummaryWindow(WorkspaceWindow):
             students = connection.execute(
                 """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
                           s.mobile, c.name AS college_name,
-                          GROUP_CONCAT(
+                          GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
                                  OR lower(p.source_event_name) LIKE 'sports:%'
                                  THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
                             END, ', '
                           ) AS sports,
-                          GROUP_CONCAT(
+                          GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='games'
                                  OR lower(p.source_event_name) LIKE 'games:%'
                                  THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
@@ -865,7 +873,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
         staff_count = sum(1 for person in people if person["iid"].startswith("STAFF-"))
         self.person_total_label.configure(
-            text=f"Approved students: {student_count}  |  Approved staff: {staff_count}  |  Total due: ₹{total / 100:,.2f}  |  Paid: ₹{paid / 100:,.2f}"
+            text=f"Approved students: {student_count}  |  Approved staff: {staff_count}  |  Total: ₹{total / 100:,.2f}  |  Paid: ₹{paid / 100:,.2f}  |  Balance: ₹{max(total - paid, 0) / 100:,.2f}"
         )
 
     def select_all_people(self):
