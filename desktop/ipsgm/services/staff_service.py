@@ -143,6 +143,17 @@ class StaffService:
             raise ValueError("Pending active staff record not found.")
         return True
 
+    def reject_staff(self, staff_id: int) -> bool:
+        cursor = self.connection.execute(
+            """UPDATE staff_members SET approval_status='REJECTED',
+               updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND is_active=1 AND approval_status='PENDING'""",
+            (int(staff_id),),
+        )
+        if cursor.rowcount != 1:
+            raise ValueError("Pending active staff record not found.")
+        return True
+
     def deactivate_staff(self, staff_id: int) -> bool:
         cursor = self.connection.execute(
             "UPDATE staff_members SET is_active=0, updated_at=CURRENT_TIMESTAMP WHERE id=? AND is_active=1",
