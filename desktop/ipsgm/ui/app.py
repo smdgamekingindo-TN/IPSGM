@@ -482,63 +482,6 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             preview_box.insert("end", "\nValid rows can be imported after you select the owning college. Existing PINs will be skipped.\n")
             preview_box.configure(state="disabled")
 
-        model_bar = ctk.CTkFrame(dialog_content, fg_color="transparent")
-        model_bar.pack(fill="x", padx=18, pady=(0, 8))
-        model_id = "ggml-org/Qwen3.5-0.8B-GGUF"
-        ai_status = ctk.CTkLabel(model_bar, text="Optional · local AI suggestions")
-        ai_status.pack(side="left", padx=10)
-
-        def request_ai_suggestions():
-            sheet = selected_data()
-            columns = sheet["source_columns"]
-            rows = sheet["source_rows"][:5]
-            ai_settings = load_ai_settings()
-            if not ai_settings.get("enabled", True):
-                messagebox.showinfo("AI Assistant disabled", "Enable AI-assisted column mapping in AI Assistant Settings first.", parent=dialog)
-                return
-            model_id = ai_settings["model"]
-            ai_status.configure(text=f"Asking local model: {model_id}…")
-            ai_button.configure(state="disabled")
-
-            def worker():
-                try:
-                    assistant = LocalMappingAssistant(endpoint=ai_settings['endpoint'], timeout=int(ai_settings['timeout_seconds']))
-                    suggestions = assistant.suggest(columns, rows, model_id)
-                    dialog.after(0, lambda: apply_ai_suggestions(suggestions))
-                except LocalModelError as exc:
-                    error_message = str(exc)
-                    dialog.after(0, lambda message=error_message: ai_failed(message))
-                except Exception as exc:
-                    error_message = f"Unexpected AI error: {exc}"
-                    dialog.after(0, lambda message=error_message: ai_failed(message))
-
-            def apply_ai_suggestions(suggestions):
-                used_fields = set()
-                applied = 0
-                reverse = {field: label for field, label in FIELD_LABELS.items()}
-                for item in suggestions:
-                    field = item["target_field"]
-                    if item["confidence"] < 0.72 or field in used_fields:
-                        continue
-                    variable = selectors.get(item["index"])
-                    if variable is None:
-                        continue
-                    variable.set(reverse[field])
-                    used_fields.add(field)
-                    applied += 1
-                ai_status.configure(text=f"AI suggested {applied} mappings · review them")
-                ai_button.configure(state="normal")
-                validate_preview()
-
-            def ai_failed(message):
-                ai_status.configure(text="AI unavailable · automation still works")
-                ai_button.configure(state="normal")
-                messagebox.showwarning("Local AI unavailable", message, parent=dialog)
-
-            threading.Thread(target=worker, daemon=True).start()
-
-        ai_button = ctk.CTkButton(model_bar, text="AI Suggest", command=request_ai_suggestions, width=110)
-        ai_button.pack(side="left", padx=6)
         ctk.CTkButton(controls, text="Validate Preview", command=validate_preview, width=150).pack(side="left")
 
         def import_valid_rows():
