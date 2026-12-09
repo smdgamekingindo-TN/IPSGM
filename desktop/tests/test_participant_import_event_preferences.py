@@ -44,6 +44,23 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
             {"Kabaddi", "100 Metres"},
         )
 
+    def test_relay_spelling_with_x4_matches_official_event(self):
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Boys",
+            records=[{
+                "pin_number": "26010-CM-004",
+                "participant_name": "Relay Student",
+                "gender": "Male",
+                "sports": "100M x 4 Relay",
+            }],
+        )
+        self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
+        preference = self.service.list_event_preferences()[0]
+        self.assertEqual(preference["event_name"], "100m × 4 Relay")
+        self.assertEqual(preference["match_status"], "MATCHED")
+
     def test_unrecognized_event_choice_is_preserved_for_manual_review(self):
         result = self.service.import_records(
             college_id=self.college_id,
