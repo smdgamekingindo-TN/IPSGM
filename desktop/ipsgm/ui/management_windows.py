@@ -493,13 +493,13 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "approval")
+        columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "chests", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
             ("designation", "Designation", 160), ("mobile", "Mobile", 130),
-            ("games", "Games", 240), ("approval", "Approval", 110),
+            ("games", "Games", 220), ("chests", "Chest Numbers", 230), ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -669,15 +669,22 @@ class StaffManagementWindow(WorkspaceWindow):
                 rows = StaffService(connection).list_staff(
                     college_id=college_id, search=self.staff_search_entry.get())
                 assignments = connection.execute(
-                    """SELECT a.staff_id, e.event_name, cl.code AS level_code
+                    """SELECT a.staff_id, e.event_name, cl.code AS level_code,
+                              cn.chest_number
                        FROM staff_event_assignments a JOIN staff_events e ON e.id=a.staff_event_id
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       LEFT JOIN staff_event_chest_numbers cn ON cn.assignment_id=a.id
                        ORDER BY e.event_name"""
                 ).fetchall()
                 staff_event_labels = {}
+                staff_chest_labels = {}
                 for assignment in assignments:
-                    staff_event_labels.setdefault(int(assignment["staff_id"]), []).append(
+                    staff_id = int(assignment["staff_id"])
+                    staff_event_labels.setdefault(staff_id, []).append(
                         f'{assignment["event_name"]} ({assignment["level_code"]})')
+                    if assignment["chest_number"]:
+                        staff_chest_labels.setdefault(staff_id, []).append(
+                            f'{assignment["event_name"]}: {assignment["chest_number"]}')
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
@@ -685,6 +692,7 @@ class StaffManagementWindow(WorkspaceWindow):
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
+                    ", ".join(staff_chest_labels.get(int(row["id"]), [])) or "—",
                     row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
