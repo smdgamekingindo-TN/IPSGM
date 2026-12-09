@@ -70,7 +70,7 @@ class RoomAllocationService:
             )
         self.connection.execute(
             """UPDATE accommodation_rooms
-               SET room_number=?, capacity=?, room_type=?, updated_at=CURRENT_TIMESTAMP
+               SET room_number=?, capacity=?, room_type=?
                WHERE id=?""",
             (number, int(capacity), kind, room_id),
         )
