@@ -14,7 +14,7 @@ class EligibilityRules:
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
-    version: str = "IPSGM-2026-27-guidelines-v6"
+    version: str = "IPSGM-2026-27-guidelines-v7"
 
 
 def _date_of_birth(value: Any) -> date | None:
@@ -57,7 +57,7 @@ class ParticipantEligibilityService:
         reviews: list[str] = []
         passed: list[str] = []
 
-        reference_date = date(self.rules.current_ipsm_year, 1, 1)
+        reference_date = date(self.rules.current_ipsm_year, 6, 1)
         try:
             dob = _date_of_birth(student.get("date_of_birth"))
             if dob is None:
@@ -102,6 +102,11 @@ class ParticipantEligibilityService:
             errors.append("Student is not confirmed as a bona fide regular student or eligible academic-schedule industrial trainee.")
         else:
             reviews.append("Student status needs confirmation (regular student / industrial training in academic schedule).")
+
+        reviews.append(
+            "Participation history needs review: first-/second-/third-year repeat limits "
+            "require official interpretation and verified prior-edition records."
+        )
 
         gender = str(student.get("gender") or "").strip().title()
         level_events = [
