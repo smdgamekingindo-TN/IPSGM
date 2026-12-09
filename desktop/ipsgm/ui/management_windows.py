@@ -733,7 +733,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled", command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left")
-        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate()).pack(side="left", padx=8)
+        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left", padx=8)
         ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
         ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
         self.output = ctk.CTkTextbox(self, wrap="word", height=190)
