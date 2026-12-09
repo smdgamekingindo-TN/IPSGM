@@ -130,7 +130,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         second_student = self.connection.execute(
             """INSERT INTO students
                (college_id, pin_number, participant_name, gender, date_of_birth,
-                regular_student, industrial_training, industrial_training_in_academic_schedule)
+                regular_student, industrial_training, industrial_training_in_academic_schedule, approval_status)
                VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0)""",
             (self.college_id,),
         ).lastrowid
@@ -153,8 +153,8 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         replacement_id = self.connection.execute(
             """INSERT INTO students
                (college_id, pin_number, participant_name, gender, date_of_birth,
-                regular_student, industrial_training, industrial_training_in_academic_schedule)
-               VALUES (?, '26010-CM-003', 'Replacement Student', 'Male', '2007-05-01', 1, 0, 0)""",
+                regular_student, industrial_training, industrial_training_in_academic_schedule, approval_status)
+               VALUES (?, '26010-CM-003', 'Replacement Student', 'Male', '2007-05-01', 1, 0, 0, 'APPROVED')""",
             (self.college_id,),
         ).lastrowid
         outcome = self.assignments.assign(
@@ -208,7 +208,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertTrue(state["chest_number"].startswith("010-100X4-"))
+        self.assertRegex(state["chest_number"], r"^(0[1-9]|1[0-9]|2[0-9])$")
 
     def test_numeric_score_does_not_fake_a_regional_placing_for_state_qualification(self):
         event_id = self.connection.execute(
