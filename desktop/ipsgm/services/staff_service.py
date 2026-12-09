@@ -5,6 +5,8 @@ def _chest_event_short_name(event_name, configured_code, event_code=None):
     import re
     name = " ".join(str(event_name or "").casefold().replace("&", " and ").split())
     aliases = {
+        "badminton singles": "BDS", "badminton doubles": "BDD",
+        "table tennis singles": "TTS", "table tennis doubles": "TTD",
         "badminton": "BAD", "table tennis": "TT", "tennis": "TEN",
         "volleyball": "VOL", "basketball": "BKB", "football": "FTB",
         "kabaddi": "KAB", "kho-kho": "KHO", "kho kho": "KHO",
@@ -16,12 +18,15 @@ def _chest_event_short_name(event_name, configured_code, event_code=None):
         "discus throw": "DT", "javelin throw": "JT", "hammer throw": "HT",
         "pole vault": "PV", "4x100m relay": "4X100R", "4x400m relay": "4X400R",
     }
+    configured = re.sub(r"[^A-Za-z0-9]", "", str(configured_code or "")).upper()
+    if configured and not configured.startswith("STAFF") and len(configured) <= 8:
+        return configured
     if name in aliases:
         return aliases[name]
-    configured = re.sub(r"[^A-Za-z0-9]", "", str(configured_code or "")).upper()
+    for label, short_code in aliases.items():
+        if name.startswith(label + " "):
+            return short_code
     raw_code = re.sub(r"[^A-Za-z0-9]", "", str(event_code or "")).upper()
-    if configured and configured != raw_code and len(configured) <= 8:
-        return configured
     words = re.findall(r"[A-Za-z0-9]+", str(event_name or ""))
     if not words:
         return configured or raw_code or "EVT"
@@ -309,7 +314,7 @@ class StaffService:
                 """SELECT a.id AS assignment_id, a.staff_id, a.staff_event_id,
                           a.competition_level_id, s.college_id, s.approval_status,
                           s.is_active, s.staff_category, c.college_code,
-                          e.chest_short_code, e.event_code
+                          e.chest_short_code, e.event_code, e.event_name
                    FROM staff_event_assignments a
                    JOIN staff_members s ON s.id=a.staff_id
                    JOIN colleges c ON c.id=s.college_id
