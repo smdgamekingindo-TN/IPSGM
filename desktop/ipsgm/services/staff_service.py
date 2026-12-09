@@ -16,6 +16,39 @@ class StaffService:
         # Importing staff events must never rely on an old database schema.
         # The runner is idempotent and applies 0020 on existing installations.
         run_migrations(self.connection)
+        self.ensure_staff_event_catalogue()
+
+    def ensure_staff_event_catalogue(self) -> None:
+        """Repair missing official staff events even if an old DB marked migration 0020 applied."""
+        events = (
+            ("staff-men-table-tennis-singles", "Table Tennis Singles", "Male", "staff-tt-singles"),
+            ("staff-men-table-tennis-doubles", "Table Tennis Doubles", "Male", "staff-tt-doubles"),
+            ("staff-men-badminton-singles", "Badminton Singles", "Male", "staff-badminton-singles"),
+            ("staff-men-badminton-doubles", "Badminton Doubles", "Male", "staff-badminton-doubles"),
+            ("staff-women-table-tennis-singles", "Table Tennis Singles", "Female", "staff-tt-singles"),
+            ("staff-women-table-tennis-doubles", "Table Tennis Doubles", "Female", "staff-tt-doubles"),
+            ("staff-women-badminton-singles", "Badminton Singles", "Female", "staff-badminton-singles"),
+            ("staff-women-badminton-doubles", "Badminton Doubles", "Female", "staff-badminton-doubles"),
+        )
+        for event_code, event_name, gender, short_code in events:
+            self.connection.execute(
+                """INSERT INTO staff_events (event_code,event_name,gender_category,chest_short_code)
+                   SELECT ?,?,?,? WHERE NOT EXISTS (
+                       SELECT 1 FROM staff_events WHERE event_code=?
+                   )""",
+                (event_code, event_name, gender, short_code, event_code),
+            )
+            self.connection.execute(
+                """INSERT INTO staff_event_participation_limits
+                   (staff_event_id,max_on_field,max_substitutes,source_page)
+                   SELECT id,3,0,8 FROM staff_events
+                   WHERE event_code=? AND NOT EXISTS (
+                       SELECT 1 FROM staff_event_participation_limits l
+                       WHERE l.staff_event_id=staff_events.id
+                   )""",
+                (event_code,),
+            )
+
 
     def create_staff(self, *, college_id: int, full_name: str, staff_category: str,
                      gender: str | None = None, staff_code: str | None = None,
@@ -58,41 +91,74 @@ class StaffService:
 
     def list_staff_events(self, gender: str | None = None):
         if gender:
+            normalized_gender = self._normalize_gender(gender)
             return self.connection.execute(
-                "SELECT * FROM staff_events WHERE is_active=1 AND gender_category=? ORDER BY event_name",
-                (gender.title(),),
+                """SELECT * FROM staff_events
+                   WHERE is_active=1 AND lower(gender_category)=lower(?)
+                   ORDER BY event_name""",
+                (normalized_gender,),
             ).fetchall()
         return self.connection.execute(
             "SELECT * FROM staff_events WHERE is_active=1 ORDER BY gender_category, event_name"
         ).fetchall()
 
     @staticmethod
+    def _normalize_gender(value: str | None) -> str:
+        normalized = str(value or "").strip().casefold()
+        if normalized in {"m", "male", "men", "man", "boy", "boys"}:
+            return "Male"
+        if normalized in {"f", "female", "women", "woman", "girl", "girls"}:
+            return "Female"
+        if normalized in {"other", "others"}:
+            return "Other"
+        return str(value or "").strip().title()
+
+    @staticmethod
     def split_staff_game_labels(value: Any) -> list[str]:
         """Split comma, semicolon, pipe or newline-separated staff game choices."""
         if value is None:
             return []
-        return [part.strip() for part in re.split(r"[,;|\n]+", str(value)) if part.strip()]
+        return [part.strip() for part in re.split(r"[,;|\\n]+", str(value)) if part.strip()]
 
     @staticmethod
     def _normalize_event_label(value: str) -> str:
         return "".join(character for character in str(value or "").casefold() if character.isalnum())
 
+    @classmethod
+    def _staff_event_alias(cls, label: str) -> str | None:
+        """Map workbook wording and common abbreviations to official event variants."""
+        key = cls._normalize_event_label(label)
+        aliases = {
+            # Badminton
+            "badminton": "badmintonsingles",
+            "badmintonsingle": "badmintonsingles",
+            "badmintonsingles": "badmintonsingles",
+            "baddy": "badmintonsingles",
+            "shuttlebadminton": "badmintonsingles",
+            "badmintondouble": "badmintondoubles",
+            "badmintondoubles": "badmintondoubles",
+            # Table tennis
+            "tabletennis": "tabletennissingles",
+            "tt": "tabletennissingles",
+            "pingpong": "tabletennissingles",
+            "tabletennissingle": "tabletennissingles",
+            "tabletennissingles": "tabletennissingles",
+            "tabletennisdouble": "tabletennisdoubles",
+            "tabletennisdoubles": "tabletennisdoubles",
+        }
+        return aliases.get(key)
+
     def find_staff_events(self, label: str, gender: str | None):
-        """Resolve staff game labels; generic racket names default to Singles."""
+        """Resolve workbook labels through explicit aliases and official event records."""
         normalized = self._normalize_event_label(label)
         if not normalized:
             return []
-        normalized_gender = str(gender or "").strip().title()
+        normalized_gender = self._normalize_gender(gender)
+        canonical = self._staff_event_alias(label) or normalized
         rows = self.list_staff_events(normalized_gender)
-        if normalized in {"badminton", "tabletennis"}:
-            singles_label = normalized + "singles"
-            return [
-                row for row in rows
-                if self._normalize_event_label(row["event_name"]) == singles_label
-            ]
         matches = [
             row for row in rows
-            if normalized in {
+            if canonical in {
                 self._normalize_event_label(row["event_name"]),
                 self._normalize_event_label(row["event_code"]),
                 self._normalize_event_label(row["chest_short_code"]),
