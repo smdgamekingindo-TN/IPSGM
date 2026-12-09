@@ -4,18 +4,18 @@ import sqlite3
 
 
 class RoomAllocationService:
-    """Manage rooms using student counts and student capacity."""
+    """Manage mixed student and staff accommodation using participant capacity."""
 
     def __init__(self, connection: sqlite3.Connection):
         self.connection = connection
 
     def create_room(self, *, host_college_id: int, room_number: str,
-                    student_capacity: int) -> int:
+                    participant_capacity: int) -> int:
         number = " ".join(str(room_number or "").split())
         if not number:
             raise ValueError("Room number is required.")
-        if int(student_capacity) <= 0:
-            raise ValueError("Student capacity must be greater than zero.")
+        if int(participant_capacity) <= 0:
+            raise ValueError("Participant capacity must be greater than zero.")
         host = self.connection.execute(
             "SELECT id FROM colleges WHERE id=? AND is_active=1", (host_college_id,)
         ).fetchone()
@@ -25,17 +25,17 @@ class RoomAllocationService:
             """INSERT INTO accommodation_rooms
                (host_college_id, room_number, capacity, room_type)
                VALUES (?, ?, ?, 'MIXED')""",
-            (host_college_id, number, int(student_capacity)),
+            (host_college_id, number, int(participant_capacity)),
         )
         return int(cursor.lastrowid)
 
     def update_room(self, room_id: int, *, room_number: str,
-                    student_capacity: int) -> None:
+                    participant_capacity: int) -> None:
         number = " ".join(str(room_number or "").split())
         if not number:
             raise ValueError("Room number is required.")
-        if int(student_capacity) <= 0:
-            raise ValueError("Student capacity must be greater than zero.")
+        if int(participant_capacity) <= 0:
+            raise ValueError("Participant capacity must be greater than zero.")
         room = self.connection.execute(
             "SELECT id, host_college_id FROM accommodation_rooms WHERE id=? AND is_active=1",
             (room_id,),
@@ -57,28 +57,28 @@ class RoomAllocationService:
                )""",
             (room_id,),
         ).fetchone()[0])
-        if int(student_capacity) < maximum_used:
+        if int(participant_capacity) < maximum_used:
             raise ValueError(
-                f"Student capacity cannot be lower than the {maximum_used} students already allocated."
+                f"Participant capacity cannot be lower than the {maximum_used} people already allocated."
             )
         self.connection.execute(
             """UPDATE accommodation_rooms SET room_number=?, capacity=? WHERE id=?""",
-            (number, int(student_capacity), room_id),
+            (number, int(participant_capacity), room_id),
         )
 
     def list_rooms(self):
         return self.connection.execute(
-            """SELECT r.id, r.room_number, r.capacity AS student_capacity,
+            """SELECT r.id, r.room_number, r.capacity AS participant_capacity,
                       h.name AS host_college,
                       (SELECT COUNT(*) FROM room_allocations a
                        WHERE a.room_id=r.id) AS allocation_count,
-                      (SELECT COALESCE(MAX(level_usage.allocated_students), 0)
+                      (SELECT COALESCE(MAX(level_usage.allocated_participants), 0)
                        FROM (
-                           SELECT SUM(a.allocated_beds) AS allocated_students
+                           SELECT SUM(a.allocated_beds) AS allocated_participants
                            FROM room_allocations a
                            WHERE a.room_id=r.id
                            GROUP BY a.competition_level_id
-                       ) AS level_usage) AS allocated_students
+                       ) AS level_usage) AS allocated_participants
                FROM accommodation_rooms r
                JOIN colleges h ON h.id=r.host_college_id
                WHERE r.is_active=1
@@ -86,7 +86,7 @@ class RoomAllocationService:
         ).fetchall()
 
     def allocate_room(self, *, room_id: int, participant_college_id: int,
-                      competition_level: str, allocated_students: int,
+                      competition_level: str, allocated_participants: int,
                       stay_days: int = 0, notes: str | None = None) -> int:
         self.connection.execute("SAVEPOINT room_allocation")
         try:
@@ -97,7 +97,7 @@ class RoomAllocationService:
                 room_id=room_id,
                 participant_college_id=participant_college_id,
                 competition_level=competition_level,
-                allocated_students=allocated_students,
+                allocated_participants=allocated_participants,
                 stay_days=stay_days,
                 notes=notes,
             )
@@ -109,9 +109,9 @@ class RoomAllocationService:
             raise
 
     def _allocate_room_locked(self, *, room_id: int, participant_college_id: int,
-                              competition_level: str, allocated_students: int,
+                              competition_level: str, allocated_participants: int,
                               stay_days: int = 0, notes: str | None = None) -> int:
-        if int(allocated_students) <= 0 or int(stay_days) < 0:
+        if int(allocated_participants) <= 0 or int(stay_days) < 0:
             raise ValueError("Allocated students must be positive and stay days cannot be negative.")
         level = self._level_id(competition_level)
         room = self.connection.execute(
@@ -129,17 +129,17 @@ class RoomAllocationService:
                WHERE room_id=? AND competition_level_id=?""",
             (room_id, level),
         ).fetchone()[0])
-        if used + int(allocated_students) > int(room["capacity"]):
+        if used + int(allocated_participants) > int(room["capacity"]):
             raise ValueError(
                 f"Room capacity exceeded: {used} already allocated, "
-                f"{int(allocated_students)} requested, student capacity {room['capacity']}."
+                f"{int(allocated_participants)} requested, student capacity {room['capacity']}."
             )
         cursor = self.connection.execute(
             """INSERT INTO room_allocations
                (room_id, participant_college_id, competition_level_id,
                 allocated_beds, stay_days, notes)
                VALUES (?, ?, ?, ?, ?, ?)""",
-            (room_id, participant_college_id, level, int(allocated_students),
+            (room_id, participant_college_id, level, int(allocated_participants),
              int(stay_days), notes),
         )
         return int(cursor.lastrowid)
@@ -148,12 +148,17 @@ class RoomAllocationService:
                          competition_level: str) -> dict:
         """Allocate into every available room; retain partial allocations and report the remainder."""
         level = self._level_id(competition_level)
-        required = int(self.connection.execute(
+        student_count = int(self.connection.execute(
             "SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1",
             (participant_college_id,),
         ).fetchone()[0])
+        staff_count = int(self.connection.execute(
+            "SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1",
+            (participant_college_id,),
+        ).fetchone()[0])
+        required = student_count + staff_count
         if required <= 0:
-            raise ValueError("This college has no active students to allocate.")
+            raise ValueError("This college has no active students or staff to allocate.")
         existing = int(self.connection.execute(
             """SELECT COALESCE(SUM(allocated_beds),0) FROM room_allocations
                WHERE participant_college_id=? AND competition_level_id=?""",
@@ -185,7 +190,7 @@ class RoomAllocationService:
                         room_id=int(room["id"]),
                         participant_college_id=participant_college_id,
                         competition_level=competition_level,
-                        allocated_students=amount,
+                        allocated_participants=amount,
                     ))
                     allocated_now += amount
                     remaining -= amount
@@ -196,10 +201,12 @@ class RoomAllocationService:
                 raise
         return {
             "allocation_ids": allocation_ids,
-            "allocated_students": allocated_now,
-            "total_allocated_students": existing + allocated_now,
+            "allocated_participants": allocated_now,
+            "total_allocated_participants": existing + allocated_now,
             "remaining_students": remaining,
-            "required_students": required,
+            "required_participants": required,
+            "student_count": student_count,
+            "staff_count": staff_count,
         }
 
     def list_allocations(self, *, competition_level: str | None = None):
@@ -210,9 +217,9 @@ class RoomAllocationService:
             params.append(str(competition_level).strip().upper())
         return self.connection.execute(
             """SELECT a.id, a.room_id, a.participant_college_id,
-                      a.competition_level_id, a.allocated_beds AS allocated_students,
+                      a.competition_level_id, a.allocated_beds AS allocated_participants,
                       a.stay_days, a.notes, r.room_number,
-                      r.capacity AS student_capacity, h.name AS host_college,
+                      r.capacity AS participant_capacity, h.name AS host_college,
                       c.college_code, c.name AS participant_college,
                       cl.name AS competition_level
                FROM room_allocations a
