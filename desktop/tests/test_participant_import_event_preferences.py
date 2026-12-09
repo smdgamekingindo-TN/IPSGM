@@ -79,6 +79,46 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
         self.assertEqual(preference["match_status"], "UNMATCHED")
         self.assertIsNone(preference["event_id"])
 
+    def test_combined_table_tennis_and_badminton_choices_expand_to_singles_and_doubles(self):
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="IPSGM_2026_27_124_Students_Combined.xlsx",
+            source_sheet="Students",
+            records=[
+                {
+                    "pin_number": "26010-CM-021",
+                    "participant_name": "Table Tennis Player",
+                    "gender": "Male",
+                    "games": "Table Tennis Singles/Doubles",
+                },
+                {
+                    "pin_number": "26010-CM-022",
+                    "participant_name": "Badminton Player",
+                    "gender": "Male",
+                    "games": "Badminton Singles/Doubles",
+                },
+            ],
+        )
+        self.assertEqual(result["event_preferences"], {"matched": 4, "unmatched": 0})
+        rows = self.connection.execute(
+            """SELECT s.pin_number, e.event_code, p.match_status
+               FROM participant_event_preferences p
+               JOIN students s ON s.id=p.student_id
+               JOIN events e ON e.id=p.event_id
+               ORDER BY s.pin_number, e.event_code"""
+        ).fetchall()
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(row["match_status"] == "MATCHED" for row in rows))
+        self.assertEqual(
+            {row["event_code"] for row in rows},
+            {
+                "game-b-table-tennis-singles",
+                "game-b-table-tennis-doubles",
+                "game-b-badminton-singles",
+                "game-b-badminton-doubles",
+            },
+        )
+
     def test_existing_participant_import_can_add_event_choices_without_overwriting_identity(self):
         self.connection.execute(
             """INSERT INTO students (college_id, pin_number, participant_name, gender)
