@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,32 @@ class MultipleEventImportTests(unittest.TestCase):
     def tearDown(self):
         self.context.__exit__(None, None, None)
         self.temp_dir.cleanup()
+
+    def test_staff_service_applies_missing_staff_event_migration_on_existing_database(self):
+        stale_path = Path(self.temp_dir.name) / "stale.sqlite3"
+        stale_context = get_connection(stale_path)
+        stale_connection = stale_context.__enter__()
+        partial_dir = Path(self.temp_dir.name) / "migrations_through_0019"
+        partial_dir.mkdir()
+        migrations_dir = Path(__file__).resolve().parents[1] / "migrations"
+        for migration in sorted(migrations_dir.glob("[0-9]*.sql")):
+            if migration.name >= "0020_split_staff_singles_doubles_events.sql":
+                continue
+            shutil.copy2(migration, partial_dir / migration.name)
+        run_migrations(stale_connection, partial_dir)
+        stale_connection.execute(
+            "INSERT INTO colleges (college_code, name) VALUES ('011', 'Older Database College')"
+        )
+        # Instantiating the service upgrades the old database before event lookup.
+        service = StaffService(stale_connection)
+        event = service.find_staff_event("Badminton", "Male")
+        self.assertIsNotNone(event)
+        self.assertEqual(event["event_code"], "staff-men-badminton-singles")
+        applied = stale_connection.execute(
+            "SELECT 1 FROM schema_migrations WHERE version='0020_split_staff_singles_doubles_events.sql'"
+        ).fetchone()
+        self.assertIsNotNone(applied)
+        stale_context.__exit__(None, None, None)
 
     def test_student_multiple_sports_and_games_are_saved_as_separate_preferences(self):
         importer = ParticipantImportService(self.connection)
