@@ -127,8 +127,8 @@ class ParticipantEligibilityService:
                 passed.append(
                     f"{gender} athletics total is within the limit ({total_events}/{total_limit})."
                 )
-            if total_events > 0:
-                required_combinations = ((3, 2), (2, 3)) if gender == "Male" else ((2, 2),)
+            if total_events > 0 and gender == "Male":
+                required_combinations = ((3, 2), (2, 3))
                 if (counts["track"], counts["field"]) not in required_combinations:
                     reviews.append(
                         f"{gender} athletics participation must match an allowed track/field combination; current entries are "
