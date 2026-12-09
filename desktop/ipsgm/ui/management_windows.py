@@ -731,44 +731,122 @@ class FeeSummaryWindow(WorkspaceWindow):
             self.after_idle(self.calculate)
 
     def _build(self):
-        ctk.CTkLabel(self, text="College Fee Summary", font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w", padx=20, pady=(18, 4))
+        ctk.CTkLabel(
+            self, text="College Fee Summary",
+            font=ctk.CTkFont(size=24, weight="bold")
+        ).pack(anchor="w", padx=20, pady=(18, 4))
+
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
-        toolbar.pack(fill="x", padx=20, pady=(0, 10))
+        toolbar.pack(fill="x", padx=20, pady=(0, 8))
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
-        ctk.CTkOptionMenu(toolbar, values=list(self.college_options) or ["No colleges"], variable=self.college_var, width=360, state="normal" if self.college_options else "disabled", command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left")
-        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"], variable=self.level_var, width=120, command=lambda _v: self.calculate() if self._ui_ready else None).pack(side="left", padx=8)
-        ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left")
-        ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left", padx=8)
-        self.output = ctk.CTkTextbox(self, wrap="word", height=190)
-        self.output.pack(fill="x", padx=20, pady=(0, 8))
+        ctk.CTkLabel(toolbar, text="College").pack(side="left", padx=(0, 6))
+        ctk.CTkOptionMenu(
+            toolbar, values=list(self.college_options) or ["No colleges"],
+            variable=self.college_var, width=350,
+            state="normal" if self.college_options else "disabled",
+            command=lambda _v: self.calculate() if self._ui_ready else None,
+        ).pack(side="left")
+        ctk.CTkLabel(toolbar, text="Competition level").pack(side="left", padx=(14, 6))
+        ctk.CTkOptionMenu(
+            toolbar, values=["Regional", "State"], variable=self.level_var,
+            width=125, command=lambda _v: self.calculate() if self._ui_ready else None,
+        ).pack(side="left")
+        ctk.CTkButton(toolbar, text="Calculate", command=self.calculate, width=110).pack(side="left", padx=(14, 6))
+        ctk.CTkButton(toolbar, text="Record Payment", command=self.open_payment_dialog, width=135).pack(side="left")
+
+        # Fee details are displayed as labelled, bordered cards instead of a
+        # large unstructured text area.
+        self.fee_cards = ctk.CTkFrame(self, fg_color="transparent")
+        self.fee_cards.pack(fill="x", padx=20, pady=(0, 10))
+        for column in range(3):
+            self.fee_cards.grid_columnconfigure(column, weight=1)
+        self.fee_card_values = {}
+        fee_card_specs = (
+            ("participants", "APPROVED PARTICIPANTS"),
+            ("faculty", "FACULTY EVENT ENTRIES"),
+            ("student_fee", "STUDENT PARTICIPATION FEE"),
+            ("faculty_fee", "FACULTY EVENT FEE"),
+            ("institution", "INSTITUTION CONTRIBUTION"),
+            ("total", "COLLEGE FEE ESTIMATE"),
+        )
+        for index, (key, label) in enumerate(fee_card_specs):
+            card = ctk.CTkFrame(
+                self.fee_cards, border_width=1, corner_radius=8,
+                border_color=("gray78", "#475569"),
+            )
+            card.grid(row=index // 3, column=index % 3, sticky="ew", padx=4, pady=4)
+            ctk.CTkLabel(
+                card, text=label, font=ctk.CTkFont(size=10, weight="bold"),
+                text_color=("gray40", "gray70"),
+            ).pack(anchor="w", padx=12, pady=(8, 2))
+            value = ctk.CTkLabel(card, text="—", font=ctk.CTkFont(size=16, weight="bold"))
+            value.pack(anchor="w", padx=12, pady=(0, 9))
+            self.fee_card_values[key] = value
+
+        self.fee_notes = ctk.CTkLabel(
+            self, text="Select a college and calculate its fee summary.",
+            justify="left", anchor="w", wraplength=1050,
+            text_color=("gray35", "gray70"),
+        )
+        self.fee_notes.pack(fill="x", padx=24, pady=(0, 8))
+
         person_toolbar = ctk.CTkFrame(self, fg_color="transparent")
         person_toolbar.pack(fill="x", padx=20, pady=(0, 5))
-        ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection", font=ctk.CTkFont(size=16, weight="bold")).pack(side="left")
-        ctk.CTkButton(person_toolbar, text="Select All", command=self.select_all_people, width=105).pack(side="left", padx=(12, 6))
-        ctk.CTkButton(person_toolbar, text="Mark Selected as Paid", command=self.mark_person_paid, width=175).pack(side="right")
-        self.person_total_frame = ctk.CTkFrame(
-            person_toolbar, corner_radius=8, border_width=1,
-            border_color=("gray75", "#475569"),
-            fg_color=("white", "#1F2937"),
+        ctk.CTkLabel(
+            person_toolbar, text="Student & Staff Money Collection",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(side="left")
+        ctk.CTkButton(
+            person_toolbar, text="Select All", command=self.select_all_people, width=105,
+        ).pack(side="left", padx=(12, 6))
+        ctk.CTkButton(
+            person_toolbar, text="Mark Selected as Paid",
+            command=self.mark_person_paid, width=175,
+        ).pack(side="right")
+
+        self.person_stats_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.person_stats_frame.pack(fill="x", padx=20, pady=(0, 7))
+        for column in range(5):
+            self.person_stats_frame.grid_columnconfigure(column, weight=1)
+        self.person_stat_values = {}
+        stats = (
+            ("students", "APPROVED STUDENTS"),
+            ("staff", "APPROVED STAFF"),
+            ("total", "TOTAL DUE"),
+            ("paid", "TOTAL PAID"),
+            ("balance", "OUTSTANDING BALANCE"),
         )
-        self.person_total_frame.pack(side="right", padx=10)
-        self.person_total_label = ctk.CTkLabel(
-            self.person_total_frame,
-            text="Approved students: 0  |  Approved staff: 0  |  Total due: ₹0.00  |  Paid: ₹0.00",
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=("gray10", "gray90"),
-        )
-        self.person_total_label.pack(padx=12, pady=8)
+        for column, (key, label) in enumerate(stats):
+            card = ctk.CTkFrame(
+                self.person_stats_frame, border_width=1, corner_radius=8,
+                border_color=("#9AA9BA", "#64748B"),
+                fg_color=("#FFFFFF", "#1F2937"),
+            )
+            card.grid(row=0, column=column, sticky="ew", padx=3)
+            ctk.CTkLabel(
+                card, text=label, font=ctk.CTkFont(size=9, weight="bold"),
+                text_color=("gray40", "gray70"),
+            ).pack(anchor="w", padx=9, pady=(7, 1))
+            value = ctk.CTkLabel(
+                card, text="0", font=ctk.CTkFont(size=14, weight="bold"),
+                text_color=("#17243A", "#F8FAFC"),
+            )
+            value.pack(anchor="w", padx=9, pady=(0, 7))
+            self.person_stat_values[key] = value
+
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
         columns = ("id_label", "name", "college", "mobile", "sports", "games", "amount", "status")
-        self.person_table = ttk.Treeview(person_frame, columns=columns, show="headings", selectmode="extended", height=9)
+        self.person_table = ttk.Treeview(
+            person_frame, columns=columns, show="headings",
+            selectmode="extended", height=9,
+        )
         for key, label, width in (
             ("id_label", "PIN / Staff ID", 130), ("name", "Name", 170),
             ("college", "College", 220), ("mobile", "Mobile", 115),
-            ("sports", "Sports", 145), ("games", "Games", 145), ("amount", "Amount (₹)", 100),
-            ("status", "Payment", 90),
+            ("sports", "Sports", 145), ("games", "Games", 145),
+            ("amount", "Amount (₹)", 100), ("status", "Payment", 90),
         ):
             self.person_table.heading(key, text=label)
             self.person_table.column(key, width=width, minwidth=65)
@@ -872,8 +950,13 @@ class FeeSummaryWindow(WorkspaceWindow):
         paid = sum(person["paid_amount"] for person in people)
         student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
         staff_count = sum(1 for person in people if person["iid"].startswith("STAFF-"))
-        self.person_total_label.configure(
-            text=f"Approved students: {student_count}  |  Approved staff: {staff_count}  |  Total: ₹{total / 100:,.2f}  |  Paid: ₹{paid / 100:,.2f}  |  Balance: ₹{max(total - paid, 0) / 100:,.2f}"
+        self.person_stat_values["students"].configure(text=str(student_count))
+        self.person_stat_values["staff"].configure(text=str(staff_count))
+        self.person_stat_values["total"].configure(text=f"₹{total / 100:,.2f}")
+        self.person_stat_values["paid"].configure(text=f"₹{paid / 100:,.2f}")
+        self.person_stat_values["balance"].configure(
+            text=f"₹{max(total - paid, 0) / 100:,.2f}",
+            text_color=("#B42318", "#FCA5A5") if total > paid else ("#167344", "#86EFAC"),
         )
 
     def select_all_people(self):
@@ -979,8 +1062,6 @@ class FeeSummaryWindow(WorkspaceWindow):
         ctk.CTkButton(dialog, text="Save Payment & Generate Receipt", command=save, width=390).pack(padx=20, pady=(0, 18))
 
     def calculate(self):
-        # A dropdown callback can fire during widget construction on some
-        # CustomTkinter versions. Never touch person_table until _build ends.
         if not getattr(self, "_ui_ready", False) or not hasattr(self, "person_table"):
             if self.winfo_exists():
                 self.after_idle(self.calculate)
@@ -994,46 +1075,37 @@ class FeeSummaryWindow(WorkspaceWindow):
                 result = FeeCalculationService(connection).calculate_college(
                     college_id=college_id, competition_level=self.level_var.get(),
                 )
-            self._load_person_rows(college_id)
-            self.output.delete("1.0", "end")
-            self.output.insert("end", f'COLLEGE: {result["college_name"]}\n')
-            self.output.insert("end", f'LEVEL: {result["competition_level"]}\n')
-            self.output.insert("end", f'PARTICIPANTS: {result["participant_count"]}\n')
-            self.output.insert("end", f'FACULTY EVENT ENTRIES: {result["faculty_event_count"]}\n\n')
-            for line in result["lines"]:
-                amount = "Needs input" if line["amount"] is None else f'₹{line["amount"]:,.2f}'
-                self.output.insert("end", f'{line["description"]}: {amount}\n  {line["note"]}\n\n')
-            self.output.insert("end", f'LEVEL DUES (excluding institution contribution): ₹{result["level_dues"]:,.2f}\n')
-            if result["complete"]:
-                self.output.insert("end", f'TOTAL IF THE ONE-TIME INSTITUTION CONTRIBUTION IS STILL UNPAID: ₹{result["total_college_dues"]:,.2f}\n')
-            else:
-                self.output.insert("end", "TOTAL ESTIMATE: Incomplete — enter total student strength in college details.\n")
-            self.output.insert("end", f'\nHOST-PAID OFFICIATING HONORARIUM (separate): ₹{result["host_expense_total"]:,.2f}\n')
-            with get_connection() as connection:
                 ledger = PaymentService(connection).college_summary(
                     college_id=college_id, competition_level=self.level_var.get(),
                 )
-                history = ledger["payments"]
-            self.output.insert("end", "\nPAYMENT LEDGER\n")
-            for line in ledger["lines"]:
-                self.output.insert(
-                    "end",
-                    f'{line["description"]}: Due ₹{line["due"]:,.2f} | Paid ₹{line["paid"]:,.2f} | Balance ₹{line["balance"]:,.2f}\n',
-                )
-            if not ledger["complete"]:
-                self.output.insert("end", "Institution contribution balance unavailable until student strength is entered.\n")
-            self.output.insert(
-                "end",
-                f'TOTAL DUE: ₹{ledger["total_due"]:,.2f} | TOTAL PAID: ₹{ledger["total_paid"]:,.2f} | OUTSTANDING: ₹{ledger["total_balance"]:,.2f}\n',
+            self._load_person_rows(college_id)
+
+            line_by_description = {line["description"]: line for line in result["lines"]}
+            student_line = line_by_description.get("Student participation fee", {})
+            faculty_line = line_by_description.get("Participating faculty event fee", {})
+            institution_line = line_by_description.get("Institution contribution", {})
+            money = lambda value: "Needs input" if value is None else f"₹{value:,.2f}"
+            self.fee_card_values["participants"].configure(text=str(result["participant_count"]))
+            self.fee_card_values["faculty"].configure(text=str(result["faculty_event_count"]))
+            self.fee_card_values["student_fee"].configure(text=money(student_line.get("amount")))
+            self.fee_card_values["faculty_fee"].configure(text=money(faculty_line.get("amount")))
+            self.fee_card_values["institution"].configure(text=money(institution_line.get("amount")))
+            self.fee_card_values["total"].configure(
+                text=money(result["total_college_dues"]),
+                text_color=("#167344", "#86EFAC") if result["complete"] else ("#9A6700", "#FCD34D"),
             )
-            self.output.insert("end", "\nRECENT RECEIPTS\n")
-            for payment in history[:20]:
-                self.output.insert(
-                    "end",
-                    f'{payment["receipt_number"]} · {payment["paid_on"]} · {payment["charge_description"]} · ₹{payment["amount_paise"] / 100:,.2f} · {payment["payment_method"]}\n',
-                )
-            if not history:
-                self.output.insert("end", "No payments recorded for this college and level.\n")
+            notes = [
+                f'{result["college_name"]} · {result["competition_level"]} level',
+                "Student fee is charged once per approved participant, regardless of event count.",
+                "Faculty fee is calculated per approved participating-faculty event entry.",
+                "Institution contribution is a one-time college charge based on total enrolled strength.",
+                f'Host-paid officiating honorarium (separate): ₹{result["host_expense_total"]:,.2f}.',
+                f'Collected: ₹{ledger["total_paid"]:,.2f}  |  Outstanding: ₹{ledger["total_balance"]:,.2f}.',
+            ]
+            if not result["complete"]:
+                notes.append("Enter total enrolled student strength in College Details to calculate the institution contribution.")
+            self.fee_notes.configure(text="\n".join(notes), wraplength=max(600, self.winfo_width() - 70))
+
         except Exception as exc:
             messagebox.showerror("Fee calculation failed", str(exc), parent=self)
 
