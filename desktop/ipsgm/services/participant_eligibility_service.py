@@ -10,11 +10,11 @@ from typing import Any, Iterable
 class EligibilityRules:
     current_ipsm_year: int = 2026
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
-        "Male": {"track": 3, "field": 3},
+        "Male": {"track": 3, "field": 2},
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
-    version: str = "IPSGM-2026-27-guidelines-v8"
+    version: str = "IPSGM-2026-27-guidelines-v9"
 
 
 def _date_of_birth(value: Any) -> date | None:
