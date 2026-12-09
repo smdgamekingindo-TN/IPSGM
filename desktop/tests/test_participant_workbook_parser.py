@@ -28,6 +28,13 @@ class ParticipantWorkbookParserTests(unittest.TestCase):
             self.assertEqual(sheet["records"][0]["pin_number"], "26010-CM-001")
             self.assertEqual(sheet["records"][0]["sports"], "100m")
 
+    def test_participant_mapping_uses_separate_sports_and_games_fields(self):
+        mappings = ParticipantWorkbookParser().suggest_mappings(["Event", "Sports", "Games"])
+        targets = {item.target_field for item in mappings}
+        self.assertNotIn("event_name", targets)
+        self.assertIn("sports", targets)
+        self.assertIn("games", targets)
+
     def test_rejects_workbooks_with_too_many_columns(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wide.xlsx"
