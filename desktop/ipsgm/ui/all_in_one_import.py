@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog
 
 import customtkinter as ctk
+from openpyxl import load_workbook
 
 from ipsgm.config import get_data_dir
 from ipsgm.database.connection import get_connection
@@ -41,6 +42,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.master_app = handlers.master_app
         self.result = None
         self.path = None
+        self.workbook_default_college = None
         self.sheet_results = []
         self.include_vars = {}
         self.title(
@@ -111,6 +113,31 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.review = ctk.CTkScrollableFrame(self.content, height=420)
         self.review.pack(fill="both", expand=True, padx=18, pady=(0, 18))
 
+    @staticmethod
+    def _read_workbook_college_details(path):
+        """Read the key/value College Details sheet as the workbook fallback."""
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            for sheet in workbook.worksheets:
+                title = " ".join(sheet.title.casefold().replace("_", " ").split())
+                if title not in {"college details", "college detail", "institution details"}:
+                    continue
+                values = {}
+                for row in sheet.iter_rows(values_only=True):
+                    if len(row) < 2 or row[0] is None:
+                        continue
+                    key = " ".join(str(row[0]).strip().casefold().replace("_", " ").split())
+                    value = row[1]
+                    if value is not None and str(value).strip():
+                        values[key] = str(value).strip()
+                code = values.get("college code") or values.get("code")
+                name = values.get("college name") or values.get("name") or values.get("institution")
+                if code and name:
+                    return {"code": code, "name": name, "district": values.get("district")}
+            return None
+        finally:
+            workbook.close()
+
     def choose_file(self):
         path = filedialog.askopenfilename(
             parent=self, title="Select all-in-one IPSGM workbook",
@@ -123,6 +150,18 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             messagebox.showerror("Workbook inspection failed", str(exc), parent=self)
             return
         self.path = path
+        self.workbook_default_college = self._read_workbook_college_details(path)
+        if self.workbook_default_college:
+            details = self.workbook_default_college
+            label = f"{details['code']} · {details['name']} (from workbook)"
+            self.college_options[label] = details["code"]
+            self.default_college.set(label)
+            self.college_picker.configure(
+                values=["Select a college"] + list(self.college_options),
+                state="normal",
+            )
+            self.status.configure(
+                text=f"Found {len(result['sheets'])} worksheets. Workbook college detected: {details['code']} · {details['name']}.")
         self.result = result
         self.sheet_results = []
         self.file_label.configure(text=Path(path).name)
@@ -454,6 +493,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             return
         selected.sort(key=lambda item: IMPORT_ORDER.get(item["dataset_type"], 99))
         self.workbook_college_codes = []
+        if self.workbook_default_college:
+            self.workbook_college_codes.append(self.workbook_default_college["code"])
         for item in selected:
             if item["dataset_type"] == "colleges":
                 self.workbook_college_codes.extend(
@@ -550,11 +591,16 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         default_code = self._selected_default_college_code()
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
+        details = self.workbook_default_college or {}
         with get_connection() as connection:
             for row_number, record in enumerate(records, start=2):
+                code = record.get("college_code") or default_code
+                name = record.get("college_name")
+                if not name and details and str(code or "").strip() == details["code"]:
+                    name = details["name"]
                 college = self._college_for_reference(
-                    connection, record.get("college_code"), record.get("college_name"),
-                    create_if_missing=create_missing, district=record.get("district"))
+                    connection, code, name,
+                    create_if_missing=create_missing or bool(details), district=record.get("district") or details.get("district"))
                 if college is None:
                     if not default_code:
                         raise ValueError(
@@ -569,16 +615,19 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         default_code = self._selected_default_college_code()
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
+        details = self.workbook_default_college or {}
         validator = ParticipantDataValidator()
         prepared = []
         with get_connection() as connection:
             for row_number, record in enumerate(records, start=2):
                 row = dict(record)
+                row_code = row.get("college_code") or default_code
+                row_name = row.get("college_name")
+                if not row_name and details and str(row_code or "").strip() == details["code"]:
+                    row_name = details["name"]
                 college = self._college_for_reference(
-                    connection, row.get("college_code"), row.get("college_name"),
-                    create_if_missing=True, district=row.get("district"))
-                if college is None and default_code:
-                    college = self._college_for_reference(connection, code=default_code, district=row.get('district'))
+                    connection, row_code, row_name,
+                    create_if_missing=True, district=row.get("district") or details.get("district"))
                 if college is None:
                     raise ValueError(
                         f"Student worksheet '{item['sheet']['sheet']}', row {row_number}: "
