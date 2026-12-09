@@ -119,6 +119,38 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
             },
         )
 
+    def test_reimport_repairs_legacy_combined_unmatched_choice(self):
+        student_id = self.connection.execute(
+            """INSERT INTO students (college_id, pin_number, participant_name, gender)
+               VALUES (?, '26010-CM-023', 'Legacy Player', 'Male')""",
+            (self.college_id,),
+        ).lastrowid
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id, source_event_name, event_id, match_status)
+               VALUES (?, 'Games: Table Tennis Singles/Doubles', NULL, 'UNMATCHED')""",
+            (student_id,),
+        )
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="IPSGM_2026_27_124_Students_Combined.xlsx",
+            source_sheet="Students",
+            records=[{
+                "pin_number": "26010-CM-023",
+                "participant_name": "Legacy Player",
+                "gender": "Male",
+                "games": "Table Tennis Singles/Doubles",
+            }],
+        )
+        self.assertEqual(result["event_preferences"], {"matched": 2, "unmatched": 0})
+        preferences = self.service.list_event_preferences(student_id=student_id)
+        self.assertEqual(len(preferences), 2)
+        self.assertTrue(all(row["match_status"] == "MATCHED" for row in preferences))
+        self.assertEqual(
+            {row["event_name"] for row in preferences},
+            {"Table Tennis Singles", "Table Tennis Doubles"},
+        )
+
     def test_existing_participant_import_can_add_event_choices_without_overwriting_identity(self):
         self.connection.execute(
             """INSERT INTO students (college_id, pin_number, participant_name, gender)
