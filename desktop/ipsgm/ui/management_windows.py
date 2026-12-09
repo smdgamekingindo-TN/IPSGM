@@ -771,15 +771,25 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, c.name AS college_name, COUNT(a.id) AS event_count,
-                          GROUP_CONCAT(CASE WHEN e.sport_type='athletics' THEN e.event_name END, ', ') AS sports,
-                          GROUP_CONCAT(CASE WHEN e.sport_type='games' THEN e.event_name END, ', ') AS games
+                          s.mobile, c.name AS college_name,
+                          GROUP_CONCAT(
+                            CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
+                                 OR lower(p.source_event_name) LIKE 'sports:%'
+                                 THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
+                            END, ', '
+                          ) AS sports,
+                          GROUP_CONCAT(
+                            CASE WHEN lower(COALESCE(e.sport_type, ''))='games'
+                                 OR lower(p.source_event_name) LIKE 'games:%'
+                                 THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
+                            END, ', '
+                          ) AS games
                    FROM students s JOIN colleges c ON c.id=s.college_id
-                   LEFT JOIN event_assignments a ON a.student_id=s.id AND a.is_active=1 AND a.competition_level_id=?
-                   LEFT JOIN events e ON e.id=a.event_id
+                   LEFT JOIN participant_event_preferences p ON p.student_id=s.id
+                   LEFT JOIN events e ON e.id=p.event_id
                    WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'
                    GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
-                (level_id, college_id),
+                (college_id,),
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
