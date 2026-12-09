@@ -72,7 +72,19 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         )
         ctk.CTkLabel(
             self.content, text=intro, wraplength=980, justify="left",
-        ).pack(anchor="w", padx=18, pady=(0, 12))
+        ).pack(anchor="w", padx=18, pady=(0, 8))
+
+        # One competition-level choice applies to this entire workbook import.
+        self.competition_level_var = tk.StringVar(value="REGIONAL")
+        competition_row = ctk.CTkFrame(self.content, fg_color="transparent")
+        competition_row.pack(fill="x", padx=18, pady=(0, 8))
+        ctk.CTkLabel(competition_row, text="Import this data for:").pack(side="left", padx=(0, 10))
+        ctk.CTkOptionMenu(
+            competition_row,
+            values=["REGIONAL", "STATE"],
+            variable=self.competition_level_var,
+            width=170,
+        ).pack(side="left")
 
         file_row = ctk.CTkFrame(self.content, fg_color="transparent")
         file_row.pack(fill="x", padx=18, pady=5)
@@ -80,21 +92,6 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.file_label.pack(side="left", fill="x", expand=True)
         ctk.CTkButton(file_row, text="Choose Excel Workbook",
                       command=self.choose_file, width=190).pack(side="right")
-
-        colleges = self.handlers.master_app.colleges.list_colleges()
-        self.college_options = {
-            f"{row['college_code']} · {row['name']}": row["college_code"]
-            for row in colleges
-        }
-        self.default_college = tk.StringVar(value="Select a college")
-        college_row = ctk.CTkFrame(self.content, fg_color="transparent")
-        college_row.pack(fill="x", padx=18, pady=5)
-        ctk.CTkLabel(college_row, text="This workbook belongs to college (fallback for rows without a college):").pack(side="left", padx=(0, 10))
-        self.college_picker = ctk.CTkOptionMenu(
-            college_row, values=(["Select a college"] + list(self.college_options)) if self.college_options else ["No colleges available"],
-            variable=self.default_college, width=300,
-            state="normal" if self.college_options else "disabled")
-        self.college_picker.pack(side="left")
 
         actions = ctk.CTkFrame(self.content, fg_color="transparent")
         actions.pack(fill="x", padx=18, pady=8)
@@ -153,13 +150,6 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.workbook_default_college = self._read_workbook_college_details(path)
         if self.workbook_default_college:
             details = self.workbook_default_college
-            label = f"{details['code']} · {details['name']} (from workbook)"
-            self.college_options[label] = details["code"]
-            self.default_college.set(label)
-            self.college_picker.configure(
-                values=["Select a college"] + list(self.college_options),
-                state="normal",
-            )
             self.status.configure(
                 text=f"Found {len(result['sheets'])} worksheets. Workbook college detected: {details['code']} · {details['name']}.")
         self.result = result
@@ -356,23 +346,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 text_color=("gray40", "gray70"))
             confidence_label.grid(row=0, column=2, sticky="e", padx=10, pady=(8, 4))
 
-            level_frame = ctk.CTkFrame(row, fg_color="transparent")
-            level_var = tk.StringVar(value="REGIONAL")
-            item["_competition_level_var"] = level_var
-            ctk.CTkLabel(level_frame, text="Import competition level:").pack(side="left", padx=(6, 8))
-            ctk.CTkOptionMenu(
-                level_frame, values=["REGIONAL", "STATE"], variable=level_var, width=150
-            ).pack(side="left")
-            if item["dataset_type"] == "staff":
-                level_frame.grid(row=1, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 4))
-
             mapping_frame = ctk.CTkFrame(row, fg_color="transparent")
-            mapping_frame.grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
+            mapping_frame.grid(row=1, column=1, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
             reason_label = ctk.CTkLabel(
                 row, text=str(item.get("reason") or ""), anchor="w", justify="left",
                 wraplength=850, font=ctk.CTkFont(size=10),
                 text_color=("gray45", "gray65"))
-            reason_label.grid(row=3, column=1, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
+            reason_label.grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
 
             def render_mapping_controls(current=item, target=mapping_frame):
                 for child in target.winfo_children():
@@ -443,17 +423,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     ).grid(row=21, column=0, columnspan=3, sticky="w", padx=6, pady=(6, 2))
                 target.grid_columnconfigure(0, weight=1)
 
-            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var, include=include, level=level_frame):
+            def dataset_changed(value, current=item, confidence=confidence_label, reason=reason_label, target=mapping_frame, type_variable=type_var, include=include):
                 reverse = {label: key for key, label in DATASET_LABELS.items()}
                 kind = reverse.get(value, "unknown")
                 if self.expected_dataset and kind not in {self.expected_dataset, "unknown"}:
                     kind = self.expected_dataset
                     type_variable.set(DATASET_LABELS[kind])
                 current["dataset_type"] = kind
-                if kind == "staff":
-                    level.grid(row=1, column=1, columnspan=2, sticky="w", padx=6, pady=(2, 4))
-                else:
-                    level.grid_remove()
                 fallback = LocalMappingAssistant._fallback_sheet_analysis(
                     current["sheet"]["source_columns"], dataset_type=kind)
                 current["mappings"] = fallback["mappings"]
@@ -573,7 +549,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     records = self._apply_default_college(records, create_missing=True)
                     result = self.handlers._import_staff(
                         records,
-                        competition_level=item["_competition_level_var"].get(),
+                        competition_level=self.competition_level_var.get(),
                     )
                 elif kind == "rooms":
                     records = self._apply_default_college(records)
@@ -607,8 +583,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             code, name, connection, create_if_missing=create_if_missing, district=district)
 
     def _selected_default_college_code(self):
-        """Return the explicitly selected workbook college, if any."""
-        return self.college_options.get(self.default_college.get())
+        """No manual college override: imports must identify college from workbook data."""
+        return None
 
     def _apply_default_college(self, records, create_missing=False):
         default_code = self._selected_default_college_code()
@@ -628,7 +604,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     if not default_code:
                         raise ValueError(
                             f"Row {row_number}: Excel has no College Name or College Code. "
-                            "Add one of those columns or select a default college.")
+                            "Add College Name or College Code to the Excel sheet.")
                     college = self._college_for_reference(connection, code=default_code, district=record.get('district'))
                 record["college_code"] = college["college_code"]
                 record["college_name"] = college["name"]
@@ -654,7 +630,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 if college is None:
                     raise ValueError(
                         f"Student worksheet '{item['sheet']['sheet']}', row {row_number}: "
-                        "College Name or College Code is missing in Excel and no default college was selected.")
+                        "College Name or College Code is missing in Excel and the workbook has no College Details sheet.")
                 row["college_code"] = college["college_code"]
                 row["college_name"] = college["name"]
                 prepared.append(row)
