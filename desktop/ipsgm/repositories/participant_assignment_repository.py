@@ -30,7 +30,7 @@ class ParticipantAssignmentRepository:
 
     def list_for_student(self, student_id: int, level_id: int) -> list[sqlite3.Row]:
         return self.connection.execute(
-            """SELECT a.*, e.event_code, e.event_name, e.sport_type, e.event_type
+            """SELECT a.*, e.event_code, e.event_name, e.sport_type, e.event_type, e.gender_category
                FROM event_assignments a
                JOIN events e ON e.id=a.event_id
                WHERE a.student_id=? AND a.competition_level_id=? AND a.is_active=1
