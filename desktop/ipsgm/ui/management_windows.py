@@ -1409,7 +1409,7 @@ class RoomManagementWindow(WorkspaceWindow):
         self.participant_college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkLabel(
-            allocate, text="Allocate all active students + staff for a participating college",
+            allocate, text="Allocate active students for a participating college",
             font=ctk.CTkFont(size=14, weight="bold"),
         ).grid(row=0, column=0, columnspan=4, padx=10, pady=(8, 2), sticky="w")
         ctk.CTkLabel(allocate, text="Participating college").grid(row=1, column=0, padx=8, sticky="w")
@@ -1496,7 +1496,7 @@ class RoomManagementWindow(WorkspaceWindow):
         ctk.CTkLabel(dialog, text="Student capacity").pack(anchor="w", padx=20)
         capacity_entry = ctk.CTkEntry(dialog, width=390)
         capacity_entry.pack(padx=20, pady=(3, 10))
-        capacity_entry.insert(0, str(values[3]))
+        capacity_entry.insert(0, str(values[2]))
 
         def save():
             try:
@@ -1531,7 +1531,7 @@ class RoomManagementWindow(WorkspaceWindow):
             messagebox.showinfo(
                 "Allocation complete",
                 f"Students in college: {outcome['required_students']}\n"
-                f"Allocated students: {outcome['allocated_students']}\n"
+                f"Allocated students: {outcome['total_allocated_students']}\n"
                 f"Students remaining: {outcome['remaining_students']}\n\n"
                 + ("Add more rooms or increase student capacity, then allocate again." if outcome["remaining_students"] else "All students have been allocated."),
                 parent=self,
