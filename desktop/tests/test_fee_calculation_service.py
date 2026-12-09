@@ -66,7 +66,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
                VALUES (?,?,?,'010-chess-01')""",
             (self.student_id, chess, self.level_id),
         )
-        for code in ("staff-men-table-tennis", "staff-men-badminton"):
+        for code in ("staff-men-table-tennis-singles", "staff-men-badminton-singles"):
             event_id = self.connection.execute(
                 "SELECT id FROM staff_events WHERE event_code=?", (code,)
             ).fetchone()["id"]
@@ -132,7 +132,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
             (self.student_id, event_id, self.level_id),
         )
         staff_event_id = self.connection.execute(
-            "SELECT id FROM staff_events WHERE event_code='staff-men-table-tennis'"
+            "SELECT id FROM staff_events WHERE event_code='staff-men-table-tennis-singles'"
         ).fetchone()["id"]
         self.staff.assign_event(
             staff_id=self.faculty_id, staff_event_id=staff_event_id,
