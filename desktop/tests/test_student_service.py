@@ -102,15 +102,31 @@ class StudentServiceTests(unittest.TestCase):
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
         ).fetchone()
         self.assertEqual(approved["approval_status"], "APPROVED")
-    def test_student_can_be_soft_deactivated(self):
+    def test_student_can_be_permanently_deleted_with_eligibility_history(self):
         student_id = self.create_student()
-        self.assertTrue(self.service.deactivate_student(student_id))
-        row = self.connection.execute(
-            "SELECT is_active FROM students WHERE id=?", (student_id,)
-        ).fetchone()
-        self.assertEqual(row["is_active"], 0)
+        self.service.evaluate_eligibility(student_id, "Regional")
+        self.assertEqual(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM eligibility_checks WHERE student_id=?",
+                (student_id,),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertTrue(self.service.delete_student(student_id))
+        self.assertIsNone(
+            self.connection.execute(
+                "SELECT id FROM students WHERE id=?", (student_id,)
+            ).fetchone()
+        )
+        self.assertEqual(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM eligibility_checks WHERE student_id=?",
+                (student_id,),
+            ).fetchone()[0],
+            0,
+        )
         with self.assertRaisesRegex(ValueError, "not found"):
-            self.service.deactivate_student(student_id)
+            self.service.delete_student(student_id)
 
     def test_gender_alias_is_normalized(self):
         student_id = self.create_student(gender="m")
