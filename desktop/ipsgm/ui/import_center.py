@@ -208,8 +208,11 @@ class ImportCenterWindow(ctk.CTkToplevel):
         row = self._college_reference(code=code, connection=connection)
         return int(row["id"]) if row else None
 
-    def _import_staff(self, records):
+    def _import_staff(self, records, competition_level="REGIONAL"):
         imported = skipped = 0
+        competition_level = str(competition_level or "").strip().upper()
+        if competition_level not in {"REGIONAL", "STATE"}:
+            raise ValueError("Select Regional or State before importing staff.")
         # If the workbook has no College Code column, this is a single-college
         # staff file: ask once and apply that college to every row.
         has_college_column = any(
@@ -296,13 +299,15 @@ class ImportCenterWindow(ctk.CTkToplevel):
                             if event_id in seen_event_ids:
                                 continue
                             seen_event_ids.add(event_id)
-                            for level_code in ("REGIONAL", "STATE"):
-                                if level_code in levels:
-                                    service.assign_event(
-                                        staff_id=staff_id,
-                                        staff_event_id=event_id,
-                                        competition_level=level_code,
-                                    )
+                            if competition_level not in levels:
+                                raise ValueError(
+                                    f"Row {row_number}: {competition_level.title()} competition level is not configured."
+                                )
+                            service.assign_event(
+                                staff_id=staff_id,
+                                staff_event_id=event_id,
+                                competition_level=competition_level,
+                            )
                 imported += 1
         return {"imported": imported, "skipped": skipped}
 
