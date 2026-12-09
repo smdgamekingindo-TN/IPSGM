@@ -489,12 +489,13 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile", "events", "approval")
+        columns = ("name", "college", "gender", "category", "designation", "mobile", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
-            ("designation", "Designation", 160), ("mobile", "Mobile", 130), ("events", "Events", 220), ("approval", "Approval", 110),
+            ("designation", "Designation", 160), ("mobile", "Mobile", 130),
+            ("sports", "Sports", 160), ("games", "Games", 220), ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -648,7 +649,8 @@ class StaffManagementWindow(WorkspaceWindow):
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
-                    ", ".join(staff_event_labels.get(int(row["id"]), [])) or "Not assigned",
+                    "—",
+                    ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
                     row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
@@ -684,15 +686,35 @@ class StaffManagementWindow(WorkspaceWindow):
         selection = self.table.selection()
         event_id = self.staff_event_options.get(self.event_var.get())
         if not selection or event_id is None:
-            messagebox.showwarning("Select staff and event", "Select a participating faculty member and a staff event.", parent=self)
+            messagebox.showwarning("Select staff and event", "Select one or more participating faculty members and a staff event.", parent=self)
             return
+        if not messagebox.askyesno(
+            "Confirm bulk staff assignment",
+            f"Assign {len(selection)} selected staff member(s) to {self.event_var.get()} at {self.level_var.get()} level?",
+            parent=self,
+        ):
+            return
+        assigned = 0
+        skipped = []
         try:
             with get_connection() as connection:
-                StaffService(connection).assign_event(
-                    staff_id=int(selection[0]), staff_event_id=event_id,
-                    competition_level=self.level_var.get(),
-                )
-            messagebox.showinfo("Staff event assigned", "Faculty member assigned to the staff event.", parent=self)
+                service = StaffService(connection)
+                for item in selection:
+                    try:
+                        service.assign_event(
+                            staff_id=int(item), staff_event_id=event_id,
+                            competition_level=self.level_var.get(),
+                        )
+                        assigned += 1
+                    except (ValueError, Exception) as exc:
+                        skipped.append(f"{item}: {exc}")
+            self.refresh_staff()
+            summary = f"Assigned: {assigned}\nExceptions: {len(skipped)}"
+            if skipped:
+                summary += "\n\n" + "\n".join(skipped[:25])
+                if len(skipped) > 25:
+                    summary += f"\n…and {len(skipped) - 25} more."
+            messagebox.showinfo("Bulk staff assignment complete", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Staff event assignment failed", str(exc), parent=self)
 
