@@ -99,7 +99,7 @@ class PaymentService:
         level = competition_level.strip().upper()
         dues = {
             f"STUDENT_{level}": int(round(fees["participant_count"] * self._rate(f"STUDENT_{level}"))),
-            "FACULTY_EVENT": int(round(fees["faculty_event_count"] * self._rate("FACULTY_EVENT"))),
+            "FACULTY_EVENT": int(round(fees["faculty_count"] * self._rate("FACULTY_EVENT"))),
         }
         institution = fees["institution_contribution"]
         if institution is not None:
@@ -162,7 +162,7 @@ class PaymentService:
         )
         if charge_code.startswith("STUDENT_"):
             return int(round(fees["participant_count"] * self._rate(charge_code)))
-        return int(round(fees["faculty_event_count"] * self._rate(charge_code)))
+        return int(round(fees["faculty_count"] * self._rate(charge_code)))
 
     def _paid_paise(self, college_id: int, charge_code: str, level_code: str | None) -> int:
         row = self.connection.execute(
