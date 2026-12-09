@@ -64,7 +64,7 @@ class ParticipantImportService:
             # as "Singles/Doubles". The official catalogue stores them as
             # separate events, so expand the source choice into both entries.
             combined = re.fullmatch(
-                r"(table\\s*tennis|badminton)\\s+singles\\s*/\\s*doubles",
+                r"(table\s*tennis|badminton)\s+singles\s*/\s*doubles",
                 label, flags=re.IGNORECASE,
             )
             labels = (
