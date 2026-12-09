@@ -728,7 +728,7 @@ class FeeSummaryWindow(WorkspaceWindow):
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
-        self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
+        self.college_var = tk.StringVar(value="All Colleges")
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkLabel(toolbar, text="College").pack(side="left", padx=(0, 6))
         ctk.CTkOptionMenu(
@@ -1552,10 +1552,11 @@ class EventResultsWindow(WorkspaceWindow):
         self.title("Points Entry & Winners")
         fit_window(self, 1180, 760, 520, 380)
         self.colleges = CollegeService().list_colleges()
-        self.college_options = {
+        self.college_options = {"All Colleges": None}
+        self.college_options.update({
             f'{row["college_code"]} · {row["name"]}': int(row["id"])
             for row in self.colleges
-        }
+        })
         with get_connection() as connection:
             self.events = EventService(connection).list_events()
             self.staff_events = StaffService(connection).list_staff_events()
@@ -1594,7 +1595,7 @@ class EventResultsWindow(WorkspaceWindow):
 
         entry = ctk.CTkFrame(self)
         entry.pack(fill="both", expand=True, padx=20, pady=(0, 12))
-        ctk.CTkLabel(entry, text="Participants in selected college and event",
+        ctk.CTkLabel(entry, text="Participants in selected college (or all colleges) and event",
             font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=12, pady=(10, 6))
         self.participant_table = ttk.Treeview(entry, columns=("chest", "pin", "name", "score"), show="headings", height=10)
         for key, label, width in (("chest", "Chest number", 180), ("pin", "PIN / Staff code", 170), ("name", "Name", 330), ("score", "Points", 100)):
@@ -1614,8 +1615,8 @@ class EventResultsWindow(WorkspaceWindow):
         results = ctk.CTkFrame(self)
         results.pack(fill="both", expand=True, padx=20, pady=(0, 18))
         ctk.CTkLabel(results, text="Event Results", font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=12, pady=(10, 6))
-        self.results_table = ttk.Treeview(results, columns=("rank", "participant", "college", "event", "points"), show="headings", height=8)
-        for key, label, width in (("rank", "Rank", 70), ("participant", "Student / Staff", 220), ("college", "College", 260), ("event", "Event", 250), ("points", "Points", 100)):
+        self.results_table = ttk.Treeview(results, columns=("rank", "college", "participants", "event", "points"), show="headings", height=8)
+        for key, label, width in (("rank", "College Rank", 90), ("college", "College", 300), ("participants", "Scored Entries", 120), ("event", "Event", 280), ("points", "Total Points", 120)):
             self.results_table.heading(key, text=label)
             self.results_table.column(key, width=width, minwidth=60)
         self.results_table.pack(fill="both", expand=True, padx=12, pady=(0, 12))
@@ -1644,7 +1645,7 @@ class EventResultsWindow(WorkspaceWindow):
             return
         option = self.event_options.get(self.event_var.get())
         college_id = self.college_options.get(self.college_var.get())
-        if option is None or college_id is None:
+        if option is None:
             self.participant_table.delete(*self.participant_table.get_children())
             return
         kind, event_id = option
@@ -1660,9 +1661,9 @@ class EventResultsWindow(WorkspaceWindow):
                            LEFT JOIN staff_event_chest_numbers cn ON cn.assignment_id=a.id
                            LEFT JOIN staff_event_result_entries rr ON rr.assignment_id=a.id
                            WHERE a.staff_event_id=? AND a.competition_level_id=?
-                             AND s.college_id=? AND s.is_active=1
+                             AND (? IS NULL OR s.college_id=?) AND s.is_active=1
                            ORDER BY s.full_name COLLATE NOCASE""",
-                        (event_id, level_id, college_id)).fetchall()
+                        (event_id, level_id, college_id, college_id)).fetchall()
                 else:
                     rows = connection.execute(
                         """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number,
@@ -1671,9 +1672,9 @@ class EventResultsWindow(WorkspaceWindow):
                            LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
                            LEFT JOIN event_result_entries rr ON rr.assignment_id=a.id
                            WHERE a.event_id=? AND a.competition_level_id=?
-                             AND s.college_id=? AND a.is_active=1 AND s.is_active=1
+                             AND (? IS NULL OR s.college_id=?) AND a.is_active=1 AND s.is_active=1
                            ORDER BY s.participant_name COLLATE NOCASE""",
-                        (event_id, level_id, college_id)).fetchall()
+                        (event_id, level_id, college_id, college_id)).fetchall()
             self.participant_table.delete(*self.participant_table.get_children())
             self.selected_assignment_id = None
             self.selected_assignment_type = kind
@@ -1717,15 +1718,17 @@ class EventResultsWindow(WorkspaceWindow):
             with get_connection() as connection:
                 service = EventPointsService(connection)
                 if kind == "STAFF":
-                    rows = service.list_staff_event_results(competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+                    rows = service.staff_college_standings(
+                        competition_level=self.level_var.get(), event_id=event_id)
                 else:
-                    rows = service.list_event_results(competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+                    rows = service.college_standings(
+                        competition_level=self.level_var.get(), event_id=event_id)
             self.results_table.delete(*self.results_table.get_children())
             for index, row in enumerate(rows, start=1):
-                self.results_table.insert("", "end", iid=str(row["id"]), values=(
-                    index, row["participant_name"],
-                    f'{row["college_code"]} · {row["college_name"]}',
-                    row["event_name"], row["points"]))
+                self.results_table.insert("", "end", iid=str(row["college_id"]), values=(
+                    index, f'{row["college_code"]} · {row["college_name"]}',
+                    row.get("participant_count", row.get("student_event_awards", 0)),
+                    self.event_var.get().replace("STAFF · ", ""), row["total_points"]))
         except Exception as exc:
             messagebox.showerror("Results refresh failed", str(exc), parent=self)
 
