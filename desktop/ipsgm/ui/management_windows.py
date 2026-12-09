@@ -711,6 +711,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
         }
+        self.college_options = {"All Colleges": None, **self.college_options}
         # Suppress option-menu callbacks until every widget, including the
         # person table, has been constructed.
         self._ui_ready = False
@@ -842,6 +843,7 @@ class FeeSummaryWindow(WorkspaceWindow):
 
     def _load_person_rows(self, college_id):
         level = self.level_var.get().upper()
+        all_colleges = college_id is None
         with get_connection() as connection:
             level_row = connection.execute("SELECT id FROM competition_levels WHERE code=?", (level,)).fetchone()
             if level_row is None:
@@ -867,9 +869,9 @@ class FeeSummaryWindow(WorkspaceWindow):
                    FROM students s JOIN colleges c ON c.id=s.college_id
                    LEFT JOIN participant_event_preferences p ON p.student_id=s.id
                    LEFT JOIN events e ON e.id=p.event_id
-                   WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'
+                   WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1 AND s.approval_status='APPROVED'
                    GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
-                (college_id,),
+                (college_id, college_id),
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
@@ -878,18 +880,18 @@ class FeeSummaryWindow(WorkspaceWindow):
                    FROM staff_members f JOIN colleges c ON c.id=f.college_id
                    LEFT JOIN staff_event_assignments a ON a.staff_id=f.id AND a.competition_level_id=?
                    LEFT JOIN staff_events e ON e.id=a.staff_event_id
-                   WHERE f.college_id=? AND f.is_active=1
+                   WHERE (? IS NULL OR f.college_id=?) AND f.is_active=1
                      AND f.staff_category='PARTICIPATING_FACULTY'
                      AND f.approval_status='APPROVED'
                    GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
-                (level_id, college_id),
+                (level_id, college_id, college_id),
             ).fetchall()
             payment_rows = connection.execute(
                 """SELECT notes, COALESCE(SUM(amount_paise), 0) AS paid_paise
                    FROM payment_records
-                   WHERE college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'
+                   WHERE (? IS NULL OR college_id=?) AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'
                    GROUP BY notes""",
-                (college_id, level),
+                (college_id, college_id, level),
             ).fetchall()
         paid_markers = {row["notes"]: int(row["paid_paise"]) for row in payment_rows}
         people = []
@@ -897,7 +899,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             marker = f"PERSON_PAYMENT|STUDENT|{int(row['id'])}|{level}"
             paid_amount = paid_markers.get(marker, 0)
             people.append({
-                "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
+                "iid": f"STUDENT-{row['id']}", "college_id": int(row["college_id"]), "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
                 "sports": row["sports"] or "—", "games": row["games"] or "—",
@@ -910,7 +912,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             fee_amount = faculty_rate if int(row["event_count"]) > 0 else 0
             paid_amount = paid_markers.get(marker, 0)
             people.append({
-                "iid": f"STAFF-{row['id']}", "charge": "FACULTY_EVENT",
+                "iid": f"STAFF-{row['id']}", "college_id": int(row["college_id"]), "charge": "FACULTY_EVENT",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
                 "sports": "—", "games": row["games"] or "—",
@@ -1827,6 +1829,18 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         self.category_var = tk.StringVar(value="Sports")
         self.event_var = tk.StringVar()
         self.level_var = tk.StringVar(value="Regional")
+        self.colleges = CollegeService().list_colleges()
+        self.college_options = {
+            f'{row["college_code"]} · {row["name"]}': int(row["id"])
+            for row in self.colleges
+        }
+        self.college_filter_var = tk.StringVar(value="All Colleges")
+        self.college_filter_menu = ctk.CTkOptionMenu(
+            toolbar, values=["All Colleges", *self.college_options],
+            variable=self.college_filter_var, width=250,
+            command=lambda _v: self.refresh_candidates(),
+        )
+        self.college_filter_menu.pack(side="left", padx=6)
         ctk.CTkOptionMenu(
             toolbar, values=["Sports", "Games", "Staff"], variable=self.category_var,
             width=120, command=lambda _v: self.refresh_event_options(),
@@ -1892,6 +1906,9 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                 rows = service.list_staff_assignments(
                     staff_event_id=staff_event_id, competition_level=level,
                 )
+                selected_college_id = self.college_options.get(self.college_filter_var.get())
+                if selected_college_id is not None:
+                    rows = [row for row in rows if int(row["college_id"]) == selected_college_id]
                 fee_rule = connection.execute(
                     "SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'"
                 ).fetchone()
@@ -2014,7 +2031,12 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                 candidate_ids = {int(row["student_id"]) for row in preference_rows}
                 candidate_ids.update(assigned)
                 all_students = StudentRepository(connection).list()
-                students = [row for row in all_students if int(row["id"]) in candidate_ids]
+                selected_college_id = self.college_options.get(self.college_filter_var.get())
+                students = [
+                    row for row in all_students
+                    if int(row["id"]) in candidate_ids
+                    and (selected_college_id is None or int(row["college_id"]) == selected_college_id)
+                ]
                 eligible_count = 0
                 for student in students:
                     student_id = int(student["id"])
