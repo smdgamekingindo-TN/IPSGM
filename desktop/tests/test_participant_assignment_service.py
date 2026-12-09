@@ -78,16 +78,21 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
                 student_id=self.student_id, event_id=event_id, competition_level="Regional"
             )
 
-    def test_boys_four_track_entries_are_allowed_but_fifth_is_blocked(self):
-        for index in range(4):
+    def test_boys_three_track_two_field_entries_are_allowed_but_fourth_track_is_blocked(self):
+        for index in range(3):
             event_id = self.create_event(f"T{index}", f"Track {index}")
             self.assignments.assign(
                 student_id=self.student_id, event_id=event_id, competition_level="Regional"
             )
-        fifth = self.create_event("T5", "Track 5")
-        with self.assertRaisesRegex(ValueError, "maximum is 4"):
+        for index in range(2):
+            event_id = self.create_event(f"F{index}", f"Field {index}", event_type="field")
             self.assignments.assign(
-                student_id=self.student_id, event_id=fifth, competition_level="Regional"
+                student_id=self.student_id, event_id=event_id, competition_level="Regional"
+            )
+        fourth_track = self.create_event("T4", "Track 4")
+        with self.assertRaisesRegex(ValueError, "maximum is 3"):
+            self.assignments.assign(
+                student_id=self.student_id, event_id=fourth_track, competition_level="Regional"
             )
 
     def test_duplicate_assignment_is_rejected(self):
