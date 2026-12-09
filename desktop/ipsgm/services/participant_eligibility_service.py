@@ -14,7 +14,7 @@ class EligibilityRules:
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
-    version: str = "IPSGM-2026-27-guidelines-v7"
+    version: str = "IPSGM-2026-27-guidelines-v8"
 
 
 def _date_of_birth(value: Any) -> date | None:
