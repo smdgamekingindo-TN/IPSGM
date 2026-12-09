@@ -17,11 +17,14 @@ class ParticipantAssignmentRepository:
             (student_id, event_id, level_id),
         )
         assignment_id = int(cursor.lastrowid)
+        college_id = self.connection.execute(
+            "SELECT college_id FROM students WHERE id=?", (student_id,)
+        ).fetchone()["college_id"]
         self.connection.execute(
             """INSERT INTO event_chest_numbers
-               (assignment_id, event_id, competition_level_id, chest_number)
-               VALUES (?, ?, ?, ?)""",
-            (assignment_id, event_id, level_id, chest_number),
+               (assignment_id, college_id, event_id, competition_level_id, chest_number)
+               VALUES (?, ?, ?, ?, ?)""",
+            (assignment_id, college_id, event_id, level_id, chest_number),
         )
         return assignment_id
 
