@@ -57,6 +57,27 @@ class StaffService:
             "SELECT * FROM staff_events WHERE is_active=1 ORDER BY gender_category, event_name"
         ).fetchall()
 
+    @staticmethod
+    def _normalize_event_label(value: str) -> str:
+        return "".join(character for character in str(value or "").casefold() if character.isalnum())
+
+    def find_staff_event(self, label: str, gender: str | None):
+        """Resolve one exact official staff event, including Singles/Doubles variants."""
+        normalized = self._normalize_event_label(label)
+        if not normalized:
+            return None
+        normalized_gender = str(gender or "").strip().title()
+        rows = self.list_staff_events(normalized_gender)
+        matches = [
+            row for row in rows
+            if normalized in {
+                self._normalize_event_label(row["event_name"]),
+                self._normalize_event_label(row["event_code"]),
+                self._normalize_event_label(row["chest_short_code"]),
+            }
+        ]
+        return matches[0] if len(matches) == 1 else None
+
     def assign_event(self, *, staff_id: int, staff_event_id: int, competition_level: str) -> int:
         staff = self.connection.execute(
             "SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)
