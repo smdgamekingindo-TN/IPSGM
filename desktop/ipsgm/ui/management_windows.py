@@ -907,7 +907,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             })
         for row in staff:
             marker = f"PERSON_PAYMENT|STAFF|{int(row['id'])}|{level}"
-            fee_amount = faculty_rate * int(row["event_count"])
+            fee_amount = faculty_rate if int(row["event_count"]) > 0 else 0
             paid_amount = paid_markers.get(marker, 0)
             people.append({
                 "iid": f"STAFF-{row['id']}", "charge": "FACULTY_EVENT",
