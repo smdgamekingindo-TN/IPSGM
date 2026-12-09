@@ -133,7 +133,8 @@ class StudentService:
         proposed_by_event = {int(row["event_id"]): row for row in preferences}
         for row in assignments:
             proposed_by_event[int(row["event_id"])] = row
-        proposed_events = list(proposed_by_event.values())
+        # Convert sqlite3.Row objects before downstream rules use mapping .get().
+        proposed_events = [dict(row) for row in proposed_by_event.values()]
         unmatched_count = int(self.connection.execute(
             """SELECT COUNT(*) FROM participant_event_preferences
                WHERE student_id=? AND match_status='UNMATCHED'""",
