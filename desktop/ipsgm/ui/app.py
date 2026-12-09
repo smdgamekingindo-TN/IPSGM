@@ -140,7 +140,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.college_stat = self._stat_card(cards, "COLLEGES", "0", 0)
         self.student_stat = self._stat_card(cards, "STUDENTS", "0", 1)
         self.staff_stat = self._stat_card(cards, "STAFF", "0", 2)
-        self.assignment_stat = self._stat_card(cards, "EVENT ENTRIES", "0", 3)
+        self.assignment_stat = self._stat_card(cards, "CHEST NUMBERS ALLOCATED", "0", 3)
         self.result_stat = self._stat_card(cards, "RESULT AWARDS", "0", 4)
 
         body = ctk.CTkFrame(content, fg_color="transparent")
@@ -785,7 +785,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 staff = connection.execute(
                     "SELECT COUNT(*) FROM staff_members WHERE is_active=1"
                 ).fetchone()[0]
-                assignments = connection.execute("SELECT COUNT(*) FROM event_assignments WHERE is_active=1").fetchone()[0]
+                assignments = connection.execute("SELECT COUNT(*) FROM event_assignments WHERE is_active=1 AND chest_number IS NOT NULL AND TRIM(chest_number) != ''").fetchone()[0]
                 awards = connection.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0]
             self.college_stat.configure(text=str(len(rows)))
             self.student_stat.configure(text=str(students))
