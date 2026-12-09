@@ -70,7 +70,7 @@ class StaffServiceTests(unittest.TestCase):
 
     def test_staff_chest_number_requires_approval_and_full_faculty_event_fee(self):
         staff_id = self.create_staff("Chest Number Staff")
-        event = self.service.find_staff_event("Badminton", "Male")
+        event = self.service.find_staff_event("Badminton Singles", "Male")
         assignment_id = self.service.assign_event(
             staff_id=staff_id, staff_event_id=int(event["id"]),
             competition_level="REGIONAL",
@@ -94,7 +94,7 @@ class StaffServiceTests(unittest.TestCase):
         self.assertEqual(again["chest_number"], result["chest_number"])
 
     def test_staff_chest_numbers_are_unique_per_college_event_and_level(self):
-        event = self.service.find_staff_event("Badminton", "Male")
+        event = self.service.find_staff_event("Badminton Singles", "Male")
         staff_ids = [self.create_staff("Staff Chest One"), self.create_staff("Staff Chest Two")]
         assignment_ids = []
         for staff_id in staff_ids:
