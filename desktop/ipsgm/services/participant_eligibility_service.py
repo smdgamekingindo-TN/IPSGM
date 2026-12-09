@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
 import re
 from typing import Any, Iterable
 
@@ -9,28 +8,17 @@ from typing import Any, Iterable
 @dataclass(frozen=True)
 class EligibilityRules:
     current_ipsm_year: int = 2026
-    commencement_date: date = date(2026, 6, 1)
-    max_age_years: int = 21
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
         "Male": {"track": 3, "field": 3},
         "Female": {"track": 2, "field": 2},
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
-    participation_limits: dict[int, int] = field(default_factory=lambda: {1: 3, 2: 2, 3: 1})
-    version: str = "IPSGM-2026-27-guidelines-v4"
+    version: str = "IPSGM-2026-27-guidelines-v5"
 
 
 def _pin_admission_year(pin_number: Any) -> int | None:
-    match = re.match(r"^(\\d{2})", str(pin_number or "").strip())
+    match = re.match(r"^(\d{2})", str(pin_number or "").strip())
     return 2000 + int(match.group(1)) if match else None
-
-
-def _age_on(dob_value: Any, on_date: date) -> int | None:
-    try:
-        dob = date.fromisoformat(str(dob_value or "").strip()[:10])
-    except (TypeError, ValueError):
-        return None
-    return on_date.year - dob.year - ((on_date.month, on_date.day) < (dob.month, dob.day))
 
 
 class ParticipantEligibilityService:
@@ -46,23 +34,11 @@ class ParticipantEligibilityService:
         proposed_events: Iterable[dict[str, Any]] = (),
         existing_events: Iterable[dict[str, Any]] = (),
         *,
-        participation_history_count: int | None = None,
-        participation_history_verified: bool = False,
         college_event_counts: dict[int, dict[str, int]] | None = None,
     ) -> dict[str, Any]:
         errors: list[str] = []
         reviews: list[str] = []
         passed: list[str] = []
-
-        age = _age_on(student.get("date_of_birth"), self.rules.commencement_date)
-        if age is None:
-            errors.append("Date of birth is missing or invalid; age cannot be verified.")
-        elif age >= self.rules.max_age_years:
-            errors.append(
-                f"Age is {age} on {self.rules.commencement_date.isoformat()}; participants must be under 21."
-            )
-        else:
-            passed.append(f"Age is {age} on {self.rules.commencement_date.isoformat()} (under 21).")
 
         admission_year = _pin_admission_year(student.get("pin_number"))
         first_year = self.rules.current_ipsm_year - 2
@@ -75,19 +51,6 @@ class ParticipantEligibilityService:
         else:
             study_year = self.rules.current_ipsm_year - admission_year + 1
             passed.append(f"PIN admission year {admission_year} identifies a {study_year}-year student.")
-
-        if not participation_history_verified or participation_history_count is None:
-            reviews.append("Previous IPSGM participation history has not been verified; record prior participation before final approval.")
-        elif study_year is not None:
-            limit = self.rules.participation_limits.get(study_year)
-            if limit is not None and participation_history_count >= limit:
-                errors.append(
-                    f"Participation history limit reached: this {study_year}-year student has {participation_history_count} previous participation(s); maximum is {limit}."
-                )
-            elif limit is not None:
-                passed.append(
-                    f"Previous IPSGM participation: {participation_history_count}/{limit} allowed for a {study_year}-year student."
-                )
 
         regular = student.get("regular_student")
         training = student.get("industrial_training")
@@ -164,6 +127,6 @@ class ParticipantEligibilityService:
         return {
             "status": status, "errors": errors, "reviews": reviews, "passed": passed,
             "rule_version": self.rules.version, "ipsm_year": self.rules.current_ipsm_year,
-            "reference_date": self.rules.commencement_date.isoformat(),
+            "reference_date": f"{self.rules.current_ipsm_year}-01-01",
             "competition_level": competition_level,
         }
