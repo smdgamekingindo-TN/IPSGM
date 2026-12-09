@@ -254,7 +254,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     normalized_category = "PARTICIPATING_FACULTY"
                 else:
                     normalized_category = "OFFICIATING"
-                service.create_staff(
+                staff_id = service.create_staff(
                     college_id=college_id,
                     full_name=str(name),
                     staff_code=str(staff_code).strip() if staff_code else None,
@@ -263,6 +263,44 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     mobile=str(_value(row, "mobile", "phone") or "") or None,
                     staff_category=normalized_category,
                 )
+                # Staff participate in Games only (official guidelines, page 5).
+                games_value = _value(row, "games", "game", "staff games", "events")
+                if games_value and normalized_category == "PARTICIPATING_FACULTY":
+                    import re
+                    tokens = [
+                        value.strip() for value in re.split(r"[;,\n]+", str(games_value))
+                        if value.strip()
+                    ]
+                    available_events = service.list_staff_events()
+                    levels = {
+                        str(level["code"]).upper(): int(level["id"])
+                        for level in connection.execute(
+                            "SELECT id, code FROM competition_levels"
+                        ).fetchall()
+                    }
+                    for token in tokens:
+                        normalized_token = "".join(
+                            ch for ch in token.casefold() if ch.isalnum()
+                        )
+                        matches = [
+                            event for event in available_events
+                            if normalized_token in {
+                                "".join(ch for ch in str(event["event_name"]).casefold() if ch.isalnum()),
+                                "".join(ch for ch in str(event["event_code"]).casefold() if ch.isalnum()),
+                            }
+                        ]
+                        if len(matches) != 1:
+                            raise ValueError(
+                                f"Row {row_number}: staff game '{token}' does not match one official staff game. "
+                                "Use Table Tennis, Badminton or Cricket as listed in the IPSGM guidelines."
+                            )
+                        for level_code in ("REGIONAL", "STATE"):
+                            if level_code in levels:
+                                service.assign_event(
+                                    staff_id=staff_id,
+                                    staff_event_id=int(matches[0]["id"]),
+                                    competition_level=level_code,
+                                )
                 imported += 1
         return {"imported": imported, "skipped": skipped}
 
