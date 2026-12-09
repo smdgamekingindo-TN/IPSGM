@@ -868,12 +868,12 @@ class FeeSummaryWindow(WorkspaceWindow):
             messagebox.showinfo("Nothing to pay", "All selected people are already paid or have no payable amount.", parent=self)
             return
         total_paise = sum(int(person["amount"]) for person in unpaid)
-        preview = "\\n".join(f'{person["name"]} ({person["code"]}): ₹{person["amount"] / 100:,.2f}' for person in unpaid[:12])
+        preview = "\n".join(f'{person["name"]} ({person["code"]}): ₹{person["amount"] / 100:,.2f}' for person in unpaid[:12])
         if len(unpaid) > 12:
-            preview += f"\\n…and {len(unpaid) - 12} more"
+            preview += f"\n…and {len(unpaid) - 12} more"
         if not messagebox.askyesno(
             "Confirm selected payments",
-            f"Record full payment for {len(unpaid)} selected person(s)?\\nTotal: ₹{total_paise / 100:,.2f}\\n\\n{preview}",
+            f"Record full payment for {len(unpaid)} selected person(s)?\nTotal: ₹{total_paise / 100:,.2f}\n\n{preview}",
             parent=self,
         ):
             return
@@ -894,9 +894,9 @@ class FeeSummaryWindow(WorkspaceWindow):
                     except Exception as exc:
                         failed.append(f'{person["code"]}: {exc}')
             self.calculate()
-            summary = f"Payments recorded: {recorded}\\nTotal collected: ₹{sum(int(p['amount']) for p in unpaid if p['code'] not in {x.split(':',1)[0] for x in failed}) / 100:,.2f}"
+            summary = f"Payments recorded: {recorded}\nTotal collected: ₹{sum(int(p['amount']) for p in unpaid if p['code'] not in {x.split(':',1)[0] for x in failed}) / 100:,.2f}"
             if failed:
-                summary += "\\n\\nFailed:\\n" + "\\n".join(failed[:12])
+                summary += "\n\nFailed:\n" + "\n".join(failed[:12])
             messagebox.showinfo("Payment result", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Payment not recorded", str(exc), parent=self)
@@ -947,7 +947,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 dialog.destroy()
                 messagebox.showinfo(
                     "Payment recorded",
-                    f'Receipt: {receipt["receipt_number"]}\\nAmount: ₹{receipt["amount"]:,.2f}',
+                    f'Receipt: {receipt["receipt_number"]}\nAmount: ₹{receipt["amount"]:,.2f}',
                     parent=self,
                 )
                 self.calculate()
