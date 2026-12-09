@@ -755,12 +755,12 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.person_total_label.pack(side="right", padx=14)
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
-        columns = ("id_label", "name", "college", "mobile", "event", "amount", "status")
+        columns = ("id_label", "name", "college", "mobile", "sports", "games", "amount", "status")
         self.person_table = ttk.Treeview(person_frame, columns=columns, show="headings", selectmode="browse", height=9)
         for key, label, width in (
             ("id_label", "PIN / Staff ID", 130), ("name", "Name", 170),
             ("college", "College", 220), ("mobile", "Mobile", 115),
-            ("event", "Event(s)", 210), ("amount", "Amount (₹)", 100),
+            ("sports", "Sports", 145), ("games", "Games", 145), ("amount", "Amount (₹)", 100),
             ("status", "Payment", 90),
         ):
             self.person_table.heading(key, text=label)
@@ -783,7 +783,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, c.name AS college_name, GROUP_CONCAT(e.event_name, ', ') AS events
+                          s.mobile, c.name AS college_name,\n                          GROUP_CONCAT(CASE WHEN e.sport_type='athletics' THEN e.event_name END, ', ') AS sports,\n                          GROUP_CONCAT(CASE WHEN e.sport_type='games' THEN e.event_name END, ', ') AS games
                    FROM event_assignments a JOIN students s ON s.id=a.student_id
                    JOIN colleges c ON c.id=s.college_id JOIN events e ON e.id=a.event_id
                    WHERE s.college_id=? AND s.is_active=1 AND a.is_active=1 AND a.competition_level_id=?
@@ -793,7 +793,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             staff = connection.execute(
                 """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
                           f.full_name AS person_name, f.mobile, c.name AS college_name,
-                          COUNT(*) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS events
+                          COUNT(*) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
                    FROM staff_event_assignments a JOIN staff_members f ON f.id=a.staff_id
                    JOIN colleges c ON c.id=f.college_id JOIN staff_events e ON e.id=a.staff_event_id
                    WHERE f.college_id=? AND f.is_active=1 AND f.staff_category='PARTICIPATING_FACULTY'
@@ -813,7 +813,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
-                "events": row["events"] or "", "amount": student_rate,
+                "sports": row["sports"] or "—", "games": row["games"] or "—", "amount": student_rate,
                 "marker": marker, "paid": marker in paid_markers,
             })
         for row in staff:
@@ -822,7 +822,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                 "iid": f"STAFF-{row['id']}", "charge": "FACULTY_EVENT",
                 "code": row["person_code"], "name": row["person_name"],
                 "college": row["college_name"], "mobile": row["mobile"] or "",
-                "events": row["events"] or "", "amount": faculty_rate * int(row["event_count"]),
+                "sports": "—", "games": row["games"] or "—", "amount": faculty_rate * int(row["event_count"]),
                 "marker": marker, "paid": marker in paid_markers,
             })
         self.person_records = {person["iid"]: person for person in people}
@@ -830,7 +830,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         for person in people:
             self.person_table.insert("", "end", iid=person["iid"], values=(
                 person["code"], person["name"], person["college"], person["mobile"],
-                person["events"], f"{person['amount'] / 100:,.2f}",
+                person["sports"], person["games"], f"{person['amount'] / 100:,.2f}",
                 "PAID" if person["paid"] else "UNPAID",
             ))
         total = sum(person["amount"] for person in people)
