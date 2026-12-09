@@ -29,15 +29,18 @@ class FeeCalculationServiceTests(unittest.TestCase):
                VALUES (?, 'PIN-001', 'Student One', 'Male', '2007-05-01', 1, 0, 0)""",
             (self.college_id,),
         ).lastrowid
+        self.connection.execute("UPDATE students SET approval_status='APPROVED' WHERE id=?", (self.student_id,))
         self.staff = StaffService(self.connection)
         self.faculty_id = self.staff.create_staff(
             college_id=self.college_id, full_name="Faculty One",
             staff_category="PARTICIPATING_FACULTY", gender="Male",
         )
+        self.connection.execute("UPDATE staff_members SET approval_status='APPROVED' WHERE id=?", (self.faculty_id,))
         self.officiating_id = self.staff.create_staff(
             college_id=self.college_id, full_name="Official One",
             staff_category="OFFICIATING", gender="Male",
         )
+        self.connection.execute("UPDATE staff_members SET approval_status='APPROVED' WHERE id=?", (self.officiating_id,))
         self.fees = FeeCalculationService(self.connection)
 
     def tearDown(self):
