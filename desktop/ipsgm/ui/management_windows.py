@@ -481,13 +481,13 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile", "sports", "games", "approval")
+        columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
             ("designation", "Designation", 160), ("mobile", "Mobile", 130),
-            ("sports", "Sports", 160), ("games", "Games", 220), ("approval", "Approval", 110),
+            ("games", "Games", 240), ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -641,7 +641,6 @@ class StaffManagementWindow(WorkspaceWindow):
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
-                    "—",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
                     row["approval_status"],
                 ))
@@ -1889,7 +1888,6 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
             toolbar, values=["Regional", "State"], variable=self.level_var,
             width=125, command=lambda _v: self.refresh_candidates(),
         ).pack(side="left", padx=8)
-        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_candidates, width=95).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Select All Eligible", command=self.select_all_eligible, width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Allocate Selected", command=self.allocate_selected, width=150).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Export CSV", command=self.export_allocations, width=105).pack(side="left", padx=4)
