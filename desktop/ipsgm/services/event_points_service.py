@@ -85,6 +85,40 @@ class EventPointsService:
             self.connection.execute("RELEASE SAVEPOINT legacy_result_batch")
             raise
 
+    def sync_approved_event_preferences(self, *, competition_level: str) -> int:
+        """Materialize approved students' matched imported choices as scoreable assignments.
+
+        Imports intentionally preserve choices in participant_event_preferences.
+        Points Entry and standings operate on event_assignments, so this bridges
+        the two records for the selected competition level without duplicating
+        existing active assignments.
+        """
+        level = self.connection.execute(
+            "SELECT id FROM competition_levels WHERE code=?",
+            (str(competition_level).strip().upper(),),
+        ).fetchone()
+        if level is None:
+            raise ValueError("Selected competition level is not configured.")
+        cursor = self.connection.execute(
+            """INSERT INTO event_assignments
+                   (student_id, event_id, competition_level_id)
+               SELECT DISTINCT p.student_id, p.event_id, ?
+               FROM participant_event_preferences p
+               JOIN students s ON s.id=p.student_id
+               JOIN events e ON e.id=p.event_id
+               WHERE p.match_status IN ('MATCHED', 'ASSIGNED')
+                 AND p.event_id IS NOT NULL
+                 AND s.is_active=1 AND s.approval_status='APPROVED'
+                 AND e.is_active=1
+                 AND NOT EXISTS (
+                     SELECT 1 FROM event_assignments a
+                     WHERE a.student_id=p.student_id AND a.event_id=p.event_id
+                       AND a.competition_level_id=? AND a.is_active=1
+                 )""",
+            (int(level["id"]), int(level["id"])),
+        )
+        return max(0, int(cursor.rowcount))
+
     def record_placements(self, *, assignment_ids: list[int], place: int,
                           tied: bool = False, result_note: str | None = None) -> list[int]:
         """Apply one official finishing position to one individual or a whole team."""
