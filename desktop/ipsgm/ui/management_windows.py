@@ -129,7 +129,8 @@ class StudentManagementWindow(WorkspaceWindow):
         for col in range(6):
             form.grid_columnconfigure(col, weight=1)
 
-        actions = ctk.CTkFrame(self, fg_color="transparent")
+        actions = ctk.CTkScrollableFrame(
+            self, orientation="horizontal", height=48, fg_color="transparent")
         actions.pack(fill="x", padx=20, pady=(0, 5))
         self.save_button = ctk.CTkButton(actions, text="Add Student", command=self.save_student, state="normal", width=140)
         self.save_button.pack(side="left", padx=(0, 8))
@@ -810,9 +811,12 @@ class StaffManagementWindow(WorkspaceWindow):
                        WHERE a.staff_id=?""", (staff_id,)
                 ).fetchall()
             existing_by_level = {
-                str(row["level_code"]).upper(): {int(item["staff_event_id"]) for item in existing_rows
-                    if str(item["level_code"]).upper() == str(row["level_code"]).upper()}
-                for row in levels
+                str(level_row["code"]).upper(): {
+                    int(item["staff_event_id"])
+                    for item in existing_rows
+                    if str(item["level_code"]).upper() == str(level_row["code"]).upper()
+                }
+                for level_row in levels
             }
             vars_by_id = {}
             body = ctk.CTkScrollableFrame(dialog, height=400)
