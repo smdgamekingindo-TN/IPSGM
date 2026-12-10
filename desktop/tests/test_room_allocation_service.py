@@ -61,6 +61,36 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual(outcome["total_allocated_students"], 4)
         self.assertEqual(outcome["remaining_students"], 1)
 
+    def test_separate_mode_allocates_students_and_staff_to_different_room_types(self):
+        self.add_students(3)
+        for index in range(2):
+            self.connection.execute(
+                """INSERT INTO staff_members
+                   (college_id, staff_code, full_name, staff_category)
+                   VALUES (?, ?, ?, 'PARTICIPATING_FACULTY')""",
+                (self.other_college_id, f"SF{index+1}", f"Separate Staff {index+1}"),
+            )
+        student_room = self.service.create_room(
+            host_college_id=self.college_id, room_number="S-01",
+            student_capacity=3, room_type="STUDENT",
+        )
+        staff_room = self.service.create_room(
+            host_college_id=self.college_id, room_number="F-01",
+            student_capacity=2, room_type="STAFF",
+        )
+        outcome = self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional", allocation_mode="SEPARATE",
+        )
+        allocations = self.service.list_allocations(competition_level="Regional")
+        self.assertEqual(outcome["allocation_mode"], "SEPARATE")
+        self.assertEqual(outcome["allocated_students"], 3)
+        self.assertEqual(outcome["allocated_staff"], 2)
+        self.assertEqual(outcome["remaining_students"], 0)
+        self.assertEqual({row["room_type"] for row in allocations}, {"STUDENT", "STAFF"})
+        self.assertEqual({row["room_number"] for row in allocations}, {"S-01", "F-01"})
+
     def test_room_student_capacity_is_shared_across_college_allocations(self):
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="A-101", student_capacity=10
