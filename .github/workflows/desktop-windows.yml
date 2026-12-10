@@ -44,6 +44,11 @@ jobs:
       - name: Run desktop tests
         run: python -m unittest discover -s tests -v
 
+      - name: Generate valid multi-resolution Windows icon
+        run: |
+          python -c "from PIL import Image; im=Image.open('assets/ipsgm_icon.png').convert('RGBA'); im.save('assets/ipsgm_icon.ico', format='ICO', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64)])"
+          python -c "from PIL import Image; im=Image.open('assets/ipsgm_icon.ico'); assert im.size == (64, 64), im.size; print('Windows icon verified:', im.size)"
+
       - name: Build standalone executable
         run: pyinstaller --clean --noconfirm IPSGM.spec
 
