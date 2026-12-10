@@ -173,9 +173,6 @@ class ParticipantAssignmentService:
         if evaluation["status"] == "INELIGIBLE":
             raise ValueError("Assignment blocked by eligibility rules: " + "; ".join(evaluation["errors"]))
 
-        college = self.connection.execute(
-            "SELECT college_code FROM colleges WHERE id=?", (student["college_id"],)
-        ).fetchone()
         event_limit = self.connection.execute(
             "SELECT max_on_field, max_substitutes FROM event_participation_limits WHERE event_id=?",
             (event_id,),
@@ -266,6 +263,27 @@ class ParticipantAssignmentService:
                 if row["approval_status"] != "APPROVED":
                     raise ValueError(f"Student {sid} must be approved before chest-number allocation.")
                 if row["chest_number"] is None:
+                    student = self.students.get(sid)
+                    paid_any = False
+                    for level in ("REGIONAL", "STATE"):
+                        required = self.connection.execute(
+                            "SELECT amount_paise FROM fee_rules WHERE charge_code=?",
+                            (f"STUDENT_{level}",),
+                        ).fetchone()
+                        if required is None:
+                            continue
+                        marker = f"PERSON_PAYMENT|STUDENT|{sid}|{level}"
+                        paid = self.connection.execute(
+                            """SELECT COALESCE(SUM(amount_paise),0) AS total
+                               FROM payment_records
+                               WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
+                            (int(student["college_id"]), f"STUDENT_{level}", level, marker),
+                        ).fetchone()
+                        if int(paid["total"]) >= int(required["amount_paise"]):
+                            paid_any = True
+                            break
+                    if not paid_any:
+                        raise ValueError(f"Student {sid} must have a fully paid Regional or State participation fee.")
                     selected.append(sid)
             if not selected:
                 result = [{"student_id": sid, "chest_number": int(by_id[sid]["chest_number"])} for sid in ids]
