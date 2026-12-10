@@ -4,7 +4,12 @@ from pathlib import Path
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
-from ipsgm.services.room_allocation_service import RoomAllocationService
+from ipsgm.services.room_allocation_service import (
+    DEFAULT_HOST_COLLEGE_CODE,
+    DEFAULT_HOST_COLLEGE_NAME,
+    RoomAllocationService,
+    ensure_default_host_college,
+)
 from ipsgm.services.student_service import StudentService
 
 
@@ -26,6 +31,35 @@ class RoomAllocationServiceTests(unittest.TestCase):
     def tearDown(self):
         self.context.__exit__(None, None, None)
         self.temp_dir.cleanup()
+
+    def test_default_host_is_separate_from_participant_college_code_010(self):
+        self.connection.execute(
+            "UPDATE colleges SET name='Government Polytechnic Ongole' WHERE id=?",
+            (self.college_id,),
+        )
+        room_id = self.service.create_room(
+            host_college_id=self.college_id, room_number="OLD-01", student_capacity=20
+        )
+
+        host_id = ensure_default_host_college(self.connection)
+
+        host = self.connection.execute(
+            "SELECT college_code, name FROM colleges WHERE id=?", (host_id,)
+        ).fetchone()
+        participant = self.connection.execute(
+            "SELECT college_code, name FROM colleges WHERE id=?", (self.college_id,)
+        ).fetchone()
+        room = self.connection.execute(
+            "SELECT host_college_id FROM accommodation_rooms WHERE id=?", (room_id,)
+        ).fetchone()
+
+        self.assertNotEqual(host_id, self.college_id)
+        self.assertEqual(host["college_code"], DEFAULT_HOST_COLLEGE_CODE)
+        self.assertEqual(host["name"], DEFAULT_HOST_COLLEGE_NAME)
+        self.assertEqual(participant["college_code"], "010")
+        self.assertEqual(participant["name"], "Government Polytechnic Ongole")
+        self.assertEqual(int(room["host_college_id"]), host_id)
+        self.assertEqual(ensure_default_host_college(self.connection), host_id)
 
     def add_students(self, count):
         for index in range(count):
