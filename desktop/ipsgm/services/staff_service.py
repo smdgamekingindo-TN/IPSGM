@@ -63,6 +63,7 @@ class StaffService:
             ("staff-women-table-tennis-doubles", "Table Tennis Doubles", "Female", "staff-tt-doubles"),
             ("staff-women-badminton-singles", "Badminton Singles", "Female", "staff-badminton-singles"),
             ("staff-women-badminton-doubles", "Badminton Doubles", "Female", "staff-badminton-doubles"),
+            ("staff-men-cricket", "Cricket", "Male", "staff-cricket"),
         )
         for event_code, event_name, gender, short_code in events:
             self.connection.execute(
@@ -80,7 +81,7 @@ class StaffService:
                        SELECT 1 FROM staff_event_participation_limits l
                        WHERE l.staff_event_id=staff_events.id
                    )""",
-                (event_code,),
+                (max_on_field, max_substitutes, event_code),
             )
 
 
@@ -177,6 +178,13 @@ class StaffService:
             "tabletennissingles": "tabletennissingles",
             "tabletennisdouble": "tabletennisdoubles",
             "tabletennisdoubles": "tabletennisdoubles",
+            # Common game labels used in college workbooks.
+            "khokho": "khokho",
+            "cricket": "cricket",
+            "kabaddi": "kabaddi",
+            "volleyball": "volleyball",
+            "ballbadminton": "ballbadminton",
+            "chess": "chess",
         }
         return aliases.get(key)
 
@@ -187,10 +195,16 @@ class StaffService:
             return []
         normalized_gender = self._normalize_gender(gender)
         rows = self.list_staff_events(normalized_gender)
-        # A plain racket-sport label defaults to Singles. Doubles must be
-        # explicitly named in the workbook.
+        # The college workbook uses generic racket-sport labels. Resolve those
+        # to both official competitions because Singles and Doubles are separate.
         if normalized in {"badminton", "tabletennis"}:
-            normalized += "singles"
+            wanted = {normalized + "singles", normalized + "doubles"}
+            return [
+                row for row in rows
+                if self._normalize_event_label(row["event_name"]) in wanted
+                or self._normalize_event_label(row["event_code"]) in wanted
+                or self._normalize_event_label(row["chest_short_code"]) in wanted
+            ]
         canonical = self._staff_event_alias(label) or normalized
         matches = [
             row for row in rows
