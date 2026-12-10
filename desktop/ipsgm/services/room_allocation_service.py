@@ -286,6 +286,50 @@ class RoomAllocationService:
                 ).fetchall()
                 allocated_now = 0
                 last_used_room_id = None
+
+                # A small remainder belongs in the final room already used by
+                # this college. Expand that room before considering the next
+                # free room, including when this is a retry of a partial allocation.
+                if 0 < remaining < 15:
+                    previous_room = self.connection.execute(
+                        """SELECT r.id, r.capacity FROM room_allocations a
+                           JOIN accommodation_rooms r ON r.id=a.room_id
+                           WHERE a.participant_college_id=? AND a.competition_level_id=?
+                             AND r.host_college_id=? AND r.room_type=?
+                           ORDER BY r.room_number DESC LIMIT 1""",
+                        (participant_college_id, level, host_college_id, room_type),
+                    ).fetchone()
+                    if previous_room is not None:
+                        previous_room_id = int(previous_room["id"])
+                        shared = self.connection.execute(
+                            """SELECT 1 FROM room_allocations
+                               WHERE room_id=? AND participant_college_id<>? LIMIT 1""",
+                            (previous_room_id, participant_college_id),
+                        ).fetchone()
+                        if shared is None:
+                            used_in_level = int(self.connection.execute(
+                                """SELECT COALESCE(SUM(allocated_beds),0)
+                                   FROM room_allocations
+                                   WHERE room_id=? AND competition_level_id=?""",
+                                (previous_room_id, level),
+                            ).fetchone()[0])
+                            required_capacity = used_in_level + remaining
+                            if required_capacity > int(previous_room["capacity"]):
+                                self.connection.execute(
+                                    "UPDATE accommodation_rooms SET capacity=? WHERE id=?",
+                                    (required_capacity, previous_room_id),
+                                )
+                            allocation_ids.append(self.allocate_room(
+                                room_id=previous_room_id,
+                                participant_college_id=participant_college_id,
+                                competition_level=competition_level,
+                                allocated_students=remaining,
+                                notes=f"{room_type} allocation · expanded final room (<15 remainder)",
+                            ))
+                            last_used_room_id = previous_room_id
+                            allocated_now += remaining
+                            remaining = 0
+
                 for room in rooms:
                     available = max(0, int(room["available"]))
                     if not available or not remaining:
@@ -301,45 +345,6 @@ class RoomAllocationService:
                     last_used_room_id = int(room["id"])
                     allocated_now += amount
                     remaining -= amount
-
-                # If fewer than 15 people remain, extend the last room already
-                # assigned to this college instead of consuming another room.
-                # The room must not be shared with another college at any level.
-                if 0 < remaining < 15 and last_used_room_id is not None:
-                    shared = self.connection.execute(
-                        """SELECT 1 FROM room_allocations
-                           WHERE room_id=? AND participant_college_id<>? LIMIT 1""",
-                        (last_used_room_id, participant_college_id),
-                    ).fetchone()
-                    if shared is None:
-                        usage_by_level = self.connection.execute(
-                            """SELECT COALESCE(MAX(room_usage), 0) FROM (
-                                   SELECT SUM(allocated_beds) AS room_usage
-                                   FROM room_allocations WHERE room_id=?
-                                   GROUP BY competition_level_id
-                               )""",
-                            (last_used_room_id,),
-                        ).fetchone()[0]
-                        expanded_capacity = max(
-                            int(usage_by_level or 0) + remaining,
-                            int(self.connection.execute(
-                                "SELECT capacity FROM accommodation_rooms WHERE id=?",
-                                (last_used_room_id,),
-                            ).fetchone()["capacity"]),
-                        )
-                        self.connection.execute(
-                            "UPDATE accommodation_rooms SET capacity=? WHERE id=?",
-                            (expanded_capacity, last_used_room_id),
-                        )
-                        allocation_ids.append(self.allocate_room(
-                            room_id=last_used_room_id,
-                            participant_college_id=participant_college_id,
-                            competition_level=competition_level,
-                            allocated_students=remaining,
-                            notes=f"{room_type} allocation · expanded final room (<15 remainder)",
-                        ))
-                        allocated_now += remaining
-                        remaining = 0
                 allocated_now_total += allocated_now
                 if room_type == "STUDENT":
                     allocated_now_students = allocated_now
