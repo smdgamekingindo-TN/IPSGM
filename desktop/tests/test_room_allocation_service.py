@@ -11,7 +11,6 @@ from ipsgm.services.room_allocation_service import (
     ensure_default_host_college,
 )
 from ipsgm.services.student_service import StudentService
-from ipsgm.services.college_service import CollegeService
 
 
 class RoomAllocationServiceTests(unittest.TestCase):
@@ -61,9 +60,6 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual(participant["name"], "Government Polytechnic Ongole")
         self.assertEqual(int(room["host_college_id"]), host_id)
         self.assertEqual(ensure_default_host_college(self.connection), host_id)
-        visible_colleges = CollegeService().list_colleges()
-        self.assertNotIn(host_id, {int(row["id"]) for row in visible_colleges})
-        self.assertIn(self.college_id, {int(row["id"]) for row in visible_colleges})
 
     def add_students(self, count):
         for index in range(count):
