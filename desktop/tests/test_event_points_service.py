@@ -1,50 +1,72 @@
-import tempfile
-import unittest
-from pathlib import Path
-
-from ipsgm.database.connection import get_connection
-from ipsgm.database.migrations import run_migrations
-from ipsgm.services.event_points_service import EventPointsService
-
-
-class EventPointsServiceTests(unittest.TestCase):
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.context = get_connection(Path(self.temp_dir.name) / "points.sqlite3")
-        self.connection = self.context.__enter__()
-        run_migrations(self.connection, Path(__file__).resolve().parents[1] / "migrations")
-        self.college_id = self.connection.execute(
-            "INSERT INTO colleges (college_code,name) VALUES ('010','Test College')"
-        ).lastrowid
-        self.other_college_id = self.connection.execute(
-            "INSERT INTO colleges (college_code,name) VALUES ('020','Other College')"
-        ).lastrowid
-        self.level_id = self.connection.execute(
-            "SELECT id FROM competition_levels WHERE code='REGIONAL'"
-        ).fetchone()["id"]
-        self.service = EventPointsService(self.connection)
-
-    def tearDown(self):
-        self.context.__exit__(None, None, None)
-        self.temp_dir.cleanup()
-
-    def add_assignment(self, college_id, event_code, pin):
+    def test_sports_tie_awards_one_point(self):
+    def test_approved_imported_preferences_are_materialized_for_points_entry(self):
         event_id = self.connection.execute(
-            "SELECT id FROM events WHERE event_code=?", (event_code,)
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
         ).fetchone()["id"]
         student_id = self.connection.execute(
-            """INSERT INTO students (college_id,pin_number,participant_name,gender)
-               VALUES (?,?,?,'Male')""",
-            (college_id, pin, f"Player {pin}"),
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, approval_status)
+               VALUES (?, '26010-CM-100', 'Approved Kabaddi Player', 'Male', 'APPROVED')""",
+            (self.college_id,),
         ).lastrowid
-        return self.connection.execute(
-            """INSERT INTO event_assignments
-               (student_id,event_id,competition_level_id,chest_number)
-               VALUES (?,?,?,?)""",
-            (student_id, event_id, self.level_id, f"010-{event_code[-3:]}-{pin[-2:]}"),
-        ).lastrowid
+        batch_id = "approved-preference-batch"
+        self.connection.execute(
+            """INSERT INTO import_batches
+               (id, college_id, source_file, source_sheet, status, total_rows,
+                inserted_rows, duplicate_rows, invalid_rows)
+               VALUES (?, ?, 'students.xlsx', 'Students', 'COMPLETED', 1, 1, 0, 0)""",
+            (batch_id, self.college_id),
+        )
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id, import_batch_id, source_event_name, event_id, match_status)
+               VALUES (?, ?, 'Games: Kabaddi', ?, 'MATCHED')""",
+            (student_id, batch_id, event_id),
+        )
+        created = self.service.sync_approved_event_preferences(competition_level="Regional")
+        self.assertEqual(created, 1)
+        rows = self.connection.execute(
+            """SELECT a.student_id, a.event_id, cl.code
+               FROM event_assignments a
+               JOIN competition_levels cl ON cl.id=a.competition_level_id
+               WHERE a.student_id=?""",
+            (student_id,),
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["event_id"], event_id)
+        self.assertEqual(rows[0]["code"], "REGIONAL")
+        self.assertEqual(
+            self.service.sync_approved_event_preferences(competition_level="Regional"), 0
+        )
 
-    def test_sports_tie_awards_one_point(self):
+    def test_pending_imported_preferences_are_not_materialized(self):
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
+        ).fetchone()["id"]
+        student_id = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, approval_status)
+               VALUES (?, '26010-CM-101', 'Pending Kabaddi Player', 'Male', 'PENDING')""",
+            (self.college_id,),
+        ).lastrowid
+        batch_id = "pending-preference-batch"
+        self.connection.execute(
+            """INSERT INTO import_batches
+               (id, college_id, source_file, source_sheet, status, total_rows,
+                inserted_rows, duplicate_rows, invalid_rows)
+               VALUES (?, ?, 'students.xlsx', 'Students', 'COMPLETED', 1, 1, 0, 0)""",
+            (batch_id, self.college_id),
+        )
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id, import_batch_id, source_event_name, event_id, match_status)
+               VALUES (?, ?, 'Games: Kabaddi', ?, 'MATCHED')""",
+            (student_id, batch_id, event_id),
+        )
+        self.assertEqual(
+            self.service.sync_approved_event_preferences(competition_level="Regional"), 0
+        )
+
         assignment = self.add_assignment(self.college_id, "ath-b-100m", "TIE01")
         self.service.record_placements(assignment_ids=[assignment], place=4, tied=True)
         row = self.service.list_event_results()[0]
