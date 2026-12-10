@@ -2252,7 +2252,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
             width=270, command=lambda _v: self.refresh_candidates()).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Select All Ready", command=self.select_all_eligible, width=140).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Allocate Selected", command=self.allocate_selected, width=155).pack(side="left", padx=4)
-        ctk.CTkButton(toolbar, text="Export CSV", command=self.export_allocations, width=105).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Export Excel", command=self.export_allocations, width=120).pack(side="left", padx=4)
         self.status = ctk.CTkLabel(self, text="0 participating students")
         self.status.pack(anchor="w", padx=22, pady=(0, 6))
         frame = ctk.CTkFrame(self)
@@ -2372,17 +2372,30 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
             messagebox.showerror("Allocation failed", str(exc), parent=self)
 
     def export_allocations(self):
-        destination = filedialog.asksaveasfilename(parent=self, title="Export chest-number allocation list",
-            defaultextension=".csv", filetypes=[("CSV files", "*.csv")], initialfile="ipsgm-chest-number-allocations.csv")
+        destination = filedialog.asksaveasfilename(
+            parent=self, title="Export chest-number allocation list",
+            defaultextension=".xlsx", filetypes=[("Excel workbook", "*.xlsx")],
+            initialfile="IPSGM_Chest_Number_Allocations.xlsx")
         if not destination:
             return
         try:
-            with open(destination, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.writer(handle)
-                writer.writerow(["Student PIN", "Student", "College", "Sports / Events", "Chest Number", "Status"])
-                for item in self.table.get_children():
-                    writer.writerow(self.table.item(item, "values"))
-            messagebox.showinfo("Export complete", f"Exported {len(self.table.get_children())} unique student rows.", parent=self)
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Chest Numbers"
+            sheet.append(["Student PIN", "Student", "College", "Sports / Events", "Chest Number", "Status"])
+            for item in self.table.get_children():
+                sheet.append(list(self.table.item(item, "values")))
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for column in sheet.columns:
+                letter = column[0].column_letter
+                sheet.column_dimensions[letter].width = min(
+                    42, max(12, max(len(str(cell.value or "")) for cell in column) + 2))
+            workbook.save(destination)
+            messagebox.showinfo(
+                "Export complete",
+                f"Exported {len(self.table.get_children())} unique student rows to Excel.",
+                parent=self)
         except Exception as exc:
             messagebox.showerror("Export failed", str(exc), parent=self)
 
