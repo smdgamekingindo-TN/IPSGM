@@ -2128,10 +2128,37 @@ class EventWinningsWindow(WorkspaceWindow):
         with get_connection() as connection:
             service = EventPointsService(connection)
             if kind == "STAFF":
-                return service.list_staff_event_results(
+                rows = service.list_staff_event_results(
                     competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
-            return service.list_event_results(
-                competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+                limit = connection.execute(
+                    "SELECT max_on_field FROM staff_event_participation_limits WHERE staff_event_id=?",
+                    (event_id,),
+                ).fetchone()
+            else:
+                rows = service.list_event_results(
+                    competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+                limit = connection.execute(
+                    "SELECT max_on_field FROM event_participation_limits WHERE event_id=?",
+                    (event_id,),
+                ).fetchone()
+        # Team events (more than two on-field players) are shown once per college
+        # with every recorded team member's name, avoiding repeated team awards.
+        if limit is not None and int(limit["max_on_field"]) > 2:
+            grouped = {}
+            for row in rows:
+                key = (row["college_id"], row.get("place"), row.get("tied"),
+                       row["event_id"], row["points"])
+                grouped.setdefault(key, []).append(row)
+            result = []
+            for members in grouped.values():
+                first = dict(members[0])
+                first["participant_name"] = ", ".join(
+                    sorted({item["participant_name"] for item in members}, key=str.casefold))
+                first["pin_number"] = ", ".join(
+                    str(item["pin_number"]) for item in members if item.get("pin_number"))
+                result.append(first)
+            return result
+        return rows
 
     @staticmethod
     def _position(row):
