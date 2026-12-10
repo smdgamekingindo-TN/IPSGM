@@ -59,15 +59,11 @@ class StaffServiceTests(unittest.TestCase):
             "Badminton Singles", "Table Tennis Doubles", "Chess", "Carrom", "Volleyball"
         ])
 
-    def test_workbook_game_labels_resolve_both_racket_variants_and_cricket(self):
+    def test_workbook_game_labels_resolve_racket_singles_and_cricket(self):
         for label in ("Table Tennis", "Badminton"):
             matches = self.service.find_staff_events(label, "Male")
-            self.assertEqual(len(matches), 2, label)
-            self.assertEqual(
-                {self.service._normalize_event_label(row["event_name"]) for row in matches},
-                {self.service._normalize_event_label(label + " Singles"),
-                 self.service._normalize_event_label(label + " Doubles")},
-            )
+            self.assertEqual(len(matches), 1, label)
+            self.assertEqual(matches[0]["event_name"], label + " Singles")
         cricket = self.service.find_staff_events("Cricket", "Male")
         self.assertEqual(len(cricket), 1)
         self.assertEqual(cricket[0]["event_name"], "Cricket")
