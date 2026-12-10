@@ -3,34 +3,56 @@ from __future__ import annotations
 import sqlite3
 
 
-DEFAULT_HOST_COLLEGE_CODE = "010"
+DEFAULT_HOST_COLLEGE_CODE = "HOST-AP-KKD"
 DEFAULT_HOST_COLLEGE_NAME = "Andhra Polytechnic, Kakinada"
 
 
 def ensure_default_host_college(connection: sqlite3.Connection) -> int:
-    """Return the built-in Andhra Polytechnic host record, creating it if absent."""
+    """Return a dedicated host record without claiming a participant college code.
+
+    010 is a real participant college code in imported datasets (for example,
+    Government Polytechnic Ongole), so it must never identify the host campus.
+    Existing room inventory is moved to this dedicated host record once.
+    """
     row = connection.execute(
         """SELECT id FROM colleges
-           WHERE upper(trim(college_code))=? OR (
-               lower(name) LIKE '%andhra%'
-               AND lower(name) LIKE '%polytechnic%'
-               AND lower(name) LIKE '%kakinada%'
-           )
+           WHERE upper(trim(college_code))=? OR lower(trim(name))=lower(?)
            ORDER BY CASE WHEN upper(trim(college_code))=? THEN 0 ELSE 1 END, id
            LIMIT 1""",
-        (DEFAULT_HOST_COLLEGE_CODE, DEFAULT_HOST_COLLEGE_CODE),
+        (
+            DEFAULT_HOST_COLLEGE_CODE,
+            DEFAULT_HOST_COLLEGE_NAME,
+            DEFAULT_HOST_COLLEGE_CODE,
+        ),
     ).fetchone()
-    if row is not None:
+    if row is None:
+        cursor = connection.execute(
+            """INSERT INTO colleges (college_code, name, district, is_active)
+               VALUES (?, ?, 'Kakinada', 1)""",
+            (DEFAULT_HOST_COLLEGE_CODE, DEFAULT_HOST_COLLEGE_NAME),
+        )
+        host_id = int(cursor.lastrowid)
+    else:
         host_id = int(row["id"])
-        connection.execute("UPDATE colleges SET is_active=1 WHERE id=?", (host_id,))
-        return host_id
+        connection.execute(
+            """UPDATE colleges SET name=?, district='Kakinada', is_active=1
+               WHERE id=?""",
+            (DEFAULT_HOST_COLLEGE_NAME, host_id),
+        )
 
-    cursor = connection.execute(
-        """INSERT INTO colleges (college_code, name, district, is_active)
-           VALUES (?, ?, 'Kakinada', 1)""",
-        (DEFAULT_HOST_COLLEGE_CODE, DEFAULT_HOST_COLLEGE_NAME),
+    # Earlier versions incorrectly stored the host room inventory against
+    # participant college 010. Move those rooms without changing the
+    # participant college record or its imported student/staff data.
+    connection.execute(
+        """UPDATE accommodation_rooms
+           SET host_college_id=?
+           WHERE host_college_id IN (
+               SELECT id FROM colleges
+               WHERE upper(trim(college_code))='010' AND id<>?
+           )""",
+        (host_id, host_id),
     )
-    return int(cursor.lastrowid)
+    return host_id
 
 
 class RoomAllocationService:
