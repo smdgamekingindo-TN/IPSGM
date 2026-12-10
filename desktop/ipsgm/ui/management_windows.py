@@ -1659,9 +1659,17 @@ class RoomManagementWindow(WorkspaceWindow):
             width=130,
         ).grid(row=2, column=2, padx=8, pady=(2, 10))
         ctk.CTkButton(
-            allocate, text="Allocate Rooms Automatically",
-            command=self.allocate_college, width=220,
-        ).grid(row=2, column=3, padx=8, pady=(2, 10))
+            allocate, text="Allocate Automatically",
+            command=self.allocate_college, width=190,
+        ).grid(row=2, column=3, padx=6, pady=(2, 10))
+        ctk.CTkButton(
+            allocate, text="Reallocate",
+            command=self.reallocate_college, width=120, fg_color="#A66A22",
+        ).grid(row=2, column=4, padx=6, pady=(2, 10))
+        ctk.CTkButton(
+            allocate, text="Manual Room Allocation",
+            command=self.open_manual_allocation, width=190, fg_color="#53657D",
+        ).grid(row=2, column=5, padx=6, pady=(2, 10))
 
         allocations_frame = ctk.CTkFrame(self)
         allocations_frame.pack(fill="both", expand=True, padx=20, pady=(0, 12))
@@ -1786,6 +1794,96 @@ class RoomManagementWindow(WorkspaceWindow):
             self.refresh_allocations()
         except Exception as exc:
             messagebox.showerror("Room allocation failed", str(exc), parent=self)
+
+    def reallocate_college(self):
+        participant_id = self.college_options.get(self.participant_college_var.get())
+        if self.host_college_id is None or participant_id is None:
+            messagebox.showwarning("Select a college", "Select a participating college first.", parent=self)
+            return
+        level = self.level_var.get()
+        if not messagebox.askyesno(
+            "Confirm reallocation",
+            f"This will remove the existing {level} room assignments for this college and allocate them again using the selected mode. Continue?",
+            parent=self,
+        ):
+            return
+        try:
+            with get_connection() as connection:
+                outcome = RoomAllocationService(connection).reallocate_college(
+                    host_college_id=self.host_college_id,
+                    participant_college_id=participant_id,
+                    competition_level=level,
+                    allocation_mode=self.allocation_mode_var.get().upper(),
+                )
+            self.refresh_allocations()
+            messagebox.showinfo(
+                "Reallocation complete",
+                f"Active students: {outcome['student_count']}\n"
+                f"Active staff: {outcome['staff_count']}\n"
+                f"Allocated participants: {outcome['total_allocated_students']}\n"
+                f"Participants remaining: {outcome['remaining_students']}",
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror("Reallocation failed", str(exc), parent=self)
+
+    def open_manual_allocation(self):
+        participant_id = self.college_options.get(self.participant_college_var.get())
+        if participant_id is None:
+            messagebox.showwarning("Select a college", "Select a participating college first.", parent=self)
+            return
+        with get_connection() as connection:
+            rooms = [dict(row) for row in RoomAllocationService(connection).list_rooms()]
+        if not rooms:
+            messagebox.showwarning("No rooms available", "Add room inventory before allocating participants.", parent=self)
+            return
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Manual Room Allocation")
+        fit_window(dialog, 480, 390, 420, 350)
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(
+            dialog, text="Manually Assign Participants to a Room",
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).pack(anchor="w", padx=20, pady=(18, 12))
+        ctk.CTkLabel(dialog, text=f"College: {self.participant_college_var.get()}").pack(anchor="w", padx=20, pady=(0, 8))
+        ctk.CTkLabel(dialog, text=f"Competition level: {self.level_var.get()}").pack(anchor="w", padx=20, pady=(0, 8))
+        room_options = {
+            f"{row['room_number']} · {row['host_college']} · {row['student_capacity']} capacity": int(row["id"])
+            for row in rooms
+        }
+        room_var = tk.StringVar(value=next(iter(room_options)))
+        ctk.CTkLabel(dialog, text="Room").pack(anchor="w", padx=20)
+        ctk.CTkOptionMenu(
+            dialog, values=list(room_options), variable=room_var, width=430,
+        ).pack(padx=20, pady=(3, 12))
+        ctk.CTkLabel(dialog, text="Number of participants (students + staff)").pack(anchor="w", padx=20)
+        amount_entry = ctk.CTkEntry(dialog, width=430, placeholder_text="Enter participant count")
+        amount_entry.pack(padx=20, pady=(3, 12))
+        ctk.CTkLabel(dialog, text="Note (optional)").pack(anchor="w", padx=20)
+        note_entry = ctk.CTkEntry(dialog, width=430, placeholder_text="e.g. Manual adjustment")
+        note_entry.pack(padx=20, pady=(3, 16))
+
+        def save_manual_allocation():
+            try:
+                amount = int(amount_entry.get())
+                with get_connection() as connection:
+                    RoomAllocationService(connection).allocate_room(
+                        room_id=room_options[room_var.get()],
+                        participant_college_id=participant_id,
+                        competition_level=self.level_var.get(),
+                        allocated_students=amount,
+                        notes=note_entry.get().strip() or "Manual allocation",
+                    )
+                dialog.destroy()
+                self.refresh_allocations()
+                messagebox.showinfo("Room assigned", f"{amount} participants assigned to {room_var.get()}.", parent=self)
+            except Exception as exc:
+                messagebox.showerror("Manual allocation failed", str(exc), parent=dialog)
+
+        ctk.CTkButton(dialog, text="Save Room Allocation", command=save_manual_allocation, width=430).pack(
+            padx=20, pady=(0, 18)
+        )
 
     def export_allocations(self):
         try:
