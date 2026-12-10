@@ -89,6 +89,8 @@ class WorkspaceWindow(ctk.CTkToplevel):
         if dashboard is not None and dashboard.winfo_exists():
             dashboard.deiconify()
             dashboard.lift()
+            # Restoring a withdrawn root can discard its previous zoomed state.
+            fit_window(dashboard, maximize=True)
             if hasattr(dashboard, "refresh_colleges"):
                 dashboard.refresh_colleges()
 
