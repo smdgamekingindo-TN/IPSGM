@@ -165,10 +165,7 @@ class StudentManagementWindow(WorkspaceWindow):
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
         columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
-        self.table = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
-        self.table.heading("#0", text="Status")
-        self.table.column("#0", width=58, minwidth=58, stretch=False, anchor="center")
-        self._approval_images = self._build_approval_images()
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 130)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
@@ -510,9 +507,8 @@ class StudentManagementWindow(WorkspaceWindow):
                             target.append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
-                approval = str(row["approval_status"] or "PENDING").upper()
-                approval = approval if approval in self._approval_images else "PENDING"
-                self.table.insert("", "end", iid=str(row["id"]), image=self._approval_images[approval], values=(
+                approval = self._approval_display(row["approval_status"])
+                self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "", row["date_of_birth"] or "",
                     row["year_or_branch"] or "", row["mobile"] or "",
@@ -526,24 +522,14 @@ class StudentManagementWindow(WorkspaceWindow):
             messagebox.showerror("Database error", str(exc), parent=self)
 
     @staticmethod
-    def _build_approval_images():
-        """Create real colored status dots; Treeview text/emoji glyphs are not reliable."""
-        images = {}
-        for status, color in (("APPROVED", "#16A34A"), ("PENDING", "#EAB308"), ("REJECTED", "#DC2626")):
-            image = tk.PhotoImage(width=14, height=14)
-            image.put(color, to=(2, 2, 12, 12))
-            images[status] = image
-        return images
-
-    @staticmethod
     def _approval_display(status):
-
-        normalized = str(status or "PENDING").upper()
+        """Keep the approval label in its existing column with a visible status colour."""
+        normalized = str(status or "PENDING").strip().upper()
         if normalized == "APPROVED":
-            return "🟩  APPROVED"
+            return "🟢 APPROVED"
         if normalized == "REJECTED":
-            return "🟥  REJECTED"
-        return "🟨  PENDING"
+            return "🔴 REJECTED"
+        return "🟡 PENDING"
 
     def show_student_eligibility_reason(self, event=None):
         """Double-click a student to inspect the current eligibility decision."""
@@ -634,10 +620,7 @@ class StaffManagementWindow(WorkspaceWindow):
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
         columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "approval")
-        self.table = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
-        self.table.heading("#0", text="")
-        self.table.column("#0", width=24, minwidth=24, stretch=False, anchor="center")
-        self._approval_images = StudentManagementWindow._build_approval_images()
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
@@ -954,9 +937,8 @@ class StaffManagementWindow(WorkspaceWindow):
                         staff_event_labels[staff_id].append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
-                approval = str(row["approval_status"] or "PENDING").upper()
-                approval = approval if approval in self._approval_images else "PENDING"
-                self.table.insert("", "end", iid=str(row["id"]), image=self._approval_images[approval], values=(
+                approval = StudentManagementWindow._approval_display(row["approval_status"])
+                self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
@@ -1777,14 +1759,52 @@ class RoomManagementWindow(WorkspaceWindow):
 
         def save():
             try:
+                new_number = number_entry.get()
+                new_capacity = int(capacity_entry.get())
                 with get_connection() as connection:
-                    RoomAllocationService(connection).update_room(
-                        room_id, room_number=number_entry.get(),
-                        student_capacity=int(capacity_entry.get()),
+                    service = RoomAllocationService(connection)
+                    affected = connection.execute(
+                        """SELECT DISTINCT a.participant_college_id, cl.code AS level_code,
+                                  c.name AS college_name
+                           FROM room_allocations a
+                           JOIN competition_levels cl ON cl.id=a.competition_level_id
+                           JOIN colleges c ON c.id=a.participant_college_id
+                           WHERE a.room_id=?
+                           ORDER BY cl.code, c.name""",
+                        (room_id,),
+                    ).fetchall()
+                    if affected:
+                        college_names = sorted({str(row["college_name"]) for row in affected})
+                        if not messagebox.askyesno(
+                            "Reallocate room assignments?",
+                            f"This room is currently allocated to {len(college_names)} college(s). "
+                            "Saving these changes will reallocate the affected colleges for the "
+                            "relevant competition levels. Existing room assignments for those "
+                            "colleges and levels will be replaced. Continue?",
+                            parent=dialog,
+                        ):
+                            return
+                    service.update_room(
+                        room_id, room_number=new_number,
+                        student_capacity=new_capacity,
+                        allow_reallocation=bool(affected),
                     )
+                    for row in affected:
+                        service.reallocate_college(
+                            host_college_id=self.host_college_id,
+                            participant_college_id=int(row["participant_college_id"]),
+                            competition_level=str(row["level_code"]),
+                        )
                 dialog.destroy()
                 self.refresh_allocations()
-                messagebox.showinfo("Room updated", "Room details were updated.", parent=self)
+                messagebox.showinfo(
+                    "Room updated",
+                    "Room details were updated." + (
+                        " Affected college allocations were rebuilt successfully."
+                        if affected else ""
+                    ),
+                    parent=self,
+                )
             except Exception as exc:
                 messagebox.showerror("Room update failed", str(exc), parent=dialog)
 
