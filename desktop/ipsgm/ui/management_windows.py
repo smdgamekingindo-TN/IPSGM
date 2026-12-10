@@ -524,10 +524,10 @@ class StudentManagementWindow(WorkspaceWindow):
     def _approval_display(status):
         normalized = str(status or "PENDING").upper()
         if normalized == "APPROVED":
-            return "🟢 APPROVED"
+            return "🟩  APPROVED"
         if normalized == "REJECTED":
-            return "🔴 REJECTED"
-        return "🟡 PENDING"
+            return "🟥  REJECTED"
+        return "🟨  PENDING"
 
     def show_student_eligibility_reason(self, event=None):
         """Double-click a student to inspect the current eligibility decision."""
@@ -1565,9 +1565,12 @@ class RoomManagementWindow(WorkspaceWindow):
             self.host_college_id = ensure_default_host_college(connection)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
-            f'{row["college_code"]} · {row["name"]}': int(row["id"])
-            for row in self.colleges
-            if int(row["id"]) != self.host_college_id
+            "All Colleges": None,
+            **{
+                f'{row["college_code"]} · {row["name"]}': int(row["id"])
+                for row in self.colleges
+                if int(row["id"]) != self.host_college_id
+            },
         }
         self._build()
         self.refresh_allocations()
@@ -1766,65 +1769,68 @@ class RoomManagementWindow(WorkspaceWindow):
 
     def allocate_college(self):
         host_id = self.host_college_id
-        participant_id = self.college_options.get(self.participant_college_var.get())
-        if host_id is None or participant_id is None:
-            messagebox.showwarning(
-                "Select a participating college",
-                "Select a participating college. Andhra Polytechnic, Kakinada is already set as the host.",
-                parent=self,
-            )
+        selected_name = self.participant_college_var.get()
+        participant_id = self.college_options.get(selected_name)
+        if host_id is None or selected_name not in self.college_options:
+            messagebox.showwarning("Select a participating college", "Select a college or All Colleges. Andhra Polytechnic, Kakinada is already set as the host.", parent=self)
             return
         try:
             with get_connection() as connection:
-                outcome = RoomAllocationService(connection).allocate_college(
-                    host_college_id=host_id,
-                    participant_college_id=participant_id,
+                service = RoomAllocationService(connection)
+                targets = (
+                    [(row["name"], int(row["id"])) for row in self.colleges if int(row["id"]) != host_id]
+                    if selected_name == "All Colleges" else [(selected_name, participant_id)]
+                )
+                outcomes = [(name, service.allocate_college(
+                    host_college_id=host_id, participant_college_id=college_id,
                     competition_level=self.level_var.get(),
                     allocation_mode=self.allocation_mode_var.get().upper(),
-                )
-            messagebox.showinfo(
-                "Allocation complete",
-                f"Active students: {outcome['student_count']}\n"
-                f"Active staff: {outcome['staff_count']}\n"
-                f"Total participants: {outcome['required_participants']}\n"
-                f"Allocated participants: {outcome['total_allocated_students']}\n"
-                f"Participants remaining: {outcome['remaining_students']}\n\n"
-                + ("Add more rooms or increase total capacity, then allocate again." if outcome["remaining_students"] else "All students and staff have been allocated."),
-                parent=self,
-            )
+                )) for name, college_id in targets]
             self.refresh_allocations()
+            if len(outcomes) == 1:
+                name, outcome = outcomes[0]
+                summary = (f"{name}\\nActive students: {outcome['student_count']}\\n"
+                    f"Active staff: {outcome['staff_count']}\\nTotal participants: {outcome['required_participants']}\\n"
+                    f"Allocated: {outcome['total_allocated_students']}\\nRemaining: {outcome['remaining_students']}")
+            else:
+                summary = (f"Colleges processed: {len(outcomes)}\\n"
+                    f"Participants: {sum(x['required_participants'] for _, x in outcomes)}\\n"
+                    f"Allocated: {sum(x['total_allocated_students'] for _, x in outcomes)}\\n"
+                    f"Remaining: {sum(x['remaining_students'] for _, x in outcomes)}\\n\\n" +
+                    "\\n".join(f"{name}: {x['total_allocated_students']}/{x['required_participants']}" for name, x in outcomes))
+            messagebox.showinfo("Allocation complete", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Room allocation failed", str(exc), parent=self)
 
     def reallocate_college(self):
-        participant_id = self.college_options.get(self.participant_college_var.get())
-        if self.host_college_id is None or participant_id is None:
-            messagebox.showwarning("Select a college", "Select a participating college first.", parent=self)
+        selected_name = self.participant_college_var.get()
+        participant_id = self.college_options.get(selected_name)
+        if self.host_college_id is None or selected_name not in self.college_options:
+            messagebox.showwarning("Select a college", "Select a college or All Colleges first.", parent=self)
             return
         level = self.level_var.get()
-        if not messagebox.askyesno(
-            "Confirm reallocation",
-            f"This will remove the existing {level} room assignments for this college and allocate them again using the selected mode. Continue?",
-            parent=self,
-        ):
+        scope = "all participating colleges" if selected_name == "All Colleges" else selected_name
+        if not messagebox.askyesno("Confirm reallocation",
+            f"This will remove the existing {level} room assignments for {scope} and allocate them again. Continue?",
+            parent=self):
             return
         try:
             with get_connection() as connection:
-                outcome = RoomAllocationService(connection).reallocate_college(
-                    host_college_id=self.host_college_id,
-                    participant_college_id=participant_id,
-                    competition_level=level,
-                    allocation_mode=self.allocation_mode_var.get().upper(),
+                service = RoomAllocationService(connection)
+                targets = (
+                    [(row["name"], int(row["id"])) for row in self.colleges if int(row["id"]) != self.host_college_id]
+                    if selected_name == "All Colleges" else [(selected_name, participant_id)]
                 )
+                outcomes = [(name, service.reallocate_college(
+                    host_college_id=self.host_college_id, participant_college_id=college_id,
+                    competition_level=level, allocation_mode=self.allocation_mode_var.get().upper(),
+                )) for name, college_id in targets]
             self.refresh_allocations()
-            messagebox.showinfo(
-                "Reallocation complete",
-                f"Active students: {outcome['student_count']}\n"
-                f"Active staff: {outcome['staff_count']}\n"
-                f"Allocated participants: {outcome['total_allocated_students']}\n"
-                f"Participants remaining: {outcome['remaining_students']}",
-                parent=self,
+            summary = "\\n".join(
+                f"{name}: {outcome['total_allocated_students']}/{outcome['required_participants']} allocated"
+                for name, outcome in outcomes
             )
+            messagebox.showinfo("Reallocation complete", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Reallocation failed", str(exc), parent=self)
 
