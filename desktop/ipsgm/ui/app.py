@@ -45,12 +45,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             ctk.set_default_color_theme("blue")
             self._build_ui()
             self.refresh_colleges()
-            try:
-                self.state("zoomed")
-            except Exception:
-                self.geometry(
-                    f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0"
-                )
+            fit_window(self, maximize=True)
         else:
             tk.Label(self, text="IPSGM MANAGEMENT", font=("Arial", 22, "bold")).pack(pady=30)
             tk.Label(self, text="Install dependencies: pip install -r requirements.txt").pack()
