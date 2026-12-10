@@ -225,7 +225,9 @@ class StudentManagementWindow(WorkspaceWindow):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
+        self.table.configure(yscrollcommand=lambda first, last: (
+            scroll.set(first, last), self.after_idle(self._render_approval_cells)
+        ))
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
         _add_horizontal_scrollbar(self.table, frame)
@@ -687,7 +689,9 @@ class StaffManagementWindow(WorkspaceWindow):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
+        self.table.configure(yscrollcommand=lambda first, last: (
+            scroll.set(first, last), self.after_idle(self._render_approval_cells)
+        ))
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
         _add_horizontal_scrollbar(self.table, frame)
@@ -2908,7 +2912,9 @@ class EventPreferenceReviewWindow(WorkspaceWindow):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
         scroll = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
+        self.table.configure(yscrollcommand=lambda first, last: (
+            scroll.set(first, last), self.after_idle(self._render_approval_cells)
+        ))
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
         _add_horizontal_scrollbar(self.table, frame)
