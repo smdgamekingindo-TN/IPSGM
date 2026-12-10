@@ -2178,6 +2178,7 @@ class EventResultsWindow(WorkspaceWindow):
         self.participant_menu = ctk.CTkOptionMenu(
             selectors, values=["Students", "Staff"], variable=self.participant_type_var,
             command=self.on_participant_type_changed, width=110,
+            state="disabled",
         )
         self.participant_menu.grid(row=1, column=3, padx=8, pady=(0, 10), sticky="w")
         self.event_menu = ctk.CTkOptionMenu(selectors, values=student_events or ["No events"],
@@ -2334,8 +2335,8 @@ class EventResultsWindow(WorkspaceWindow):
                 else:
                     rows = connection.execute(
                         """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number,
-                                  s.pin_number, s.participant_name, c.college_code,
-                                  c.name AS college_name, rr.points, rr.place, rr.tied
+                                  s.pin_number, s.participant_name, c.id AS college_id,
+                                  c.college_code, c.name AS college_name, rr.points, rr.place, rr.tied
                            FROM event_assignments a
                            JOIN students s ON s.id=a.student_id
                            JOIN colleges c ON c.id=s.college_id
