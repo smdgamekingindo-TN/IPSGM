@@ -85,7 +85,7 @@ class RoomAllocationService:
         return int(cursor.lastrowid)
 
     def update_room(self, room_id: int, *, room_number: str,
-                    student_capacity: int) -> None:
+                    student_capacity: int, allow_reallocation: bool = False) -> None:
         number = " ".join(str(room_number or "").split())
         if not number:
             raise ValueError("Room number is required.")
@@ -112,9 +112,10 @@ class RoomAllocationService:
                )""",
             (room_id,),
         ).fetchone()[0])
-        if int(student_capacity) < maximum_used:
+        if int(student_capacity) < maximum_used and not allow_reallocation:
             raise ValueError(
-                f"Participant capacity cannot be lower than the {maximum_used} people already allocated."
+                f"Participant capacity cannot be lower than the {maximum_used} people already allocated. "
+                "Confirm reallocation before reducing this room's capacity."
             )
         self.connection.execute(
             """UPDATE accommodation_rooms SET room_number=?, capacity=? WHERE id=?""",
