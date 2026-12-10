@@ -18,7 +18,7 @@ from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.payment_service import PaymentService
 from ipsgm.services.room_allocation_service import RoomAllocationService, ensure_default_host_college
 from ipsgm.services.event_points_service import EventPointsService
-from ipsgm.ui.window_utils import fit_window
+from ipsgm.ui.window_utils import fit_window, set_app_icon
 
 
 
@@ -40,6 +40,7 @@ class WorkspaceWindow(ctk.CTkToplevel):
 
     def __init__(self, master):
         super().__init__(master)
+        set_app_icon(self)
         self._dashboard = master
         master.withdraw()
         self.configure(fg_color=("#F4F6FA", "#111827"))
