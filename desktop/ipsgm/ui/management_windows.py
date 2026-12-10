@@ -1933,9 +1933,13 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         try:
             with get_connection() as connection:
                 outcomes = ParticipantAssignmentService(connection).allocate_chest_numbers([self.row_students[i] for i in selected])
-            summary = "\n".join(f'{self.table.set(i, "pin")}: {outcome["chest_number"]}' for i, outcome in zip(selected, outcomes))
             self.refresh_candidates()
-            messagebox.showinfo("Allocation complete", f"Allocated {len(outcomes)} student(s):\n\n{summary}", parent=self)
+            messagebox.showinfo(
+                "Allocation complete",
+                f"Chest numbers allocated to {len(outcomes)} student(s).\n"
+                "The numbers are now visible in the allocation table.",
+                parent=self,
+            )
         except Exception as exc:
             messagebox.showerror("Allocation failed", str(exc), parent=self)
 
