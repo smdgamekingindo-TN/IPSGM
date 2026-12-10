@@ -91,6 +91,52 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual({row["room_type"] for row in allocations}, {"STUDENT", "STAFF"})
         self.assertEqual({row["room_number"] for row in allocations}, {"S-01", "F-01"})
 
+    def test_automatic_allocation_fills_rooms_without_mixing_colleges(self):
+        self.add_students(8)
+        second_college = self.connection.execute(
+            "INSERT INTO colleges (college_code,name) VALUES ('030','Second Visiting College')"
+        ).lastrowid
+        for index in range(2):
+            self.student_service.create_student({
+                "college_id": second_college,
+                "pin_number": f"26030-CM-{index + 1:03d}",
+                "participant_name": f"Second Student {index + 1}",
+                "gender": "Male",
+                "date_of_birth": "2007-05-01",
+                "regular_student": True,
+            })
+        first_room = self.service.create_room(
+            host_college_id=self.college_id, room_number="F-01", student_capacity=5
+        )
+        second_room = self.service.create_room(
+            host_college_id=self.college_id, room_number="F-02", student_capacity=5
+        )
+        self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=second_college,
+            competition_level="Regional",
+        )
+        rows = self.service.list_allocations(competition_level="Regional")
+        first_college_rooms = {
+            int(row["room_id"]): int(row["allocated_students"])
+            for row in rows if int(row["participant_college_id"]) == self.other_college_id
+        }
+        second_college_rooms = {
+            int(row["room_id"]): int(row["allocated_students"])
+            for row in rows if int(row["participant_college_id"]) == second_college
+        }
+        self.assertEqual(first_college_rooms, {first_room: 5, second_room: 3})
+        self.assertEqual(second_college_rooms, {})
+        self.assertEqual(
+            len({int(row["participant_college_id"]) for row in rows if int(row["room_id"]) == first_room}),
+            1,
+        )
+
     def test_room_student_capacity_is_shared_across_college_allocations(self):
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="A-101", student_capacity=10
