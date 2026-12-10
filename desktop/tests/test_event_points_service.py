@@ -44,6 +44,28 @@ class EventPointsServiceTests(unittest.TestCase):
             (student_id, event_id, self.level_id, f"010-{event_code[-3:]}-{pin[-2:]}"),
         ).lastrowid
 
+    def test_sports_tie_awards_one_point(self):
+        assignment = self.add_assignment(self.college_id, "ath-b-100m", "TIE01")
+        self.service.record_placements(assignment_ids=[assignment], place=4, tied=True)
+        row = self.service.list_event_results()[0]
+        self.assertEqual((row["place"], row["tied"], row["points"]), (4, 1, 1))
+
+    def test_games_tie_awards_zero_points(self):
+        assignment = self.add_assignment(self.college_id, "game-b-kabaddi", "TIE02")
+        self.service.record_placements(assignment_ids=[assignment], place=1, tied=True)
+        row = self.service.list_event_results()[0]
+        self.assertEqual((row["place"], row["tied"], row["points"]), (1, 1, 0))
+
+    def test_team_points_are_counted_once_per_college_event(self):
+        assignments = [
+            self.add_assignment(self.college_id, "game-b-kabaddi", f"TEAM{index}")
+            for index in range(1, 4)
+        ]
+        self.service.record_placements(assignment_ids=assignments, place=1)
+        standings = self.service.college_standings(competition_level="Regional")
+        self.assertEqual(standings[0]["total_points"], 10)
+        self.assertEqual(standings[0]["student_event_awards"], 3)
+
     def test_numeric_score_is_saved_for_individual_student(self):
         assignment = self.add_assignment(self.college_id, "ath-b-100m", "P01")
         self.service.record_score(assignment_id=assignment, points=17)
