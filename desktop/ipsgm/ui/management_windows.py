@@ -1098,7 +1098,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                    FROM students s JOIN colleges c ON c.id=s.college_id
                    LEFT JOIN participant_event_preferences p ON p.student_id=s.id
                    LEFT JOIN events e ON e.id=p.event_id
-                   WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1 AND s.approval_status='APPROVED'
+                   WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1
                    GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
                 (college_id, college_id),
             ).fetchall()
@@ -1111,7 +1111,6 @@ class FeeSummaryWindow(WorkspaceWindow):
                    LEFT JOIN staff_events e ON e.id=a.staff_event_id
                    WHERE (? IS NULL OR f.college_id=?) AND f.is_active=1
                      AND f.staff_category='PARTICIPATING_FACULTY'
-                     AND f.approval_status='APPROVED'
                    GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
                 (level_id, college_id, college_id),
             ).fetchall()
