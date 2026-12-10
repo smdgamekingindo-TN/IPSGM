@@ -170,6 +170,7 @@ class StaffService:
         key = cls._normalize_event_label(label)
         aliases = {
             # Badminton
+            "badminton": "badmintonsingles",
             "badmintonsingle": "badmintonsingles",
             "badmintonsingles": "badmintonsingles",
             "baddy": "badmintonsingles",
@@ -177,6 +178,7 @@ class StaffService:
             "badmintondouble": "badmintondoubles",
             "badmintondoubles": "badmintondoubles",
             # Table tennis
+            "tabletennis": "tabletennissingles",
             "tt": "tabletennissingles",
             "pingpong": "tabletennissingles",
             "tabletennissingle": "tabletennissingles",
@@ -200,16 +202,10 @@ class StaffService:
             return []
         normalized_gender = self._normalize_gender(gender)
         rows = self.list_staff_events(normalized_gender)
-        # The college workbook uses generic racket-sport labels. Resolve those
-        # to both official competitions because Singles and Doubles are separate.
+        # Generic racket-sport labels default to Singles. Doubles must be
+        # explicitly named in the workbook.
         if normalized in {"badminton", "tabletennis"}:
-            wanted = {normalized + "singles", normalized + "doubles"}
-            return [
-                row for row in rows
-                if self._normalize_event_label(row["event_name"]) in wanted
-                or self._normalize_event_label(row["event_code"]) in wanted
-                or self._normalize_event_label(row["chest_short_code"]) in wanted
-            ]
+            normalized += "singles"
         canonical = self._staff_event_alias(label) or normalized
         matches = [
             row for row in rows
