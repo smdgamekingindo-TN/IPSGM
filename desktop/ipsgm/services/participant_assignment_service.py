@@ -248,9 +248,24 @@ class ParticipantAssignmentService:
             participants = self.connection.execute(
                 """SELECT DISTINCT s.id, s.chest_number, s.approval_status
                    FROM students s
-                   JOIN event_assignments a ON a.student_id=s.id AND a.is_active=1
-                   JOIN events e ON e.id=a.event_id AND e.is_active=1
-                   WHERE s.is_active=1 AND e.sport_type='athletics'
+                   WHERE s.is_active=1
+                     AND (
+                         EXISTS (
+                             SELECT 1
+                             FROM event_assignments a
+                             JOIN events e ON e.id=a.event_id
+                             WHERE a.student_id=s.id AND a.is_active=1
+                               AND e.is_active=1 AND lower(e.sport_type)='athletics'
+                         )
+                         OR EXISTS (
+                             SELECT 1
+                             FROM participant_event_preferences p
+                             JOIN events e ON e.id=p.event_id
+                             WHERE p.student_id=s.id
+                               AND p.match_status IN ('MATCHED', 'ASSIGNED')
+                               AND e.is_active=1 AND lower(e.sport_type)='athletics'
+                         )
+                     )
                    ORDER BY s.id"""
             ).fetchall()
             total = len(participants)
