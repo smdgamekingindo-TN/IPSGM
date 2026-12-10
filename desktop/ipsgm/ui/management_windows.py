@@ -1528,7 +1528,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     "", "end", iid=str(room["id"]),
                     values=(
                         room["room_number"], room["host_college"],
-                        room["student_capacity"], room["allocated_participants"], room["allocation_count"],
+                        room["student_capacity"], room["allocated_students"], room["allocation_count"],
                     ),
                 )
             self.table.delete(*self.table.get_children())
@@ -1538,7 +1538,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     values=(
                         row["room_number"], row["host_college"],
                         row["participant_college"], row["competition_level"],
-                        row["allocated_participants"], row["student_capacity"],
+                        row["allocated_students"], row["student_capacity"],
                     ),
                 )
             self.title(f"Room Allocation · {len(rooms)} registered rooms")
