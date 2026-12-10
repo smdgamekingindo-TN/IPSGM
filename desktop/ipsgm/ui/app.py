@@ -174,7 +174,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         headings = {
             "code": ("Code", 85), "name": ("College", 220),
             "district": ("District", 120), "strength": ("Imported Strength (Students + Staff)", 245),
-            "rooms": ("Rooms Allocated", 120),
+            "rooms": ("Allocated Room Numbers", 210),
             "contact": ("Coordinator", 140), "phone": ("Phone", 115),
         }
         for column, (label, width) in headings.items():
@@ -763,12 +763,20 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             rows = self.colleges.list_colleges(query)
             with get_connection() as connection:
                 room_rows = connection.execute(
-                    """SELECT participant_college_id, COUNT(DISTINCT room_id) AS rooms
-                       FROM room_allocations GROUP BY participant_college_id"""
+                    """SELECT a.participant_college_id, r.room_number
+                       FROM room_allocations a
+                       JOIN accommodation_rooms r ON r.id=a.room_id
+                       ORDER BY a.participant_college_id, r.room_number"""
                 ).fetchall()
+                room_names = {}
+                for item in room_rows:
+                    room_names.setdefault(int(item["participant_college_id"]), [])
+                    number = str(item["room_number"])
+                    if number not in room_names[int(item["participant_college_id"])]:
+                        room_names[int(item["participant_college_id"])].append(number)
                 allocated_rooms = {
-                    int(item["participant_college_id"]): int(item["rooms"])
-                    for item in room_rows
+                    college_id: ", ".join(numbers)
+                    for college_id, numbers in room_names.items()
                 }
                 strength_rows = connection.execute(
                     """SELECT c.id,
@@ -786,7 +794,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["college_code"], row["name"], row["district"] or "",
                     f"{student_count} students + {staff_count} staff = {student_count + staff_count}",
-                    allocated_rooms.get(int(row["id"]), 0),
+                    allocated_rooms.get(int(row["id"]), "Not allocated"),
                     row["contact_person"] or "", row["contact_phone"] or "",
                 ))
             with get_connection() as connection:
