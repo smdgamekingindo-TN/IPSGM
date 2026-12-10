@@ -24,8 +24,12 @@ class ParticipantImportService:
         "800 mts": "800 metres", "800m": "800 metres",
         "1500 mts": "1500 metres", "1500m": "1500 metres",
         "volley ball": "volleyball", "kho kho": "kho-kho",
-        # Generic racket-sport labels deliberately remain unmatched because the
-        # official catalogue treats singles and doubles as separate competitions.
+        "kho-kho": "kho-kho", "khokho": "kho-kho",
+        "cricket": "cricket", "kabaddi": "kabaddi",
+        "volleyball": "volleyball", "chess": "chess",
+        "ball badminton": "ball badminton", "ballbadminton": "ball badminton",
+        "tt": "table tennis", "table tennis": "table tennis",
+        "tabletennis": "table tennis", "badminton": "badminton",
         "tt singles": "table tennis singles",
         "tt doubles": "table tennis doubles",
         "badminton (singles)": "badminton singles",
@@ -40,6 +44,7 @@ class ParticipantImportService:
         "4x100 relay": "100m × 4 relay", "4 x 100 relay": "100m × 4 relay",
         "4x400 relay": "400m × 4 relay", "4 x 400 relay": "400m × 4 relay",
         "400m x 4 relay": "400m × 4 relay", "400 m x 4 relay": "400m × 4 relay",
+        "400m×4 relay": "400m × 4 relay", "400m×4relay": "400m × 4 relay",
         "shotput": "shot put", "longjump": "long jump",
         "highjump": "high jump", "triplejump": "triple jump",
         "ballbadminton": "ball badminton",
@@ -78,7 +83,7 @@ class ParticipantImportService:
             # as "Singles/Doubles". The official catalogue stores them as
             # separate events, so expand the source choice into both entries.
             combined = re.fullmatch(
-                r"(table\s*tennis|badminton)\s+singles\s*/\s*doubles",
+                r"(table\s*tennis|badminton)(?:\s*(?:\(\s*)?(?:singles\s*(?:/|&|and)\s*doubles)\s*\)?)?",
                 label, flags=re.IGNORECASE,
             )
             labels = (
@@ -105,7 +110,12 @@ class ParticipantImportService:
             "athletics" if category_match and category_match.group(1).casefold() == "sports"
             else "games" if category_match else None
         )
-        alias = self.EVENT_ALIASES.get(event_label.casefold().strip(), event_label)
+        alias_key = self._normalize_event_label(event_label)
+        aliases = {
+            self._normalize_event_label(key): value
+            for key, value in self.EVENT_ALIASES.items()
+        }
+        alias = aliases.get(alias_key, event_label)
         normalized = self._normalize_event_label(alias)
         gender_key = str(gender or "").strip().casefold()
         gender = {
