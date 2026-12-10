@@ -140,6 +140,7 @@ class StudentManagementWindow(WorkspaceWindow):
         ctk.CTkButton(actions, text="Select All", command=self.select_all_students, width=105).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Delete Selected", command=self.delete_selected_students, fg_color="#A33B3B", width=145).pack(side="left", padx=4)
         ctk.CTkButton(actions, text="Clear Form", command=self.clear_form, fg_color="gray", width=120).pack(side="left", padx=4)
+        ctk.CTkButton(actions, text="Edit Sports / Games", command=self.edit_student_events, width=170).pack(side="left", padx=4)
 
         toolbar = ctk.CTkScrollableFrame(
             self, orientation="horizontal", height=46,
@@ -233,6 +234,104 @@ class StudentManagementWindow(WorkspaceWindow):
             self.approve_button.configure(state="normal")
         except Exception as exc:
             messagebox.showerror("Participant load failed", str(exc), parent=self)
+
+    def edit_student_events(self):
+        selection = self.table.selection()
+        if len(selection) != 1:
+            messagebox.showwarning("Select one student", "Select exactly one student to edit their sports and games.", parent=self)
+            return
+        student_id = int(selection[0])
+        try:
+            with get_connection() as connection:
+                student = StudentRepository(connection).get(student_id)
+                if student is None or not student["is_active"]:
+                    raise ValueError("Active student record not found.")
+                events = connection.execute(
+                    """SELECT id, event_name, sport_type, gender_category
+                       FROM events WHERE is_active=1
+                         AND (gender_category='Mixed' OR gender_category=?)
+                       ORDER BY sport_type, event_name""",
+                    (student["gender"],),
+                ).fetchall()
+                preferences = connection.execute(
+                    """SELECT DISTINCT event_id FROM participant_event_preferences
+                       WHERE student_id=? AND event_id IS NOT NULL
+                         AND match_status IN ('MATCHED','ASSIGNED')""",
+                    (student_id,),
+                ).fetchall()
+                selected_ids = {int(row["event_id"]) for row in preferences}
+            if not events:
+                messagebox.showinfo("No events", "No active sports or games are configured for this student's gender.", parent=self)
+                return
+            dialog = ctk.CTkToplevel(self)
+            dialog.title(f"Edit Sports / Games · {student['participant_name']}")
+            fit_window(dialog, 620, 700, 480, 420)
+            dialog.transient(self)
+            dialog.grab_set()
+            ctk.CTkLabel(dialog, text=f'{student["participant_name"]} · {student["pin_number"]}',
+                font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=18, pady=(16, 8))
+            ctk.CTkLabel(dialog, text="Select the student's sports and games. Existing imported choices are preselected.",
+                wraplength=560, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
+            body = ctk.CTkScrollableFrame(dialog, height=510)
+            body.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+            vars_by_id = {}
+            for event in events:
+                event_id = int(event["id"])
+                var = tk.BooleanVar(value=event_id in selected_ids)
+                vars_by_id[event_id] = var
+                group = "Sport" if str(event["sport_type"]).casefold() == "athletics" else "Game"
+                ctk.CTkCheckBox(body, text=f'{group} · {event["event_name"]}', variable=var).pack(anchor="w", padx=8, pady=5)
+            footer = ctk.CTkFrame(dialog, fg_color="transparent")
+            footer.pack(fill="x", padx=18, pady=(0, 16))
+            def save_choices():
+                chosen = {event_id for event_id, var in vars_by_id.items() if var.get()}
+                try:
+                    with get_connection() as connection:
+                        batch = connection.execute(
+                            """SELECT import_batch_id FROM participant_event_preferences
+                               WHERE student_id=? ORDER BY id LIMIT 1""", (student_id,)
+                        ).fetchone()
+                        if batch is None:
+                            batch = connection.execute(
+                                "SELECT source_import_batch FROM students WHERE id=?", (student_id,)
+                            ).fetchone()
+                        batch_id = batch["import_batch_id"] if batch and "import_batch_id" in batch.keys() else (
+                            batch["source_import_batch"] if batch else None)
+                        if not batch_id:
+                            raise ValueError("This student has no import batch linked. Re-import the student workbook before editing event choices.")
+                        valid_batch = connection.execute("SELECT id FROM import_batches WHERE id=?", (batch_id,)).fetchone()
+                        if valid_batch is None:
+                            raise ValueError("The student's original import batch is unavailable. Re-import the student workbook first.")
+                        existing_rows = connection.execute(
+                            "SELECT id, event_id, source_event_name FROM participant_event_preferences WHERE student_id=?",
+                            (student_id,),
+                        ).fetchall()
+                        event_by_id = {int(event["id"]): event for event in events}
+                        for old in existing_rows:
+                            if old["event_id"] is not None and int(old["event_id"]) in chosen:
+                                continue
+                            connection.execute("DELETE FROM participant_event_preferences WHERE id=?", (int(old["id"]),))
+                        retained = {
+                            int(row["event_id"]) for row in existing_rows
+                            if row["event_id"] is not None and int(row["event_id"]) in chosen
+                        }
+                        for event_id in chosen - retained:
+                            event = event_by_id[event_id]
+                            connection.execute(
+                                """INSERT INTO participant_event_preferences
+                                   (student_id, import_batch_id, source_event_name, event_id, match_status)
+                                   VALUES (?, ?, ?, ?, 'MATCHED')""",
+                                (student_id, batch_id, event["event_name"], event_id),
+                            )
+                    dialog.destroy()
+                    self.refresh_students()
+                    messagebox.showinfo("Choices updated", "Student sports and games were updated.", parent=self)
+                except Exception as exc:
+                    messagebox.showerror("Event update failed", str(exc), parent=dialog)
+            ctk.CTkButton(footer, text="Save Changes", command=save_choices, width=140).pack(side="right")
+            ctk.CTkButton(footer, text="Cancel", command=dialog.destroy, fg_color="gray", width=100).pack(side="right", padx=8)
+        except Exception as exc:
+            messagebox.showerror("Could not edit events", str(exc), parent=self)
 
     def select_all_students(self):
         self.table.selection_set(self.table.get_children())
@@ -492,6 +591,7 @@ class StaffManagementWindow(WorkspaceWindow):
         ctk.CTkButton(toolbar, text="Select All", command=self.select_all_staff, width=105).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Approve Selected", command=self.approve_selected_staff, fg_color="#237A4B", width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Reject Selected", command=self.reject_selected_staff, fg_color="#A66A22", width=165).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Edit Games", command=self.edit_staff_games, width=120).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 staff")
         self.count_label.pack(side="right")
 
@@ -641,6 +741,111 @@ class StaffManagementWindow(WorkspaceWindow):
             entry.delete(0, "end")
         for item in self.table.selection():
             self.table.selection_remove(item)
+
+    def edit_staff_games(self):
+        selection = self.table.selection()
+        if len(selection) != 1:
+            messagebox.showwarning("Select one staff member", "Select exactly one staff member to edit their games.", parent=self)
+            return
+        staff_id = int(selection[0])
+        try:
+            with get_connection() as connection:
+                staff = connection.execute(
+                    "SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)
+                ).fetchone()
+                if staff is None:
+                    raise ValueError("Active staff record not found.")
+                if staff["staff_category"] != "PARTICIPATING_FACULTY":
+                    raise ValueError("Only Participating Faculty can be assigned to staff games. Officiating staff do not have game entries.")
+                events = connection.execute(
+                    """SELECT id, event_name, gender_category FROM staff_events
+                       WHERE is_active=1 AND gender_category=?
+                       ORDER BY event_name""", (staff["gender"],)
+                ).fetchall()
+                levels = connection.execute(
+                    "SELECT code FROM competition_levels ORDER BY id"
+                ).fetchall()
+            if not events:
+                messagebox.showinfo("No games", "No active staff games are configured for this staff member's gender.", parent=self)
+                return
+            dialog = ctk.CTkToplevel(self)
+            dialog.title(f'Edit Games · {staff["full_name"]}')
+            fit_window(dialog, 560, 620, 440, 400)
+            dialog.transient(self)
+            dialog.grab_set()
+            ctk.CTkLabel(dialog, text=f'{staff["full_name"]} · {staff["staff_code"] or "No CFMS ID"}',
+                font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=18, pady=(16, 8))
+            level_var = tk.StringVar(value="REGIONAL")
+            level_values = [str(row["code"]).upper() for row in levels]
+            ctk.CTkLabel(dialog, text="Competition level").pack(anchor="w", padx=18)
+            ctk.CTkOptionMenu(dialog, values=level_values or ["REGIONAL"], variable=level_var).pack(anchor="w", padx=18, pady=(2, 10))
+            with get_connection() as connection:
+                existing_rows = connection.execute(
+                    """SELECT a.id, a.staff_event_id, cl.code AS level_code
+                       FROM staff_event_assignments a
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.staff_id=?""", (staff_id,)
+                ).fetchall()
+            existing_by_level = {
+                str(row["level_code"]).upper(): {int(item["staff_event_id"]) for item in existing_rows
+                    if str(item["level_code"]).upper() == str(row["level_code"]).upper()}
+                for row in levels
+            }
+            vars_by_id = {}
+            body = ctk.CTkScrollableFrame(dialog, height=400)
+            body.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+            for event in events:
+                event_id = int(event["id"])
+                var = tk.BooleanVar(value=event_id in existing_by_level.get(level_var.get(), set()))
+                vars_by_id[event_id] = var
+                ctk.CTkCheckBox(body, text=event["event_name"], variable=var).pack(anchor="w", padx=8, pady=5)
+            def reload_level(_value=None):
+                selected = existing_by_level.get(level_var.get(), set())
+                for event_id, var in vars_by_id.items():
+                    var.set(event_id in selected)
+            # Changing level must refresh checkboxes to that level's saved choices.
+            dialog_level_menu = None
+            footer = ctk.CTkFrame(dialog, fg_color="transparent")
+            footer.pack(fill="x", padx=18, pady=(0, 16))
+            def save_games():
+                chosen = {event_id for event_id, var in vars_by_id.items() if var.get()}
+                level_code = level_var.get().upper()
+                try:
+                    with get_connection() as connection:
+                        service = StaffService(connection)
+                        current_rows = connection.execute(
+                            """SELECT a.id, a.staff_event_id FROM staff_event_assignments a
+                               JOIN competition_levels cl ON cl.id=a.competition_level_id
+                               WHERE a.staff_id=? AND cl.code=?""", (staff_id, level_code)
+                        ).fetchall()
+                        current = {int(row["staff_event_id"]): int(row["id"]) for row in current_rows}
+                        remove_ids = set(current) - chosen
+                        add_ids = chosen - set(current)
+                        connection.execute("SAVEPOINT edit_staff_games")
+                        try:
+                            for event_id in remove_ids:
+                                assignment_id = current[event_id]
+                                connection.execute("DELETE FROM staff_event_chest_numbers WHERE assignment_id=?", (assignment_id,))
+                                connection.execute("DELETE FROM staff_event_assignments WHERE id=?", (assignment_id,))
+                            for event_id in add_ids:
+                                service.assign_event(staff_id=staff_id, staff_event_id=event_id, competition_level=level_code)
+                            connection.execute("RELEASE SAVEPOINT edit_staff_games")
+                        except Exception:
+                            connection.execute("ROLLBACK TO SAVEPOINT edit_staff_games")
+                            connection.execute("RELEASE SAVEPOINT edit_staff_games")
+                            raise
+                    dialog.destroy()
+                    self.refresh_staff()
+                    messagebox.showinfo("Games updated", f'{level_code.title()} staff games updated.', parent=self)
+                except Exception as exc:
+                    messagebox.showerror("Game update failed", str(exc), parent=dialog)
+            ctk.CTkButton(footer, text="Save Changes", command=save_games, width=140).pack(side="right")
+            ctk.CTkButton(footer, text="Cancel", command=dialog.destroy, fg_color="gray", width=100).pack(side="right", padx=8)
+            level_menu = dialog.winfo_children()[2] if len(dialog.winfo_children()) > 2 else None
+            if level_menu is not None and hasattr(level_menu, "configure"):
+                level_menu.configure(command=reload_level)
+        except Exception as exc:
+            messagebox.showerror("Could not edit staff games", str(exc), parent=self)
 
     def delete_selected_staff(self):
         selection = self.table.selection()
