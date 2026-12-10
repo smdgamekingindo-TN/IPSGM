@@ -83,9 +83,9 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(scores, {"P01": 21, "P02": 8})
 
     def test_college_standings_sum_entered_student_scores(self):
-        first = self.add_assignment(self.college_id, "game-b-kabaddi", "P01")
-        second = self.add_assignment(self.college_id, "game-b-kabaddi", "P02")
-        other = self.add_assignment(self.other_college_id, "game-b-kabaddi", "P03")
+        first = self.add_assignment(self.college_id, "game-b-chess", "P01")
+        second = self.add_assignment(self.college_id, "game-b-chess", "P02")
+        other = self.add_assignment(self.other_college_id, "game-b-chess", "P03")
         self.service.record_score(assignment_id=first, points=10)
         self.service.record_score(assignment_id=second, points=7)
         self.service.record_score(assignment_id=other, points=15)
