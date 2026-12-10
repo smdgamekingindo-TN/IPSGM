@@ -1081,7 +1081,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.college_id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, c.name AS college_name,
+                          s.mobile, COALESCE(c.name, 'College record unavailable') AS college_name,
                           GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
                                  OR lower(p.source_event_name) LIKE 'sports:%'
@@ -1094,7 +1094,7 @@ class FeeSummaryWindow(WorkspaceWindow):
                                  THEN COALESCE(e.event_name, trim(substr(p.source_event_name, instr(p.source_event_name, ':') + 1)))
                             END
                           ) AS games
-                   FROM students s JOIN colleges c ON c.id=s.college_id
+                   FROM students s LEFT JOIN colleges c ON c.id=s.college_id
                    LEFT JOIN participant_event_preferences p ON p.student_id=s.id
                    LEFT JOIN events e ON e.id=p.event_id
                    WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1
@@ -1103,9 +1103,9 @@ class FeeSummaryWindow(WorkspaceWindow):
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, f.college_id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
-                          f.full_name AS person_name, f.mobile, c.name AS college_name,
+                          f.full_name AS person_name, f.mobile, COALESCE(c.name, 'College record unavailable') AS college_name,
                           COUNT(a.id) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
-                   FROM staff_members f JOIN colleges c ON c.id=f.college_id
+                   FROM staff_members f LEFT JOIN colleges c ON c.id=f.college_id
                    LEFT JOIN staff_event_assignments a ON a.staff_id=f.id AND a.competition_level_id=?
                    LEFT JOIN staff_events e ON e.id=a.staff_event_id
                    WHERE (? IS NULL OR f.college_id=?) AND f.is_active=1
