@@ -75,28 +75,6 @@ class ParticipantAssignmentService:
                 result[field] = bool(result[field])
         return result
 
-    def _next_chest_number(
-        self, college_code: str, event_short_name: str,
-        college_id: int, event_id: int, level_id: int,
-    ) -> str:
-        # Keep the serial random, but display the full official identifier:
-        # COLLEGECODE-EVENTSHORTNAME-01 (01 through 29).
-        used = {
-            str(row["chest_number"]).rsplit("-", 1)[-1]
-            for row in self.connection.execute(
-                "SELECT chest_number FROM event_chest_numbers WHERE college_id=? AND event_id=? AND competition_level_id=?",
-                (college_id, event_id, level_id),
-            ).fetchall()
-        }
-        available = [f"{number:02d}" for number in range(1, 30) if f"{number:02d}" not in used]
-        if not available:
-            raise ValueError("All chest numbers 01–29 are already allocated for this college, event and level.")
-        college_part = re.sub(r"[^A-Za-z0-9]", "", str(college_code)).upper()
-        event_part = re.sub(r"[^A-Za-z0-9]", "", str(event_short_name)).upper()
-        if not college_part or not event_part:
-            raise ValueError("College code and event short name are required for chest-number generation.")
-        return f"{college_part}-{event_part}-{secrets.choice(available)}"
-
     def assign(
         self, *, student_id: int, event_id: int, competition_level: str
     ) -> dict[str, Any]:
@@ -244,13 +222,9 @@ class ParticipantAssignmentService:
                         f"College {student['gender'].lower()} athletics {event_group.lower()} "
                         f"limit reached ({total_athletics}/{category_limit['max_total']} event entries)."
                     )
-        chest_number = self._next_chest_number(
-            college["college_code"],
-            _chest_event_short_name(event["event_name"], event["chest_short_code"], event["event_code"]),
-            int(student["college_id"]), event_id, level_id,
-        )
+        chest_number = student["chest_number"]
         try:
-            assignment_id = self.assignments.create(student_id, event_id, level_id, chest_number)
+            assignment_id = self.assignments.create(student_id, event_id, level_id)
         except sqlite3.IntegrityError as exc:
             if "uq_active_participant_event_level" in str(exc) or "UNIQUE constraint failed: event_assignments.student_id" in str(exc):
                 raise ValueError("This participant is already assigned to that event at this competition level.") from exc
@@ -267,65 +241,65 @@ class ParticipantAssignmentService:
             "eligibility": evaluation,
         }
 
-    def issue_chest_number(self, assignment_id: int) -> dict[str, Any]:
-        """Issue a chest number for an existing approved and fully paid assignment."""
-        self.connection.execute("SAVEPOINT issue_chest_number")
+    def allocate_chest_numbers(self, student_ids: list[int]) -> list[dict[str, Any]]:
+        """Assign one competition-wide random integer to each selected student."""
+        ids = list(dict.fromkeys(int(value) for value in student_ids))
+        if not ids:
+            return []
+        self.connection.execute("SAVEPOINT allocate_global_chest_numbers")
         try:
-            row = self.connection.execute(
-                """SELECT a.id, a.student_id, a.event_id, a.competition_level_id,
-                          s.college_id, s.approval_status, s.is_active,
-                          c.college_code, e.chest_short_code, e.event_code,
-                          cn.chest_number
-                   FROM event_assignments a
-                   JOIN students s ON s.id=a.student_id
-                   JOIN colleges c ON c.id=s.college_id
-                   JOIN events e ON e.id=a.event_id
-                   LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
-                   WHERE a.id=? AND a.is_active=1""",
-                (int(assignment_id),),
-            ).fetchone()
-            if row is None or not row["is_active"]:
-                raise ValueError("Active participant assignment not found.")
-            if row["approval_status"] != "APPROVED":
-                raise ValueError("Student approval is required before issuing a chest number.")
-            level_row = self.connection.execute(
-                "SELECT code FROM competition_levels WHERE id=?",
-                (row["competition_level_id"],),
-            ).fetchone()
-            level_code = str(level_row["code"]).upper()
-            marker = f"PERSON_PAYMENT|STUDENT|{int(row['student_id'])}|{level_code}"
-            paid = self.connection.execute(
-                """SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
-                   FROM payment_records
-                   WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
-                (int(row["college_id"]), f"STUDENT_{level_code}", level_code, marker),
-            ).fetchone()
-            required_fee = self.connection.execute(
-                "SELECT amount_paise FROM fee_rules WHERE charge_code=?",
-                (f"STUDENT_{level_code}",),
-            ).fetchone()
-            if required_fee is None or int(paid["paid_paise"]) < int(required_fee["amount_paise"]):
-                raise ValueError("Full student participation fee must be paid before a chest number can be issued.")
-            if row["chest_number"]:
-                self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
-                return {"assignment_id": int(assignment_id), "chest_number": row["chest_number"]}
-            chest = self._next_chest_number(
-                row["college_code"], row["chest_short_code"] or row["event_code"],
-                int(row["college_id"]), int(row["event_id"]), int(row["competition_level_id"]),
-            )
-            self.connection.execute(
-                """INSERT INTO event_chest_numbers
-                   (assignment_id, college_id, event_id, competition_level_id, chest_number)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (int(assignment_id), int(row["college_id"]), int(row["event_id"]),
-                 int(row["competition_level_id"]), chest),
-            )
-            self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
-            return {"assignment_id": int(assignment_id), "chest_number": chest}
+            participants = self.connection.execute(
+                """SELECT DISTINCT s.id, s.chest_number, s.approval_status
+                   FROM students s
+                   JOIN event_assignments a ON a.student_id=s.id AND a.is_active=1
+                   JOIN events e ON e.id=a.event_id AND e.is_active=1
+                   WHERE s.is_active=1 AND e.sport_type='athletics'
+                   ORDER BY s.id"""
+            ).fetchall()
+            total = len(participants)
+            by_id = {int(row["id"]): row for row in participants}
+            selected = []
+            for sid in ids:
+                row = by_id.get(sid)
+                if row is None:
+                    raise ValueError(f"Student {sid} has no active athletics participation.")
+                if row["approval_status"] != "APPROVED":
+                    raise ValueError(f"Student {sid} must be approved before chest-number allocation.")
+                if row["chest_number"] is None:
+                    selected.append(sid)
+            if not selected:
+                result = [{"student_id": sid, "chest_number": int(by_id[sid]["chest_number"])} for sid in ids]
+                self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
+                return result
+            used = {int(row["chest_number"]) for row in participants if row["chest_number"] is not None}
+            upper = max(total, max(used, default=0) + len(selected))
+            available = [n for n in range(1, upper + 1) if n not in used]
+            chosen = secrets.SystemRandom().sample(available, len(selected))
+            for sid, number in zip(selected, chosen):
+                cursor = self.connection.execute(
+                    "UPDATE students SET chest_number=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND chest_number IS NULL",
+                    (number, sid))
+                if cursor.rowcount != 1:
+                    raise ValueError(f"Chest number allocation conflict for student {sid}.")
+            result = [{"student_id": sid, "chest_number": int(
+                self.connection.execute("SELECT chest_number FROM students WHERE id=?", (sid,)).fetchone()["chest_number"]
+            )} for sid in ids]
+            self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
+            return result
         except Exception:
-            self.connection.execute("ROLLBACK TO SAVEPOINT issue_chest_number")
-            self.connection.execute("RELEASE SAVEPOINT issue_chest_number")
+            self.connection.execute("ROLLBACK TO SAVEPOINT allocate_global_chest_numbers")
+            self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
             raise
+
+    def issue_chest_number(self, assignment_id: int) -> dict[str, Any]:
+        """Compatibility wrapper: allocate the student's global number."""
+        row = self.connection.execute(
+            "SELECT student_id FROM event_assignments WHERE id=? AND is_active=1", (int(assignment_id),)
+        ).fetchone()
+        if row is None:
+            raise ValueError("Active participant assignment not found.")
+        result = self.allocate_chest_numbers([int(row["student_id"])])[0]
+        return {"assignment_id": int(assignment_id), "chest_number": result["chest_number"]}
 
     def list_assignments(
         self,
