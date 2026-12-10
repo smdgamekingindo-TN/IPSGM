@@ -157,6 +157,19 @@ class RoomAllocationService:
         ).fetchone()
         if college is None:
             raise ValueError("Active participating college not found.")
+        other_college = self.connection.execute(
+            """SELECT c.name FROM room_allocations a
+               JOIN colleges c ON c.id=a.participant_college_id
+               WHERE a.room_id=? AND a.competition_level_id=?
+                 AND a.participant_college_id<>?
+               LIMIT 1""",
+            (room_id, level, participant_college_id),
+        ).fetchone()
+        if other_college is not None:
+            raise ValueError(
+                f"This room is already allocated to {other_college['name']} "
+                f"for {str(competition_level).title()}. One room cannot contain two colleges."
+            )
         used = int(self.connection.execute(
             """SELECT COALESCE(SUM(allocated_beds),0) FROM room_allocations
                WHERE room_id=? AND competition_level_id=?""",
