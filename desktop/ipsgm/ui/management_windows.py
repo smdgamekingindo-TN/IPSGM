@@ -792,11 +792,10 @@ class StaffManagementWindow(WorkspaceWindow):
             if not events:
                 messagebox.showinfo("No games", "No active staff games are configured for this staff member's gender.", parent=self)
                 return
-            dialog = ctk.CTkToplevel(self)
-            dialog.title(f'Edit Games · {staff["full_name"]}')
-            fit_window(dialog, 560, 620, 440, 400)
-            dialog.transient(self)
-            dialog.grab_set()
+            # Keep the editor inside Staff Management; do not spawn a second window.
+            dialog = ctk.CTkFrame(self, corner_radius=12, border_width=2)
+            dialog.place(relx=0.5, rely=0.5, relwidth=0.72, relheight=0.78, anchor="center")
+            dialog.lift()
             ctk.CTkLabel(dialog, text=f'{staff["full_name"]} · {staff["staff_code"] or "No CFMS ID"}',
                 font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=18, pady=(16, 8))
             level_var = tk.StringVar(value="REGIONAL")
