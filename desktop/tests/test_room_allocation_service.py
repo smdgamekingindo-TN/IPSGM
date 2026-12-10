@@ -217,6 +217,33 @@ class RoomAllocationServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Participant capacity cannot be lower"):
             self.service.update_room(room_id, room_number="C-305", student_capacity=7)
 
+    def test_reallocate_replaces_existing_allocations_instead_of_adding_duplicates(self):
+        self.add_students(6)
+        first_room = self.service.create_room(
+            host_college_id=self.college_id, room_number="RR-01", student_capacity=3
+        )
+        second_room = self.service.create_room(
+            host_college_id=self.college_id, room_number="RR-02", student_capacity=3
+        )
+        first = self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        self.assertEqual(first["total_allocated_students"], 6)
+        self.assertEqual(len(self.service.list_allocations(competition_level="Regional")), 2)
+
+        refreshed = self.service.reallocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        rows = self.service.list_allocations(competition_level="Regional")
+        self.assertEqual(refreshed["total_allocated_students"], 6)
+        self.assertEqual(sum(int(row["allocated_students"]) for row in rows), 6)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({int(row["room_id"]) for row in rows}, {first_room, second_room})
+
     def test_partial_allocation_is_kept_and_remaining_students_are_reported(self):
         self.add_students(12)
         self.service.create_room(
