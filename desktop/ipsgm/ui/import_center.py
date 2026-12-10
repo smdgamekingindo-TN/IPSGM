@@ -66,7 +66,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.master_app = master
         self.title("IPSGM · Import Centre")
-        fit_window(self, 760, 650, 560, 420)
+        fit_window(self, maximize=True)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.protocol("WM_DELETE_WINDOW", self.close)
         master.withdraw()
