@@ -165,6 +165,21 @@ class RoomAllocationService:
         if student_count + staff_count <= 0:
             raise ValueError("This college has no active students or staff to allocate.")
 
+        existing_types = {
+            row["room_type"] for row in self.connection.execute(
+                """SELECT DISTINCT r.room_type FROM room_allocations a
+                   JOIN accommodation_rooms r ON r.id=a.room_id
+                   WHERE a.participant_college_id=? AND a.competition_level_id=?""",
+                (participant_college_id, level),
+            ).fetchall()
+        }
+        allowed_types = {"MIXED"} if mode == "MIXED" else {"STUDENT", "STAFF"}
+        if existing_types and not existing_types.issubset(allowed_types):
+            raise ValueError(
+                "This college already has allocations using a different room mode. "
+                "Clear or review its existing allocations before changing modes."
+            )
+
         allocation_ids = []
         allocated_students = allocated_staff = 0
         remaining_students = remaining_staff = 0
