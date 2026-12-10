@@ -338,6 +338,30 @@ class RoomAllocationService:
             "staff_count": staff_count,
         }
 
+    def reallocate_college(self, *, host_college_id: int, participant_college_id: int,
+                            competition_level: str, allocation_mode: str = "MIXED") -> dict:
+        """Replace this college's allocations for one level, then allocate from scratch."""
+        level = self._level_id(competition_level)
+        self.connection.execute("SAVEPOINT reallocate_college_rooms")
+        try:
+            self.connection.execute(
+                """DELETE FROM room_allocations
+                   WHERE participant_college_id=? AND competition_level_id=?""",
+                (participant_college_id, level),
+            )
+            outcome = self.allocate_college(
+                host_college_id=host_college_id,
+                participant_college_id=participant_college_id,
+                competition_level=competition_level,
+                allocation_mode=allocation_mode,
+            )
+            self.connection.execute("RELEASE SAVEPOINT reallocate_college_rooms")
+            return outcome
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT reallocate_college_rooms")
+            self.connection.execute("RELEASE SAVEPOINT reallocate_college_rooms")
+            raise
+
     def list_allocations(self, *, competition_level: str | None = None):
         params = []
         where = ""
