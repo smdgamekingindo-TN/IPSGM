@@ -1610,7 +1610,7 @@ class EventResultsWindow(WorkspaceWindow):
             self.staff_events = StaffService(connection).list_staff_events()
         self.event_options = {
             f'{row["event_name"]} · {row["gender_category"]}':
-                ("STUDENT", int(row["id"]), row.get("sport_type", "games"))
+                ("STUDENT", int(row["id"]), row["sport_type"])
             for row in self.events
         }
         self.event_options.update({
