@@ -104,6 +104,9 @@ class ImportCenterWindow(ctk.CTkToplevel):
         if self.master_app.winfo_exists():
             self.master_app.deiconify()
             self.master_app.lift()
+            # Deiconifying the root after Import Centre can reset its native
+            # zoom state on Windows. Reapply maximization after it is mapped.
+            fit_window(self.master_app, maximize=True)
             self.master_app.refresh_colleges()
 
     def choose_file(self, kind: str):
