@@ -59,6 +59,39 @@ class StaffServiceTests(unittest.TestCase):
             "Badminton Singles", "Table Tennis Doubles", "Chess", "Carrom", "Volleyball"
         ])
 
+    def test_workbook_game_labels_resolve_both_racket_variants_and_cricket(self):
+        for label in ("Table Tennis", "Badminton"):
+            matches = self.service.find_staff_events(label, "Male")
+            self.assertEqual(len(matches), 2, label)
+            self.assertEqual(
+                {self.service._normalize_event_label(row["event_name"]) for row in matches},
+                {self.service._normalize_event_label(label + " Singles"),
+                 self.service._normalize_event_label(label + " Doubles")},
+            )
+        cricket = self.service.find_staff_events("Cricket", "Male")
+        self.assertEqual(len(cricket), 1)
+        self.assertEqual(cricket[0]["event_name"], "Cricket")
+
+    def test_staff_catalogue_repairs_missing_cricket_event(self):
+        cricket_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE event_code='staff-men-cricket'"
+        ).fetchone()["id"]
+        self.connection.execute(
+            "DELETE FROM staff_event_participation_limits WHERE staff_event_id=?",
+            (cricket_id,),
+        )
+        self.connection.execute("DELETE FROM staff_events WHERE id=?", (cricket_id,))
+
+        repaired = StaffService(self.connection)
+        cricket = repaired.find_staff_events("Cricket", "Male")
+        self.assertEqual(len(cricket), 1)
+        limit = self.connection.execute(
+            """SELECT max_on_field, max_substitutes
+               FROM staff_event_participation_limits WHERE staff_event_id=?""",
+            (cricket[0]["id"],),
+        ).fetchone()
+        self.assertEqual(tuple(limit), (11, 4))
+
     def test_approved_staff_can_be_rejected(self):
         staff_id = self.create_staff("Already Approved")
         self.service.approve_staff(staff_id)
