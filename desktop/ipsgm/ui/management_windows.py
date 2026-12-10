@@ -2570,16 +2570,17 @@ class EventResultsWindow(WorkspaceWindow):
                     self.participant_table.insert("", "end", iid=str(row["id"]), values=values)
             display_count = len(grouped) if team_mode else len(rows)
             if display_count == 0:
-                pending = connection.execute(
-                    """SELECT COUNT(DISTINCT s.id)
-                       FROM participant_event_preferences p
-                       JOIN students s ON s.id=p.student_id
-                       WHERE p.match_status IN ('MATCHED', 'ASSIGNED')
-                         AND p.event_id=? AND s.is_active=1
-                         AND s.approval_status<>'APPROVED'
-                         AND (? IS NULL OR s.college_id=?)""",
-                    (event_id, college_id, college_id),
-                ).fetchone()[0]
+                with get_connection() as pending_connection:
+                    pending = pending_connection.execute(
+                        """SELECT COUNT(DISTINCT s.id)
+                           FROM participant_event_preferences p
+                           JOIN students s ON s.id=p.student_id
+                           WHERE p.match_status IN ('MATCHED', 'ASSIGNED')
+                             AND p.event_id=? AND s.is_active=1
+                             AND s.approval_status<>'APPROVED'
+                             AND (? IS NULL OR s.college_id=?)""",
+                        (event_id, college_id, college_id),
+                    ).fetchone()[0]
                 detail = (
                     f" · {pending} student(s) have this event selected but are not approved yet."
                     if pending else " · No approved event assignments found for this event and level."
