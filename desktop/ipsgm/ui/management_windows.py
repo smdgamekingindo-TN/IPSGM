@@ -166,8 +166,8 @@ class StudentManagementWindow(WorkspaceWindow):
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
         columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
-        self.table.heading("#0", text="")
-        self.table.column("#0", width=24, minwidth=24, stretch=False, anchor="center")
+        self.table.heading("#0", text="Status")
+        self.table.column("#0", width=58, minwidth=58, stretch=False, anchor="center")
         self._approval_images = self._build_approval_images()
         headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 130)}
         for key, (label, width) in headings.items():
@@ -1661,7 +1661,7 @@ class RoomManagementWindow(WorkspaceWindow):
 
         allocate = ctk.CTkFrame(self, border_width=1)
         allocate.pack(fill="x", padx=20, pady=(0, 8))
-        self.participant_college_var = tk.StringVar(value="All Colleges")
+        self.participant_college_var = tk.StringVar(value=next((name for name in self.college_option_values if name != "All Colleges"), "All Colleges"))
         self.level_var = tk.StringVar(value="Regional")
         self.allocation_mode_var = tk.StringVar(value="Mixed")
         ctk.CTkLabel(
