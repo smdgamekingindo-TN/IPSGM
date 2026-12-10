@@ -2318,8 +2318,8 @@ class EventResultsWindow(WorkspaceWindow):
                         (event_id, level_id, college_id, college_id)).fetchall()
             self.participant_table.delete(*self.participant_table.get_children())
             if not rows:
-                self.participant_table.insert(
-                    "", "end", values=("No participants assigned to this event for the selected filters.", "", "", "", "")
+                self.participant_count_label.configure(
+                    text="0 participants loaded · No assignments match the selected event, level and college."
                 )
             for row in rows:
                 position = self._position_label(dict(row))
