@@ -168,12 +168,13 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
-        columns = ("code", "name", "district", "strength", "contact", "phone")
+        columns = ("code", "name", "district", "strength", "rooms", "contact", "phone")
         self.table = ttk.Treeview(table_frame, columns=columns, show="headings",
                                   height=12)
         headings = {
             "code": ("Code", 85), "name": ("College", 220),
             "district": ("District", 120), "strength": ("Imported Strength (Students + Staff)", 245),
+            "rooms": ("Rooms Allocated", 120),
             "contact": ("Coordinator", 140), "phone": ("Phone", 115),
         }
         for column, (label, width) in headings.items():
@@ -761,6 +762,14 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         try:
             rows = self.colleges.list_colleges(query)
             with get_connection() as connection:
+                room_rows = connection.execute(
+                    """SELECT participant_college_id, COUNT(DISTINCT room_id) AS rooms
+                       FROM room_allocations GROUP BY participant_college_id"""
+                ).fetchall()
+                allocated_rooms = {
+                    int(item["participant_college_id"]): int(item["rooms"])
+                    for item in room_rows
+                }
                 strength_rows = connection.execute(
                     """SELECT c.id,
                               (SELECT COUNT(*) FROM students s WHERE s.college_id=c.id AND s.is_active=1) AS students,
@@ -777,6 +786,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["college_code"], row["name"], row["district"] or "",
                     f"{student_count} students + {staff_count} staff = {student_count + staff_count}",
+                    allocated_rooms.get(int(row["id"]), 0),
                     row["contact_person"] or "", row["contact_phone"] or "",
                 ))
             with get_connection() as connection:
