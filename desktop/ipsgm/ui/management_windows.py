@@ -16,7 +16,7 @@ from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.payment_service import PaymentService
-from ipsgm.services.room_allocation_service import RoomAllocationService
+from ipsgm.services.room_allocation_service import RoomAllocationService, ensure_default_host_college
 from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.ui.window_utils import fit_window
 
@@ -1565,13 +1565,15 @@ class RoomManagementWindow(WorkspaceWindow):
         super().__init__(master)
         self.title("Room Allocation")
         fit_window(self, 1160, 820, 850, 620, maximize=True)
+        # Provision the host institution automatically; users should not
+        # need to create their own college as a participant before adding rooms.
+        with get_connection() as connection:
+            self.host_college_id = ensure_default_host_college(connection)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"]
             for row in self.colleges
         }
-        host_matches = [row for row in self.colleges if " ".join(str(row["name"]).split()).casefold() == "andhra polytechnic, kakinada".casefold()]
-        self.host_college_id = int(host_matches[0]["id"]) if len(host_matches) == 1 else None
         self._build()
         self.refresh_allocations()
 
