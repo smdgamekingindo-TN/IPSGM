@@ -1584,6 +1584,10 @@ class RoomManagementWindow(WorkspaceWindow):
             self, text="Room Allocation & Inventory",
             font=ctk.CTkFont(size=24, weight="bold"),
         ).pack(anchor="w", padx=20, pady=(16, 4))
+        ctk.CTkButton(
+            self, text="College Allocation Overview",
+            command=self.open_college_overview, width=220,
+        ).pack(anchor="e", padx=20, pady=(0, 8))
 
         room_form = ctk.CTkFrame(self, border_width=1)
         room_form.pack(fill="x", padx=20, pady=(6, 8))
@@ -1699,6 +1703,10 @@ class RoomManagementWindow(WorkspaceWindow):
         self.table.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(0, 8))
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=(0, 8))
         _add_horizontal_scrollbar(self.table, allocations_frame)
+
+    def open_college_overview(self):
+        CollegeRoomOverviewWindow(self)
+
 
     def add_room(self):
         host_id = self.host_college_id
@@ -1948,6 +1956,187 @@ class RoomManagementWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Room list failed", str(exc), parent=self)
 
+
+
+class CollegeRoomOverviewWindow(WorkspaceWindow):
+    """College-first view of room occupancy, capacity and reallocation."""
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.title("College Room Allocation Overview")
+        fit_window(self, 1280, 760, 900, 560, maximize=True)
+        self.level_var = tk.StringVar(value="Regional")
+        toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        toolbar.pack(fill="x", padx=20, pady=(14, 8))
+        ctk.CTkLabel(toolbar, text="College-wise Room Allocation",
+                     font=ctk.CTkFont(size=23, weight="bold")).pack(side="left")
+        ctk.CTkOptionMenu(toolbar, values=["Regional", "State"],
+                          variable=self.level_var,
+                          command=lambda _value: self.refresh_rows(),
+                          width=130).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(toolbar, text="Refresh", command=self.refresh_rows,
+                      width=100).pack(side="right")
+        actions = ctk.CTkFrame(self, fg_color="transparent")
+        actions.pack(fill="x", padx=20, pady=(0, 8))
+        ctk.CTkButton(actions, text="Reallocate Selected College",
+                      command=self.reallocate_selected,
+                      fg_color="#A66A22", width=220).pack(side="left")
+        ctk.CTkLabel(
+            actions,
+            text="Double-click a college to inspect its assigned rooms.",
+            text_color=("gray40", "gray70"),
+        ).pack(side="left", padx=12)
+        frame = ctk.CTkFrame(self)
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        columns = ("code", "college", "students", "staff", "required", "allocated", "remaining", "rooms")
+        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
+        headings = {
+            "code": ("Code", 85), "college": ("Participating College", 270),
+            "students": ("Students", 90), "staff": ("Staff", 80),
+            "required": ("Total People", 100), "allocated": ("Allocated", 100),
+            "remaining": ("Not Allocated", 110), "rooms": ("Assigned Rooms", 240),
+        }
+        for key, (label, width) in headings.items():
+            self.table.heading(key, text=label)
+            self.table.column(key, width=width, minwidth=65, anchor="w")
+        y = ttk.Scrollbar(frame, orient="vertical", command=self.table.yview)
+        x = ttk.Scrollbar(frame, orient="horizontal", command=self.table.xview)
+        self.table.configure(yscrollcommand=y.set, xscrollcommand=x.set)
+        self.table.pack(side="top", fill="both", expand=True, padx=(8, 0), pady=(8, 0))
+        y.pack(side="right", fill="y", padx=(0, 8), pady=(8, 0))
+        x.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+        self.table.bind("<Double-1>", self.show_selected_rooms)
+        self.refresh_rows()
+
+    def refresh_rows(self):
+        try:
+            with get_connection() as connection:
+                rows = connection.execute(
+                    """SELECT c.id, c.college_code, c.name,
+                              (SELECT COUNT(*) FROM students s
+                               WHERE s.college_id=c.id AND s.is_active=1) AS students,
+                              (SELECT COUNT(*) FROM staff_members f
+                               WHERE f.college_id=c.id AND f.is_active=1) AS staff,
+                              COALESCE((
+                                SELECT SUM(a.allocated_beds)
+                                FROM room_allocations a
+                                JOIN competition_levels cl ON cl.id=a.competition_level_id
+                                WHERE a.participant_college_id=c.id AND cl.code=?
+                              ), 0) AS allocated,
+                              COALESCE((
+                                SELECT GROUP_CONCAT(r.room_number, ', ')
+                                FROM (
+                                  SELECT DISTINCT a.room_id
+                                  FROM room_allocations a
+                                  JOIN competition_levels cl ON cl.id=a.competition_level_id
+                                  WHERE a.participant_college_id=c.id AND cl.code=?
+                                ) assigned
+                                JOIN accommodation_rooms r ON r.id=assigned.room_id
+                              ), 'Not allocated') AS rooms
+                       FROM colleges c
+                       WHERE c.is_active=1 AND upper(c.college_code)<>?
+                       ORDER BY c.college_code""",
+                    (self.level_var.get().upper(), self.level_var.get().upper(), "HOST-AP-KKD"),
+                ).fetchall()
+            self.table.delete(*self.table.get_children())
+            for row in rows:
+                students, staff = int(row["students"]), int(row["staff"])
+                required, allocated = students + staff, int(row["allocated"])
+                self.table.insert(
+                    "", "end", iid=str(row["id"]),
+                    values=(row["college_code"], row["name"], students, staff,
+                            required, allocated, max(0, required - allocated), row["rooms"]),
+                )
+            self.title(f"College Room Allocation Overview · {self.level_var.get()}")
+        except Exception as exc:
+            messagebox.showerror("Overview refresh failed", str(exc), parent=self)
+
+    def _selected_college(self):
+        selection = self.table.selection()
+        if not selection:
+            messagebox.showwarning("Select a college", "Select a college row first.", parent=self)
+            return None
+        return int(selection[0])
+
+    def reallocate_selected(self):
+        college_id = self._selected_college()
+        if college_id is None:
+            return
+        values = self.table.item(str(college_id), "values")
+        if not messagebox.askyesno(
+            "Confirm reallocation",
+            f"Reallocate {values[1]} for {self.level_var.get()}?\n\n"
+            "Only this college's assignments at this level will be replaced.",
+            icon="warning", parent=self,
+        ):
+            return
+        try:
+            with get_connection() as connection:
+                outcome = RoomAllocationService(connection).reallocate_college(
+                    host_college_id=ensure_default_host_college(connection),
+                    participant_college_id=college_id,
+                    competition_level=self.level_var.get(),
+                    allocation_mode="MIXED",
+                )
+            self.refresh_rows()
+            messagebox.showinfo(
+                "Reallocation finished",
+                f"College: {values[1]}\nPeople required: {outcome['required_participants']}\n"
+                f"Allocated: {outcome['total_allocated_students']}\n"
+                f"Still without a room: {outcome['remaining_students']}",
+                parent=self,
+            )
+        except Exception as exc:
+            messagebox.showerror("Reallocation failed", str(exc), parent=self)
+
+    def show_selected_rooms(self, _event=None):
+        college_id = self._selected_college()
+        if college_id is None:
+            return
+        try:
+            with get_connection() as connection:
+                rows = connection.execute(
+                    """SELECT r.room_number, r.room_type, a.allocated_beds,
+                              r.capacity, a.stay_days, a.notes
+                       FROM room_allocations a
+                       JOIN accommodation_rooms r ON r.id=a.room_id
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.participant_college_id=? AND cl.code=?
+                       ORDER BY r.room_number""",
+                    (college_id, self.level_var.get().upper()),
+                ).fetchall()
+                college = connection.execute(
+                    "SELECT college_code, name FROM colleges WHERE id=?", (college_id,)
+                ).fetchone()
+            detail = ctk.CTkToplevel(self)
+            detail.title(f"Assigned Rooms · {college['name']}")
+            fit_window(detail, 760, 430, 560, 340)
+            detail.transient(self)
+            ctk.CTkLabel(
+                detail, text=f"{college['college_code']} · {college['name']}",
+                font=ctk.CTkFont(size=19, weight="bold"),
+            ).pack(anchor="w", padx=16, pady=(14, 8))
+            table = ttk.Treeview(
+                detail, columns=("room", "type", "people", "capacity", "days", "notes"),
+                show="headings",
+            )
+            for key, label, width in (
+                ("room", "Room", 100), ("type", "Type", 90),
+                ("people", "Allocated People", 120), ("capacity", "Capacity", 100),
+                ("days", "Stay Days", 90), ("notes", "Notes", 180),
+            ):
+                table.heading(key, text=label)
+                table.column(key, width=width, minwidth=60)
+            table.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+            for row in rows:
+                table.insert("", "end", values=(
+                    row["room_number"], row["room_type"], row["allocated_beds"],
+                    row["capacity"], row["stay_days"], row["notes"] or "",
+                ))
+            if not rows:
+                table.insert("", "end", values=("No rooms allocated", "", "", "", "", ""))
+        except Exception as exc:
+            messagebox.showerror("Room details failed", str(exc), parent=self)
 
 
 class CollegeParticipantsWindow(WorkspaceWindow):
