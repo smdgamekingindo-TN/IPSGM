@@ -92,8 +92,10 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual(outcome["student_count"], 3)
         self.assertEqual(outcome["staff_count"], 2)
         self.assertEqual(outcome["required_participants"], 5)
-        self.assertEqual(outcome["total_allocated_students"], 4)
-        self.assertEqual(outcome["remaining_students"], 1)
+        self.assertEqual(outcome["total_allocated_students"], 5)
+        self.assertEqual(outcome["remaining_students"], 0)
+        room = self.service.list_rooms()[0]
+        self.assertEqual(int(room["student_capacity"]), 5)
 
     def test_small_remainder_expands_last_room_instead_of_using_another_room(self):
         self.add_students(154)
@@ -214,7 +216,12 @@ class RoomAllocationServiceTests(unittest.TestCase):
             int(row["room_id"]): int(row["allocated_students"])
             for row in rows if int(row["participant_college_id"]) == second_college
         }
-        self.assertEqual(first_college_rooms, {first_room: 5, second_room: 3})
+        self.assertEqual(first_college_rooms, {first_room: 8})
+        first_room_capacity = next(
+            int(row["student_capacity"]) for row in self.service.list_rooms()
+            if int(row["id"]) == first_room
+        )
+        self.assertEqual(first_room_capacity, 8)
         self.assertEqual(second_college_rooms, {})
         self.assertEqual(
             len({int(row["participant_college_id"]) for row in rows if int(row["room_id"]) == first_room}),
@@ -281,7 +288,12 @@ class RoomAllocationServiceTests(unittest.TestCase):
             competition_level="Regional",
         )
         self.assertEqual(first["total_allocated_students"], 6)
-        self.assertEqual(len(self.service.list_allocations(competition_level="Regional")), 2)
+        self.assertEqual(len(self.service.list_allocations(competition_level="Regional")), 1)
+        first_room_capacity = next(
+            int(row["student_capacity"]) for row in self.service.list_rooms()
+            if int(row["id"]) == first_room
+        )
+        self.assertEqual(first_room_capacity, 6)
 
         refreshed = self.service.reallocate_college(
             host_college_id=self.college_id,
@@ -291,8 +303,8 @@ class RoomAllocationServiceTests(unittest.TestCase):
         rows = self.service.list_allocations(competition_level="Regional")
         self.assertEqual(refreshed["total_allocated_students"], 6)
         self.assertEqual(sum(int(row["allocated_students"]) for row in rows), 6)
-        self.assertEqual(len(rows), 2)
-        self.assertEqual({int(row["room_id"]) for row in rows}, {first_room, second_room})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual({int(row["room_id"]) for row in rows}, {first_room})
 
     def test_partial_allocation_is_kept_and_remaining_students_are_reported(self):
         self.add_students(12)
@@ -308,20 +320,21 @@ class RoomAllocationServiceTests(unittest.TestCase):
             competition_level="Regional",
         )
         self.assertEqual(outcome["required_students"], 12)
-        self.assertEqual(outcome["allocated_students"], 9)
-        self.assertEqual(outcome["total_allocated_students"], 9)
-        self.assertEqual(outcome["remaining_students"], 3)
+        self.assertEqual(outcome["allocated_students"], 12)
+        self.assertEqual(outcome["total_allocated_students"], 12)
+        self.assertEqual(outcome["remaining_students"], 0)
         self.assertEqual(len(self.service.list_allocations()), 2)
-
-        self.service.create_room(
-            host_college_id=self.college_id, room_number="R-03", student_capacity=5
+        expanded_room = next(
+            row for row in self.service.list_rooms() if row["room_number"] == "R-02"
         )
+        self.assertEqual(int(expanded_room["student_capacity"]), 7)
+
         next_outcome = self.service.allocate_college(
             host_college_id=self.college_id,
             participant_college_id=self.other_college_id,
             competition_level="Regional",
         )
-        self.assertEqual(next_outcome["allocated_students"], 3)
+        self.assertEqual(next_outcome["allocated_students"], 0)
         self.assertEqual(next_outcome["remaining_students"], 0)
         self.assertEqual(next_outcome["total_allocated_students"], 12)
 
