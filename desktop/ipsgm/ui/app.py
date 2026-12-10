@@ -10,7 +10,7 @@ except ImportError:
     ctk = None
 
 from ipsgm.services.college_service import CollegeService
-from ipsgm.ui.management_windows import FeeSummaryWindow, PaymentManagementWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow, ChestNumberAllocatorWindow
+from ipsgm.ui.management_windows import FeeSummaryWindow, PaymentManagementWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow, ChestNumberAllocatorWindow, CollegeParticipantsWindow
 from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
@@ -140,8 +140,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.college_stat = self._stat_card(cards, "COLLEGES", "0", 0)
         self.student_stat = self._stat_card(cards, "STUDENTS", "0", 1)
         self.staff_stat = self._stat_card(cards, "STAFF", "0", 2)
-        self.assignment_stat = self._stat_card(cards, "STUDENT CHEST NUMBERS ALLOCATED", "0", 3)
-        self.result_stat = self._stat_card(cards, "STAFF CHEST NUMBERS ALLOCATED", "0", 4)
+        self.assignment_stat = self._stat_card(cards, "SPORTS STUDENT CHEST NUMBERS", "0", 3)
 
         body = ctk.CTkFrame(content, fg_color="transparent")
         self.dashboard_body = body
@@ -168,12 +167,12 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
-        columns = ("code", "name", "district", "strength", "rooms", "contact", "phone")
+        columns = ("code", "name", "strength", "rooms", "contact", "phone")
         self.table = ttk.Treeview(table_frame, columns=columns, show="headings",
                                   height=12)
         headings = {
             "code": ("Code", 85), "name": ("College", 220),
-            "district": ("District", 120), "strength": ("Imported Strength (Students + Staff)", 245),
+            "strength": ("Imported Strength (Students + Staff)", 245),
             "rooms": ("Allocated Room Numbers", 210),
             "contact": ("Coordinator", 140), "phone": ("Phone", 115),
         }
@@ -191,6 +190,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         vertical.grid(row=0, column=1, sticky="ns", padx=(0, 7), pady=(7, 0))
         horizontal.grid(row=1, column=0, sticky="ew", padx=(7, 0), pady=(0, 7))
         self.table.bind("<<TreeviewSelect>>", self.on_select)
+        self.table.bind("<Double-1>", self.open_college_participants)
 
         editor = ctk.CTkFrame(body, width=290)
         self.college_editor = editor
@@ -261,14 +261,14 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         self.search_entry.configure(width=155 if narrow else (185 if compact else 220))
         self.add_points_button.configure(width=112 if narrow else 145)
 
-        # Five cards on wide screens; a two-column grid on compact screens.
+        # Four cards on wide screens; a two-column grid on compact screens.
         for index, card in enumerate(self.stat_cards):
             card.grid_forget()
-            columns = 2 if compact else 5
+            columns = 2 if compact else 4
             row, column = divmod(index, columns)
             card.grid(row=row, column=column, sticky="ew",
                       padx=(0 if column == 0 else 7, 0), pady=4)
-        for column in range(5):
+        for column in range(4):
             self.stat_cards[0].master.grid_columnconfigure(
                 column, weight=1 if (not compact or column < 2) else 0)
 
@@ -763,15 +763,18 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             rows = self.colleges.list_colleges(query)
             with get_connection() as connection:
                 room_rows = connection.execute(
-                    """SELECT a.participant_college_id, r.room_number
+                    """SELECT a.participant_college_id, r.room_number, a.allocated_beds,
+                              r.capacity, cl.code AS level_code
                        FROM room_allocations a
                        JOIN accommodation_rooms r ON r.id=a.room_id
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE r.is_active=1
                        ORDER BY a.participant_college_id, r.room_number"""
                 ).fetchall()
                 room_names = {}
                 for item in room_rows:
                     room_names.setdefault(int(item["participant_college_id"]), [])
-                    number = str(item["room_number"])
+                    number = f'{item["room_number"]} ({item["allocated_beds"]}/{item["capacity"]}, {item["level_code"]})'
                     if number not in room_names[int(item["participant_college_id"])]:
                         room_names[int(item["participant_college_id"])].append(number)
                 allocated_rooms = {
@@ -792,7 +795,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             for row in rows:
                 student_count, staff_count = imported_strength.get(int(row["id"]), (0, 0))
                 self.table.insert("", "end", iid=str(row["id"]), values=(
-                    row["college_code"], row["name"], row["district"] or "",
+                    row["college_code"], row["name"],
                     f"{student_count} students + {staff_count} staff = {student_count + staff_count}",
                     allocated_rooms.get(int(row["id"]), "Not allocated"),
                     row["contact_person"] or "", row["contact_phone"] or "",
@@ -805,14 +808,21 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                     "SELECT COUNT(*) FROM staff_members WHERE is_active=1"
                 ).fetchone()[0]
                 assignments = connection.execute("SELECT COUNT(*) FROM event_chest_numbers WHERE chest_number IS NOT NULL AND TRIM(chest_number) != ''").fetchone()[0]
-                staff_assignments = connection.execute("SELECT COUNT(*) FROM staff_event_chest_numbers WHERE chest_number IS NOT NULL AND TRIM(chest_number) != ''").fetchone()[0]
             self.college_stat.configure(text=str(len(rows)))
             self.student_stat.configure(text=str(students))
             self.staff_stat.configure(text=str(staff))
             self.assignment_stat.configure(text=str(assignments))
-            self.result_stat.configure(text=str(staff_assignments))
         except Exception:
             messagebox.showerror("Database error", "Could not load dashboard data. Check the application log.", parent=self)
+
+    def open_college_participants(self, event=None):
+        selection = self.table.selection()
+        if not selection and event is not None:
+            row = self.table.identify_row(event.y)
+            if row:
+                selection = (row,)
+        if selection:
+            CollegeParticipantsWindow(self, int(selection[0]))
 
     def on_select(self, _event=None):
         selection = self.table.selection()
