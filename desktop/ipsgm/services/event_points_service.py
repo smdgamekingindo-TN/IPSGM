@@ -379,16 +379,25 @@ class EventPointsService:
         if event_id is not None:
             clauses.append("e.id=?")
             params.append(int(event_id))
-        sql = """SELECT c.id AS college_id, c.college_code,
-                        c.name AS college_name, SUM(rr.points) AS total_points,
-                        COUNT(rr.id) AS participant_count
-                 FROM staff_event_result_entries rr
-                 JOIN staff_event_assignments a ON a.id=rr.assignment_id
-                 JOIN staff_members s ON s.id=a.staff_id
-                 JOIN colleges c ON c.id=s.college_id
-                 JOIN staff_events e ON e.id=a.staff_event_id
-                 JOIN competition_levels cl ON cl.id=a.competition_level_id
-                 WHERE """ + " AND ".join(clauses) + """
+        sql = """SELECT c.id AS college_id, c.college_code, c.name AS college_name,
+                        SUM(scored.event_points) AS total_points,
+                        SUM(scored.participant_count) AS participant_count
+                 FROM (
+                     SELECT c.id AS college_id, e.id AS event_id,
+                            CASE WHEN COALESCE(l.max_on_field, 1) > 2
+                                 THEN MAX(rr.points) ELSE SUM(rr.points) END AS event_points,
+                            COUNT(rr.id) AS participant_count
+                     FROM staff_event_result_entries rr
+                     JOIN staff_event_assignments a ON a.id=rr.assignment_id
+                     JOIN staff_members s ON s.id=a.staff_id
+                     JOIN colleges c ON c.id=s.college_id
+                     JOIN staff_events e ON e.id=a.staff_event_id
+                     JOIN competition_levels cl ON cl.id=a.competition_level_id
+                     LEFT JOIN staff_event_participation_limits l ON l.staff_event_id=e.id
+                     WHERE """ + " AND ".join(clauses) + """
+                     GROUP BY c.id, e.id, l.max_on_field
+                 ) scored
+                 JOIN colleges c ON c.id=scored.college_id
                  GROUP BY c.id, c.college_code, c.name
                  ORDER BY total_points DESC, participant_count DESC, c.name COLLATE NOCASE"""
         return [dict(row) for row in self.connection.execute(sql, params).fetchall()]
