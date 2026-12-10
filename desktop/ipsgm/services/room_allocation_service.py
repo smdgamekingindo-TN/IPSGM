@@ -285,6 +285,7 @@ class RoomAllocationService:
                     (level, host_college_id, room_type, level, participant_college_id),
                 ).fetchall()
                 allocated_now = 0
+                last_used_room_id = None
                 for room in rooms:
                     available = max(0, int(room["available"]))
                     if not available or not remaining:
@@ -297,8 +298,48 @@ class RoomAllocationService:
                         allocated_students=amount,
                         notes=f"{room_type} allocation",
                     ))
+                    last_used_room_id = int(room["id"])
                     allocated_now += amount
                     remaining -= amount
+
+                # If fewer than 15 people remain, extend the last room already
+                # assigned to this college instead of consuming another room.
+                # The room must not be shared with another college at any level.
+                if 0 < remaining < 15 and last_used_room_id is not None:
+                    shared = self.connection.execute(
+                        """SELECT 1 FROM room_allocations
+                           WHERE room_id=? AND participant_college_id<>? LIMIT 1""",
+                        (last_used_room_id, participant_college_id),
+                    ).fetchone()
+                    if shared is None:
+                        usage_by_level = self.connection.execute(
+                            """SELECT COALESCE(MAX(room_usage), 0) FROM (
+                                   SELECT SUM(allocated_beds) AS room_usage
+                                   FROM room_allocations WHERE room_id=?
+                                   GROUP BY competition_level_id
+                               )""",
+                            (last_used_room_id,),
+                        ).fetchone()[0]
+                        expanded_capacity = max(
+                            int(usage_by_level or 0) + remaining,
+                            int(self.connection.execute(
+                                "SELECT capacity FROM accommodation_rooms WHERE id=?",
+                                (last_used_room_id,),
+                            ).fetchone()["capacity"]),
+                        )
+                        self.connection.execute(
+                            "UPDATE accommodation_rooms SET capacity=? WHERE id=?",
+                            (expanded_capacity, last_used_room_id),
+                        )
+                        allocation_ids.append(self.allocate_room(
+                            room_id=last_used_room_id,
+                            participant_college_id=participant_college_id,
+                            competition_level=competition_level,
+                            allocated_students=remaining,
+                            notes=f"{room_type} allocation · expanded final room (<15 remainder)",
+                        ))
+                        allocated_now += remaining
+                        remaining = 0
                 allocated_now_total += allocated_now
                 if room_type == "STUDENT":
                     allocated_now_students = allocated_now
