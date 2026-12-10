@@ -1571,8 +1571,9 @@ class RoomManagementWindow(WorkspaceWindow):
             self.host_college_id = ensure_default_host_college(connection)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
-            f'{row["college_code"]} · {row["name"]}': row["id"]
+            f'{row["college_code"]} · {row["name"]}': int(row["id"])
             for row in self.colleges
+            if int(row["id"]) != self.host_college_id
         }
         self._build()
         self.refresh_allocations()
@@ -1754,10 +1755,14 @@ class RoomManagementWindow(WorkspaceWindow):
         )
 
     def allocate_college(self):
-        host_id = self.college_options.get(self.host_var.get())
+        host_id = self.host_college_id
         participant_id = self.college_options.get(self.participant_college_var.get())
         if host_id is None or participant_id is None:
-            messagebox.showwarning("Select colleges", "Select the host college and participating college.", parent=self)
+            messagebox.showwarning(
+                "Select a participating college",
+                "Select a participating college. Andhra Polytechnic, Kakinada is already set as the host.",
+                parent=self,
+            )
             return
         try:
             with get_connection() as connection:
@@ -1872,7 +1877,7 @@ class CollegeParticipantsWindow(WorkspaceWindow):
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
         self.columns = ("id", "name", "gender", "dob", "branch", "mobile", "room", "regional", "state")
         self.table = ttk.Treeview(frame, columns=self.columns, show="headings")
-        headings = {"id":("PIN / CFMS ID",145),"name":("Name",210),"gender":("Gender",85),"dob":("Date of Birth",115),"branch":("Year / Branch",130),"mobile":("Mobile",120),"room":("Room Number / Capacity",220),"regional":("Regional Payment",125),"state":("State Payment",115)}
+        headings = {"id":("PIN / CFMS ID",145),"name":("Name",210),"gender":("Gender",85),"dob":("Date of Birth",115),"branch":("Year / Branch",130),"mobile":("Mobile",120),"room":("Room Numbers",180),"regional":("Regional Payment",125),"state":("State Payment",115)}
         for key,(label,width) in headings.items():
             self.table.heading(key,text=label); self.table.column(key,width=width,minwidth=70,anchor="w")
         y=ttk.Scrollbar(frame,orient="vertical",command=self.table.yview); x=ttk.Scrollbar(frame,orient="horizontal",command=self.table.xview)
@@ -1883,8 +1888,8 @@ class CollegeParticipantsWindow(WorkspaceWindow):
     def refresh_rows(self):
         try:
             with get_connection() as connection:
-                rooms=connection.execute("""SELECT r.room_number,a.allocated_beds,r.capacity,cl.code AS level_code FROM room_allocations a JOIN accommodation_rooms r ON r.id=a.room_id JOIN competition_levels cl ON cl.id=a.competition_level_id WHERE a.participant_college_id=? AND r.is_active=1 ORDER BY r.room_number,cl.code""",(self.college_id,)).fetchall()
-                room_text=", ".join(f'{r["room_number"]} ({r["allocated_beds"]}/{r["capacity"]}, {r["level_code"]})' for r in rooms) or "Not allocated"
+                rooms=connection.execute("""SELECT DISTINCT r.room_number FROM room_allocations a JOIN accommodation_rooms r ON r.id=a.room_id WHERE a.participant_college_id=? AND r.is_active=1 ORDER BY r.room_number""",(self.college_id,)).fetchall()
+                room_text=", ".join(str(r["room_number"]) for r in rooms) or "Not allocated"
                 students=connection.execute("""SELECT pin_number AS person_code,participant_name AS full_name,gender,date_of_birth,year_or_branch AS branch,mobile,id,'STUDENT' AS kind FROM students WHERE college_id=? AND is_active=1""",(self.college_id,)).fetchall()
                 staff=connection.execute("""SELECT COALESCE(staff_code,'') AS person_code,full_name,gender,date_of_birth,'' AS branch,mobile,id,'STAFF' AS kind FROM staff_members WHERE college_id=? AND is_active=1""",(self.college_id,)).fetchall()
                 data=[]
