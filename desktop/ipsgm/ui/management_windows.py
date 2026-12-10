@@ -1383,12 +1383,14 @@ class RoomManagementWindow(WorkspaceWindow):
         allocate.pack(fill="x", padx=20, pady=(0, 8))
         self.participant_college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.level_var = tk.StringVar(value="Regional")
+        self.allocation_mode_var = tk.StringVar(value="Mixed")
         ctk.CTkLabel(
             allocate, text="Allocate active students + staff for a participating college",
             font=ctk.CTkFont(size=14, weight="bold"),
         ).grid(row=0, column=0, columnspan=4, padx=10, pady=(8, 2), sticky="w")
         ctk.CTkLabel(allocate, text="Participating college").grid(row=1, column=0, padx=8, sticky="w")
         ctk.CTkLabel(allocate, text="Competition level").grid(row=1, column=1, padx=8, sticky="w")
+        ctk.CTkLabel(allocate, text="Allocation mode").grid(row=1, column=2, padx=8, sticky="w")
         ctk.CTkOptionMenu(
             allocate, values=list(self.college_options) or ["No colleges"],
             variable=self.participant_college_var, width=300,
@@ -1397,10 +1399,14 @@ class RoomManagementWindow(WorkspaceWindow):
         ctk.CTkOptionMenu(
             allocate, values=["Regional", "State"], variable=self.level_var, width=130,
         ).grid(row=2, column=1, padx=8, pady=(2, 10), sticky="w")
+        ctk.CTkOptionMenu(
+            allocate, values=["Mixed", "Separate"], variable=self.allocation_mode_var,
+            width=130,
+        ).grid(row=2, column=2, padx=8, pady=(2, 10))
         ctk.CTkButton(
             allocate, text="Allocate Rooms Automatically",
             command=self.allocate_college, width=220,
-        ).grid(row=2, column=2, padx=8, pady=(2, 10))
+        ).grid(row=2, column=3, padx=8, pady=(2, 10))
 
         allocations_frame = ctk.CTkFrame(self)
         allocations_frame.pack(fill="both", expand=True, padx=20, pady=(0, 12))
@@ -1408,13 +1414,17 @@ class RoomManagementWindow(WorkspaceWindow):
             allocations_frame, text="College Room Assignments · Room numbers are shown for every allocation",
             font=ctk.CTkFont(size=14, weight="bold"),
         ).pack(anchor="w", padx=10, pady=(8, 4))
+        ctk.CTkButton(
+            allocations_frame, text="Export Room Allocations to Excel",
+            command=self.export_allocations, width=230,
+        ).pack(anchor="e", padx=10, pady=(0, 6))
         self.table = ttk.Treeview(
             allocations_frame,
-            columns=("room", "host", "college", "level", "allocated", "capacity"),
+            columns=("room", "type", "host", "college", "level", "allocated", "capacity"),
             show="headings", height=6,
         )
         for key, label, width in (
-            ("room", "Room Number", 130), ("host", "Host College", 220),
+            ("room", "Room Number", 110), ("type", "Room Type", 90), ("host", "Host College", 190),
             ("college", "Allocated College", 240), ("level", "Level", 90),
             ("allocated", "Allocated Participants", 150),
             ("capacity", "Total Capacity (Students + Staff)", 140),
@@ -1502,6 +1512,7 @@ class RoomManagementWindow(WorkspaceWindow):
                     host_college_id=host_id,
                     participant_college_id=participant_id,
                     competition_level=self.level_var.get(),
+                    allocation_mode=self.allocation_mode_var.get().upper(),
                 )
             messagebox.showinfo(
                 "Allocation complete",
@@ -1516,6 +1527,40 @@ class RoomManagementWindow(WorkspaceWindow):
             self.refresh_allocations()
         except Exception as exc:
             messagebox.showerror("Room allocation failed", str(exc), parent=self)
+
+    def export_allocations(self):
+        try:
+            with get_connection() as connection:
+                rows = [dict(row) for row in RoomAllocationService(connection).list_allocations()]
+            if not rows:
+                messagebox.showinfo("Nothing to export", "No room allocations are recorded.", parent=self)
+                return
+            path = filedialog.asksaveasfilename(
+                parent=self, defaultextension=".xlsx",
+                filetypes=[("Excel workbook", "*.xlsx")],
+                initialfile="IPSGM_Room_Allocations.xlsx")
+            if not path:
+                return
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Room Allocations"
+            sheet.append(["Room", "Room Type", "Host College", "Participant College",
+                          "College Code", "Competition Level", "Allocated People",
+                          "Room Capacity", "Stay Days", "Notes"])
+            for row in rows:
+                sheet.append([row["room_number"], row["room_type"], row["host_college"],
+                    row["participant_college"], row["college_code"], row["competition_level"],
+                    row["allocated_students"], row["student_capacity"], row["stay_days"], row["notes"]])
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for column in sheet.columns:
+                letter = column[0].column_letter
+                sheet.column_dimensions[letter].width = min(
+                    42, max(12, max(len(str(cell.value or "")) for cell in column) + 2))
+            workbook.save(path)
+            messagebox.showinfo("Export complete", f"Room allocations exported to:\n{path}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self)
 
     def refresh_allocations(self):
         try:
@@ -1537,7 +1582,7 @@ class RoomManagementWindow(WorkspaceWindow):
                 self.table.insert(
                     "", "end", iid=str(row["id"]),
                     values=(
-                        row["room_number"], row["host_college"],
+                        row["room_number"], row["room_type"], row["host_college"],
                         row["participant_college"], row["competition_level"],
                         row["allocated_students"], row["student_capacity"],
                     ),
