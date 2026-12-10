@@ -2499,6 +2499,9 @@ class EventResultsWindow(WorkspaceWindow):
             self.participant_table.column(key, width=width, minwidth=70)
         try:
             with get_connection() as connection:
+                synced_assignments = EventPointsService(connection).sync_approved_event_preferences(
+                    competition_level=self.level_var.get()
+                )
                 level_id = connection.execute(
                     "SELECT id FROM competition_levels WHERE code=?",
                     (self.level_var.get().upper(),)).fetchone()["id"]
@@ -2566,9 +2569,26 @@ class EventResultsWindow(WorkspaceWindow):
                         row["points"] if row["points"] is not None else "—")
                     self.participant_table.insert("", "end", iid=str(row["id"]), values=values)
             display_count = len(grouped) if team_mode else len(rows)
+            if display_count == 0:
+                pending = connection.execute(
+                    """SELECT COUNT(DISTINCT s.id)
+                       FROM participant_event_preferences p
+                       JOIN students s ON s.id=p.student_id
+                       WHERE p.match_status IN ('MATCHED', 'ASSIGNED')
+                         AND p.event_id=? AND s.is_active=1
+                         AND s.approval_status<>'APPROVED'
+                         AND (? IS NULL OR s.college_id=?)""",
+                    (event_id, college_id, college_id),
+                ).fetchone()[0]
+                detail = (
+                    f" · {pending} student(s) have this event selected but are not approved yet."
+                    if pending else " · No approved event assignments found for this event and level."
+                )
+            else:
+                detail = " · Select one college team to award its result to all assigned players." if team_mode else ""
             self.participant_count_label.configure(
                 text=f"{display_count} {'college team(s)' if team_mode else 'participant(s)'} loaded · {self.level_var.get()} · {self.category_var.get()}"
-                + (" · Select one college team to award its result to all assigned players." if team_mode else "")
+                + detail
             )
         except Exception as exc:
             if hasattr(self, "participant_count_label"):
