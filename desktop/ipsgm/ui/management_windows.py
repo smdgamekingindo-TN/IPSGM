@@ -2278,24 +2278,36 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         self.row_students = {}
         try:
             college_id = self.college_options.get(self.college_filter_var.get())
-            clauses = ["s.is_active=1", "e.is_active=1", "a.is_active=1", "e.sport_type='athletics'"]
+            clauses = ["s.is_active=1", "(assigned_event.id IS NOT NULL OR preferred_event.id IS NOT NULL)"]
             params = []
             if college_id is not None:
                 clauses.append("s.college_id=?")
                 params.append(college_id)
             search = self.search_entry.get().strip() if hasattr(self, "search_entry") else ""
             if search:
-                clauses.append("(s.pin_number LIKE ? OR s.participant_name LIKE ? OR c.college_code LIKE ? OR c.name LIKE ? OR e.event_name LIKE ?)")
-                params.extend([f"%{search}%"] * 5)
+                clauses.append("(s.pin_number LIKE ? OR s.participant_name LIKE ? OR c.college_code LIKE ? OR c.name LIKE ? OR assigned_event.event_name LIKE ? OR preferred_event.event_name LIKE ?)")
+                params.extend([f"%{search}%"] * 6)
             with get_connection() as connection:
                 rows = connection.execute(
                     """SELECT s.id AS student_id, s.pin_number, s.participant_name, s.approval_status,
                               s.chest_number, s.college_id, c.college_code, c.name AS college_name,
-                              GROUP_CONCAT(DISTINCT e.event_name) AS sports
+                              GROUP_CONCAT(DISTINCT COALESCE(assigned_event.event_name, preferred_event.event_name)) AS sports
                        FROM students s JOIN colleges c ON c.id=s.college_id
-                       JOIN event_assignments a ON a.student_id=s.id
-                       JOIN events e ON e.id=a.event_id
+                       LEFT JOIN event_assignments a
+                         ON a.student_id=s.id AND a.is_active=1
+                       LEFT JOIN events assigned_event
+                         ON assigned_event.id=a.event_id
+                        AND assigned_event.is_active=1
+                        AND lower(assigned_event.sport_type)='athletics'
+                       LEFT JOIN participant_event_preferences p
+                         ON p.student_id=s.id
+                        AND p.match_status IN ('MATCHED', 'ASSIGNED')
+                       LEFT JOIN events preferred_event
+                         ON preferred_event.id=p.event_id
+                        AND preferred_event.is_active=1
+                        AND lower(preferred_event.sport_type)='athletics'
                        WHERE """ + " AND ".join(clauses) + """
+                         AND (assigned_event.id IS NOT NULL OR preferred_event.id IS NOT NULL)
                        GROUP BY s.id ORDER BY c.college_code, s.participant_name COLLATE NOCASE""", params
                 ).fetchall()
                 fees = {r["charge_code"]: int(r["amount_paise"]) for r in connection.execute(
