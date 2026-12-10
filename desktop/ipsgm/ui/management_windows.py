@@ -165,7 +165,10 @@ class StudentManagementWindow(WorkspaceWindow):
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
         columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
-        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
+        self.table = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
+        self.table.heading("#0", text="")
+        self.table.column("#0", width=24, minwidth=24, stretch=False, anchor="center")
+        self._approval_images = self._build_approval_images()
         headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 130)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
@@ -507,13 +510,15 @@ class StudentManagementWindow(WorkspaceWindow):
                             target.append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
-                self.table.insert("", "end", iid=str(row["id"]), values=(
+                approval = str(row["approval_status"] or "PENDING").upper()
+                approval = approval if approval in self._approval_images else "PENDING"
+                self.table.insert("", "end", iid=str(row["id"]), image=self._approval_images[approval], values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "", row["date_of_birth"] or "",
                     row["year_or_branch"] or "", row["mobile"] or "",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("sports", [])) or "—",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("games", [])) or "—",
-                    self._approval_display(row["approval_status"]),
+                    approval,
                 ))
             self.count_label.configure(text=f"{len(rows)} participants")
 
@@ -521,7 +526,18 @@ class StudentManagementWindow(WorkspaceWindow):
             messagebox.showerror("Database error", str(exc), parent=self)
 
     @staticmethod
+    def _build_approval_images():
+        """Create real colored status dots; Treeview text/emoji glyphs are not reliable."""
+        images = {}
+        for status, color in (("APPROVED", "#16A34A"), ("PENDING", "#EAB308"), ("REJECTED", "#DC2626")):
+            image = tk.PhotoImage(width=14, height=14)
+            image.put(color, to=(2, 2, 12, 12))
+            images[status] = image
+        return images
+
+    @staticmethod
     def _approval_display(status):
+
         normalized = str(status or "PENDING").upper()
         if normalized == "APPROVED":
             return "🟩  APPROVED"
@@ -618,7 +634,10 @@ class StaffManagementWindow(WorkspaceWindow):
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
         columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "approval")
-        self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
+        self.table = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
+        self.table.heading("#0", text="")
+        self.table.column("#0", width=24, minwidth=24, stretch=False, anchor="center")
+        self._approval_images = StudentManagementWindow._build_approval_images()
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
@@ -935,12 +954,14 @@ class StaffManagementWindow(WorkspaceWindow):
                         staff_event_labels[staff_id].append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
-                self.table.insert("", "end", iid=str(row["id"]), values=(
+                approval = str(row["approval_status"] or "PENDING").upper()
+                approval = approval if approval in self._approval_images else "PENDING"
+                self.table.insert("", "end", iid=str(row["id"]), image=self._approval_images[approval], values=(
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
-                    StudentManagementWindow._approval_display(row["approval_status"]),
+                    approval,
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
         except Exception as exc:
@@ -1572,6 +1593,10 @@ class RoomManagementWindow(WorkspaceWindow):
                 if int(row["id"]) != self.host_college_id
             },
         }
+        # Keep the bulk-allocation choice explicit and first in the selector.
+        self.college_option_values = ["All Colleges"] + [
+            name for name in self.college_options if name != "All Colleges"
+        ]
         self._build()
         self.refresh_allocations()
 
@@ -1636,7 +1661,7 @@ class RoomManagementWindow(WorkspaceWindow):
 
         allocate = ctk.CTkFrame(self, border_width=1)
         allocate.pack(fill="x", padx=20, pady=(0, 8))
-        self.participant_college_var = tk.StringVar(value=next(iter(self.college_options), ""))
+        self.participant_college_var = tk.StringVar(value="All Colleges")
         self.level_var = tk.StringVar(value="Regional")
         self.allocation_mode_var = tk.StringVar(value="Mixed")
         ctk.CTkLabel(
@@ -1647,7 +1672,7 @@ class RoomManagementWindow(WorkspaceWindow):
         ctk.CTkLabel(allocate, text="Competition level").grid(row=1, column=1, padx=8, sticky="w")
         ctk.CTkLabel(allocate, text="Allocation mode").grid(row=1, column=2, padx=8, sticky="w")
         ctk.CTkOptionMenu(
-            allocate, values=list(self.college_options) or ["No colleges"],
+            allocate, values=self.college_option_values or ["No colleges"],
             variable=self.participant_college_var, width=300,
             state="normal" if self.college_options else "disabled",
         ).grid(row=2, column=0, padx=8, pady=(2, 10), sticky="w")
