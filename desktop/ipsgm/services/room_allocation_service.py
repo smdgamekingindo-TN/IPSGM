@@ -210,8 +210,14 @@ class RoomAllocationService:
                               ),0) AS available
                        FROM accommodation_rooms r
                        WHERE r.host_college_id=? AND r.is_active=1 AND r.room_type=?
+                         AND NOT EXISTS (
+                             SELECT 1 FROM room_allocations other
+                             WHERE other.room_id=r.id
+                               AND other.competition_level_id=?
+                               AND other.participant_college_id<>?
+                         )
                        ORDER BY r.room_number""",
-                    (level, host_college_id, room_type),
+                    (level, host_college_id, room_type, level, participant_college_id),
                 ).fetchall()
                 allocated_now = 0
                 for room in rooms:
