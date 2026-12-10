@@ -97,7 +97,7 @@ class StudentManagementWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Participant Management")
-        fit_window(self, 1280, 860, 900, 600)
+        fit_window(self, 1280, 860, 900, 600, maximize=True)
         self.college_service = CollegeService()
         self.colleges = self.college_service.list_colleges()
         self.college_lookup = {f"{row['college_code']} · {row['name']}": row["id"] for row in self.colleges}
@@ -573,7 +573,7 @@ class StaffManagementWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Faculty & Staff Management")
-        fit_window(self, 1180, 700, 760, 500)
+        fit_window(self, 1180, 700, 760, 500, maximize=True)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
@@ -934,7 +934,7 @@ class FeeSummaryWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("College Fee Summary")
-        fit_window(self, 1120, 820, 850, 620)
+        fit_window(self, 1120, 820, 850, 620, maximize=True)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
@@ -1316,7 +1316,7 @@ class PaymentManagementWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Fee Collection & Receipts")
-        fit_window(self, 1180, 760, 820, 580)
+        fit_window(self, 1180, 760, 820, 580, maximize=True)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"] for row in self.colleges
@@ -1539,7 +1539,7 @@ class RoomManagementWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Room Allocation")
-        fit_window(self, 1160, 820, 850, 620)
+        fit_window(self, 1160, 820, 850, 620, maximize=True)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {
             f'{row["college_code"]} · {row["name"]}': row["id"]
@@ -1831,7 +1831,7 @@ class CollegeParticipantsWindow(WorkspaceWindow):
             self.go_back()
             return
         self.title(f'Participants · {college["name"]}')
-        fit_window(self, 1420, 820, 900, 580)
+        fit_window(self, 1420, 820, 900, 580, maximize=True)
         ctk.CTkLabel(self, text=f'{college["college_code"]} · {college["name"]}', font=ctk.CTkFont(size=23, weight="bold")).pack(anchor="w", padx=20, pady=(16, 4))
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
@@ -1899,7 +1899,7 @@ class EventResultsWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Points Entry")
-        fit_window(self, 1480, 980, 1180, 760)
+        fit_window(self, 1480, 980, 1180, 760, maximize=True)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {"All Colleges": None}
         self.college_options.update({
@@ -2149,7 +2149,7 @@ class EventPreferenceReviewWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Imported Event Choices")
-        fit_window(self, 1160, 650, 760, 500)
+        fit_window(self, 1160, 650, 760, 500, maximize=True)
         with get_connection() as connection:
             self.events = EventService(connection).list_events()
         self.event_options = {
@@ -2229,7 +2229,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Chest Number Allocator")
-        fit_window(self, 1180, 760, 780, 520)
+        fit_window(self, 1180, 760, 780, 520, maximize=True)
         self._build()
         self.refresh_candidates()
 
@@ -2379,7 +2379,7 @@ class EventWinningsWindow(WorkspaceWindow):
     def __init__(self, master):
         super().__init__(master)
         self.title("Winnings · Live Results")
-        fit_window(self, 1500, 900, 1100, 650)
+        fit_window(self, 1500, 900, 1100, 650, maximize=True)
         self.colleges = CollegeService().list_colleges()
         self.college_options = {"All Colleges": None}
         self.college_options.update({
