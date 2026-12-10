@@ -1712,7 +1712,7 @@ class EventResultsWindow(WorkspaceWindow):
 
     def _position_label(self, row):
         if row.get("tied"):
-            return "Tie"
+            return "4th (Tie)" if row.get("place") == 4 else "Tie"
         return {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(row.get("place"), "—")
 
     def refresh_participants(self):
@@ -2163,7 +2163,7 @@ class EventWinningsWindow(WorkspaceWindow):
     @staticmethod
     def _position(row):
         if row.get("tied"):
-            return "Tie"
+            return "4th (Tie)" if row.get("place") == 4 else "Tie"
         return {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(row.get("place"), "—")
 
     def refresh_results(self, silent=False):
