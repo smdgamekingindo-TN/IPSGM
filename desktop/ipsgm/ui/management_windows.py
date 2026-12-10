@@ -2471,12 +2471,20 @@ class EventResultsWindow(WorkspaceWindow):
         if self.category_var.get() == "Sports":
             self.participant_type_var.set("Students")
             self.participant_menu.configure(values=["Students"], state="disabled")
+            self.entry_mode_var.set("Individual")
+            self.entry_mode_menu.configure(state="disabled")
         else:
             self.participant_type_var.set("Students")
             self.participant_menu.configure(values=["Students", "Staff"], state="normal")
+            self.entry_mode_menu.configure(state="normal")
         self.on_participant_type_changed()
 
     def on_participant_type_changed(self, _value=None):
+        if self.participant_type_var.get() == "Staff":
+            self.entry_mode_var.set("Individual")
+            self.entry_mode_menu.configure(state="disabled")
+        elif self.category_var.get() == "Games":
+            self.entry_mode_menu.configure(state="normal")
         options = self._filtered_event_options()
         self.event_var.set(options[0] if options else "")
         self.event_menu.configure(values=options or ["No events"], state="normal" if options else "disabled")
