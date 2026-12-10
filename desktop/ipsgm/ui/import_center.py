@@ -285,6 +285,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     gender=normalized_gender,
                     designation=str(_value(row, "designation") or "") or None,
                     mobile=str(_value(row, "mobile", "phone") or "") or None,
+                    date_of_birth=str(_value(row, "date of birth", "dob", "birth date") or "") or None,
                     staff_category=normalized_category,
                 )
                 # Staff participate in Games only. Split every comma/semicolon/newline
@@ -331,15 +332,11 @@ class ImportCenterWindow(ctk.CTkToplevel):
         host_ids = set()
         with get_connection() as connection:
             service = RoomAllocationService(connection)
+            hosts = connection.execute("SELECT id FROM colleges WHERE is_active=1 AND lower(trim(name))=lower(?)", ("Andhra Polytechnic, Kakinada",)).fetchall()
+            if len(hosts) != 1:
+                raise ValueError("Room import requires exactly one active college named Andhra Polytechnic, Kakinada.")
+            host_id = int(hosts[0]["id"])
             for row_number, row in enumerate(records, start=2):
-                code = _value(row, "host college code", "college code")
-                college_name = _value(row, "host college name", "college name", "institution name", "college")
-                college = self._college_reference(code, college_name, connection)
-                host_id = int(college["id"]) if college else None
-                if host_id is None:
-                    raise ValueError(
-                        f"Row {row_number}: Host College Name '{college_name or ''}' / Code '{code or ''}' "
-                        "is not an active college.")
                 number = _value(row, "room number", "room")
                 capacity = _value(row, "room limit", "capacity", "room capacity")
                 if not number or capacity is None:
@@ -379,6 +376,8 @@ class ImportCenterWindow(ctk.CTkToplevel):
             ).fetchall()
             allocation_summary = []
             for college in colleges:
+                if int(college["id"]) == host_id:
+                    continue
                 if int(college["students"]) + int(college["staff"]) == 0:
                     continue
                 outcome = None
