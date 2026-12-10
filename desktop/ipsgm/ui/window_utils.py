@@ -9,32 +9,38 @@ _APP_ICON_IMAGE = None
 
 
 def set_app_icon(window, *, default: bool = False) -> None:
-    """Apply the bundled IPSGM icon to the current window."""
+    """Apply the IPSGM icon after Tk/CustomTkinter finishes native setup."""
     global _APP_ICON_IMAGE
-    bundle_root = Path(
-        getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2])
-    )
+    bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
     png_path = bundle_root / "assets" / "ipsgm_icon.png"
     ico_path = bundle_root / "assets" / "ipsgm_icon.ico"
 
-    # Keep a live reference: Tk drops PhotoImage icons when Python collects them.
-    try:
-        if png_path.is_file():
-            image = tk.PhotoImage(file=str(png_path))
-            window.wm_iconphoto(default, image)
-            window._ipsgm_icon_image = image
-            if default:
-                _APP_ICON_IMAGE = image
-    except Exception:
-        pass
-
-    # On Windows, set the native title-bar icon explicitly as well.
-    if sys.platform == "win32":
+    def apply_icon():
+        global _APP_ICON_IMAGE
+        if not window.winfo_exists():
+            return
         try:
-            if ico_path.is_file():
-                window.iconbitmap(str(ico_path))
+            if png_path.is_file():
+                image = tk.PhotoImage(file=str(png_path))
+                window.wm_iconphoto(default, image)
+                window._ipsgm_icon_image = image
+                if default:
+                    _APP_ICON_IMAGE = image
         except Exception:
             pass
+        if sys.platform == "win32":
+            try:
+                if ico_path.is_file():
+                    window.iconbitmap(default=str(ico_path))
+            except Exception:
+                pass
+
+    # CTk may set its own default icon during construction; apply ours after idle.
+    try:
+        window.after_idle(apply_icon)
+        window.after(350, apply_icon)
+    except Exception:
+        apply_icon()
 
 def _maximize_when_ready(window) -> None:
     """Apply maximize after the native window has been mapped by the OS."""
