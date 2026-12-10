@@ -106,7 +106,11 @@ class WorkspaceWindow(ctk.CTkToplevel):
             labels[item_id] = tk.Label(
                 table.master, text=status, bg=background, fg=foreground,
                 font=("Segoe UI", 9, "bold"), relief="flat", bd=0,
-                anchor="center",
+                anchor="center", cursor="hand2",
+            )
+            labels[item_id].bind(
+                "<Button-1>",
+                lambda _event, iid=item_id: (table.selection_set(iid), table.focus(iid)),
             )
         self._approval_cell_labels = labels
         self._approval_cell_table = table
