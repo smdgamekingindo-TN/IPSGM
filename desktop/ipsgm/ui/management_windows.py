@@ -2349,9 +2349,10 @@ class EventResultsWindow(WorkspaceWindow):
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.category_var = tk.StringVar(value="Sports")
         self.participant_type_var = tk.StringVar(value="Students")
+        self.entry_mode_var = tk.StringVar(value="Individual")
         student_events = [k for k, value in self.event_options.items() if value[0] == "STUDENT" and value[2] == "athletics"]
         self.event_var = tk.StringVar(value=next(iter(student_events), ""))
-        for col, label in enumerate(("Level", "Category", "College", "Participant", "Event")):
+        for col, label in enumerate(("Level", "Category", "College", "Participant", "Event", "Scoring mode")):
             ctk.CTkLabel(selectors, text=label).grid(row=0, column=col, padx=8, pady=(10, 2), sticky="w")
         ctk.CTkOptionMenu(selectors, values=["Regional", "State"], variable=self.level_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results())).grid(row=1, column=0, padx=8, pady=(0, 10), sticky="w")
@@ -2374,6 +2375,11 @@ class EventResultsWindow(WorkspaceWindow):
             variable=self.event_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=270)
         self.event_menu.grid(row=1, column=4, padx=8, pady=(0, 10), sticky="w")
+        self.entry_mode_menu = ctk.CTkOptionMenu(
+            selectors, values=["Individual", "Team"], variable=self.entry_mode_var,
+            command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=120,
+        )
+        self.entry_mode_menu.grid(row=1, column=5, padx=8, pady=(0, 10), sticky="w")
 
         entry = ctk.CTkFrame(self, fg_color="transparent")
         entry.pack(fill="both", expand=True, padx=20, pady=(0, 8))
@@ -2418,6 +2424,8 @@ class EventResultsWindow(WorkspaceWindow):
             text_color=("gray35", "gray70")).pack(side="left", padx=8)
         ctk.CTkButton(controls, text="Save Position & Points",
             command=self.save_positions, width=190).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(controls, text="View Team Members",
+            command=self.view_selected_team_members, width=165).pack(side="right", padx=(8, 0))
         ctk.CTkButton(controls, text="Winnings & Export",
             command=self.open_winnings, width=170).pack(side="right")
 
@@ -2490,7 +2498,10 @@ class EventResultsWindow(WorkspaceWindow):
             return
         kind, event_id, sport_type = option
         show_chest = kind == "STUDENT" and str(sport_type).casefold() == "athletics"
-        team_mode = False
+        team_mode = (
+            kind == "STUDENT" and str(sport_type).casefold() == "games"
+            and self.entry_mode_var.get() == "Team"
+        )
         visible_columns = (("chest",) if show_chest else ()) + ("pin", "name", "college", "position", "points")
         self.participant_table.configure(columns=visible_columns)
         for key in visible_columns:
@@ -2505,12 +2516,6 @@ class EventResultsWindow(WorkspaceWindow):
                 level_id = connection.execute(
                     "SELECT id FROM competition_levels WHERE code=?",
                     (self.level_var.get().upper(),)).fetchone()["id"]
-                if kind == "STUDENT" and str(sport_type).casefold() == "games":
-                    limit = connection.execute(
-                        "SELECT max_on_field FROM event_participation_limits WHERE event_id=?",
-                        (event_id,),
-                    ).fetchone()
-                    team_mode = bool(limit and int(limit["max_on_field"]) > 1)
                 if kind == "STAFF":
                     rows = connection.execute(
                         """SELECT a.id, s.staff_code AS pin_number,
@@ -2540,6 +2545,7 @@ class EventResultsWindow(WorkspaceWindow):
                         (event_id, level_id, college_id, college_id)).fetchall()
             self.participant_table.delete(*self.participant_table.get_children())
             self.team_assignment_map = {}
+            self.participant_team_members_map = {}
             if team_mode:
                 grouped = {}
                 for row in rows:
@@ -2552,6 +2558,7 @@ class EventResultsWindow(WorkspaceWindow):
                     points = next(iter(point_values)) if len(point_values) == 1 else (max((p for p in point_values if p is not None), default=None))
                     iid = f"TEAM_{college_id_value}"
                     self.team_assignment_map[iid] = [int(member["id"]) for member in members]
+                    self.participant_team_members_map[iid] = members
                     self.participant_table.insert("", "end", iid=iid, values=(
                         "—", f"TEAM · {len(members)} players", 
                         f'{first["college_code"]} · {first["college_name"]}',
@@ -2633,6 +2640,48 @@ class EventResultsWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Position not saved", str(exc), parent=self)
 
+    def view_selected_team_members(self):
+        """Show the player names behind a selected team row."""
+        members = None
+        participant_selection = self.participant_table.selection()
+        if participant_selection:
+            members = getattr(self, "participant_team_members_map", {}).get(participant_selection[0])
+        if members is None:
+            result_selection = self.results_table.selection()
+            if result_selection:
+                members = getattr(self, "result_team_members_map", {}).get(result_selection[0])
+        if not members:
+            messagebox.showinfo(
+                "Select a team",
+                "Select a TEAM row in the participant list or recorded winners first.",
+                parent=self,
+            )
+            return
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Team Members")
+        fit_window(dialog, 720, 460, 520, 340)
+        dialog.transient(self)
+        dialog.grab_set()
+        first = members[0]
+        ctk.CTkLabel(
+            dialog,
+            text=f'{first["college_code"]} · {first["college_name"]}',
+            font=ctk.CTkFont(size=18, weight="bold"),
+        ).pack(anchor="w", padx=16, pady=(14, 8))
+        table = ttk.Treeview(dialog, columns=("pin", "name", "chest"), show="headings")
+        for key, label, width in (
+            ("pin", "PIN", 180), ("name", "Player name", 300), ("chest", "Chest No.", 110),
+        ):
+            table.heading(key, text=label)
+            table.column(key, width=width, minwidth=80)
+        for member in members:
+            table.insert("", "end", values=(
+                member.get("pin_number") or "—",
+                member.get("participant_name") or "—",
+                member.get("chest_number") or "—",
+            ))
+        table.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+
     def _auto_refresh_results(self):
         if not self.winfo_exists():
             return
@@ -2656,16 +2705,39 @@ class EventResultsWindow(WorkspaceWindow):
                     if kind == "STAFF" else service.list_event_results(
                     competition_level=self.level_var.get(), event_id=event_id, college_id=college_id))
             self.results_table.delete(*self.results_table.get_children())
-            if not rows:
+            self.result_team_members_map = {}
+            team_view = (
+                kind == "STUDENT" and str(_sport_type).casefold() == "games"
+                and self.entry_mode_var.get() == "Team"
+            )
+            if team_view:
+                grouped = {}
+                for row in rows:
+                    key = (int(row["college_id"]), row.get("place"), row.get("tied"),
+                           row["event_id"], row["points"])
+                    grouped.setdefault(key, []).append(row)
+                display_rows = []
+                for index, members in enumerate(grouped.values()):
+                    first = dict(members[0])
+                    first["participant_name"] = f"TEAM · {len(members)} players"
+                    first["points"] = max(int(member["points"] or 0) for member in members)
+                    display_id = f"RESULT_TEAM_{index}_{first['college_id']}"
+                    self.result_team_members_map[display_id] = members
+                    display_rows.append((display_id, first))
+            else:
+                display_rows = [(str(row["id"]), row) for row in rows]
+            if not display_rows:
                 self.results_table.insert(
                     "", "end", values=("—", "No results recorded yet", "—", "—", "—")
                 )
-            for row in rows:
-                self.results_table.insert("", "end", iid=str(row["id"]), values=(
+            for display_id, row in display_rows:
+                self.results_table.insert("", "end", iid=display_id, values=(
                     self._position_label(row), row["participant_name"],
                     f'{row["college_code"]} · {row["college_name"]}',
                     row["event_name"], row["points"]))
-            self.results_count_label.configure(text=f"{len(rows)} recorded result(s)")
+            self.results_count_label.configure(
+                text=f"{len(display_rows)} {'team result(s)' if team_view else 'recorded result(s)'}"
+            )
         except Exception as exc:
             if hasattr(self, "results_count_label"):
                 self.results_count_label.configure(text="Could not load results; see error details.")
