@@ -372,8 +372,9 @@ class StudentManagementWindow(WorkspaceWindow):
                 event_labels = {}
                 for assignment in assignments:
                     bucket = "sports" if str(assignment["sport_type"]).casefold() == "athletics" else "games"
-                    event_labels.setdefault(int(assignment["student_id"]), {"sports": [], "games": []})[bucket].append(
-                        f'{assignment["event_name"]} ({assignment["level_code"]})')
+                    target = event_labels.setdefault(int(assignment["student_id"]), {"sports": [], "games": []})[bucket]
+                    if assignment["event_name"] not in target:
+                        target.append(assignment["event_name"])
                 preferences = connection.execute(
                     """SELECT p.student_id, p.source_event_name, p.match_status,
                               e.event_name, e.sport_type
@@ -388,8 +389,10 @@ class StudentManagementWindow(WorkspaceWindow):
                     if preference["match_status"] == "UNMATCHED":
                         label += " [UNMATCHED]"
                     target = event_labels.setdefault(sid, {"sports": [], "games": []})[bucket]
-                    if label and label not in target:
-                        target.append(label)
+                    if label:
+                        label = label.replace(" [UNMATCHED]", "").strip()
+                        if label not in target:
+                            target.append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
@@ -494,13 +497,13 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "chests", "approval")
+        columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("name", "Staff name", 200), ("college", "College", 260),
             ("gender", "Gender", 90), ("category", "Staff category", 180),
             ("designation", "Designation", 160), ("mobile", "Mobile", 130),
-            ("games", "Games", 220), ("chests", "Chest Numbers", 230), ("approval", "Approval", 110),
+            ("games", "Games", 280), ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -670,22 +673,16 @@ class StaffManagementWindow(WorkspaceWindow):
                 rows = StaffService(connection).list_staff(
                     college_id=college_id, search=self.staff_search_entry.get())
                 assignments = connection.execute(
-                    """SELECT a.staff_id, e.event_name, cl.code AS level_code,
-                              cn.chest_number
+                    """SELECT DISTINCT a.staff_id, e.event_name
                        FROM staff_event_assignments a JOIN staff_events e ON e.id=a.staff_event_id
-                       JOIN competition_levels cl ON cl.id=a.competition_level_id
-                       LEFT JOIN staff_event_chest_numbers cn ON cn.assignment_id=a.id
                        ORDER BY e.event_name"""
                 ).fetchall()
                 staff_event_labels = {}
-                staff_chest_labels = {}
                 for assignment in assignments:
                     staff_id = int(assignment["staff_id"])
-                    staff_event_labels.setdefault(staff_id, []).append(
-                        f'{assignment["event_name"]} ({assignment["level_code"]})')
-                    if assignment["chest_number"]:
-                        staff_chest_labels.setdefault(staff_id, []).append(
-                            f'{assignment["event_name"]}: {assignment["chest_number"]}')
+                    label = assignment["event_name"]
+                    if label not in staff_event_labels.setdefault(staff_id, []):
+                        staff_event_labels[staff_id].append(label)
             self.table.delete(*self.table.get_children())
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
@@ -693,7 +690,6 @@ class StaffManagementWindow(WorkspaceWindow):
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
-                    ", ".join(staff_chest_labels.get(int(row["id"]), [])) or "—",
                     row["approval_status"],
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
@@ -1319,6 +1315,8 @@ class RoomManagementWindow(WorkspaceWindow):
             f'{row["college_code"]} · {row["name"]}': row["id"]
             for row in self.colleges
         }
+        host_matches = [row for row in self.colleges if " ".join(str(row["name"]).split()).casefold() == "andhra polytechnic, kakinada".casefold()]
+        self.host_college_id = int(host_matches[0]["id"]) if len(host_matches) == 1 else None
         self._build()
         self.refresh_allocations()
 
@@ -1330,7 +1328,6 @@ class RoomManagementWindow(WorkspaceWindow):
 
         room_form = ctk.CTkFrame(self, border_width=1)
         room_form.pack(fill="x", padx=20, pady=(6, 8))
-        self.host_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.room_number_entry = ctk.CTkEntry(room_form, placeholder_text="Room number", width=170)
         self.capacity_entry = ctk.CTkEntry(room_form, placeholder_text="Total participant capacity", width=130)
         ctk.CTkLabel(room_form, text="Add room to host college").grid(
@@ -1339,10 +1336,9 @@ class RoomManagementWindow(WorkspaceWindow):
         ctk.CTkLabel(room_form, text="Host college").grid(row=1, column=0, padx=8, sticky="w")
         ctk.CTkLabel(room_form, text="Room number").grid(row=1, column=1, padx=8, sticky="w")
         ctk.CTkLabel(room_form, text="Total Capacity (Students + Staff)").grid(row=1, column=2, padx=8, sticky="w")
-        ctk.CTkOptionMenu(
-            room_form, values=list(self.college_options) or ["No colleges"],
-            variable=self.host_var, width=280,
-            state="normal" if self.college_options else "disabled",
+        ctk.CTkLabel(
+            room_form, text="Andhra Polytechnic, Kakinada", width=280,
+            anchor="w", font=ctk.CTkFont(weight="bold"),
         ).grid(row=2, column=0, padx=8, pady=(2, 10), sticky="w")
         self.room_number_entry.grid(row=2, column=1, padx=8, pady=(2, 10), sticky="w")
         self.capacity_entry.grid(row=2, column=2, padx=8, pady=(2, 10), sticky="w")
@@ -1438,9 +1434,9 @@ class RoomManagementWindow(WorkspaceWindow):
         _add_horizontal_scrollbar(self.table, allocations_frame)
 
     def add_room(self):
-        host_id = self.college_options.get(self.host_var.get())
+        host_id = self.host_college_id
         if host_id is None:
-            messagebox.showwarning("Select host college", "Select the college that owns these rooms.", parent=self)
+            messagebox.showerror("Host college not found", "Add exactly one active college named Andhra Polytechnic, Kakinada before creating room inventory.", parent=self)
             return
         try:
             with get_connection() as connection:
@@ -1592,6 +1588,81 @@ class RoomManagementWindow(WorkspaceWindow):
             messagebox.showerror("Room list failed", str(exc), parent=self)
 
 
+
+class CollegeParticipantsWindow(WorkspaceWindow):
+    """Combined searchable student/staff roster for a participating college."""
+    def __init__(self, master, college_id: int):
+        super().__init__(master)
+        self.college_id = int(college_id)
+        with get_connection() as connection:
+            college = connection.execute("SELECT college_code, name FROM colleges WHERE id=?", (self.college_id,)).fetchone()
+        if college is None:
+            messagebox.showerror("College not found", "Refresh the college list and try again.", parent=self)
+            self.go_back()
+            return
+        self.title(f'Participants · {college["name"]}')
+        fit_window(self, 1420, 820, 900, 580)
+        ctk.CTkLabel(self, text=f'{college["college_code"]} · {college["name"]}', font=ctk.CTkFont(size=23, weight="bold")).pack(anchor="w", padx=20, pady=(16, 4))
+        toolbar = ctk.CTkFrame(self, fg_color="transparent")
+        toolbar.pack(fill="x", padx=20, pady=(0, 8))
+        self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search ID, name, gender, DOB, branch, mobile, room or payment", width=520)
+        self.search_entry.pack(side="left", padx=(0, 8))
+        self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_rows())
+        ctk.CTkButton(toolbar, text="Export Excel", command=self.export_excel, width=130).pack(side="left")
+        self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
+        self.count_label.pack(side="right")
+        frame = ctk.CTkFrame(self)
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        self.columns = ("id", "name", "gender", "dob", "branch", "mobile", "room", "regional", "state")
+        self.table = ttk.Treeview(frame, columns=self.columns, show="headings")
+        headings = {"id":("PIN / CFMS ID",145),"name":("Name",210),"gender":("Gender",85),"dob":("Date of Birth",115),"branch":("Year / Branch",130),"mobile":("Mobile",120),"room":("Room Number / Capacity",220),"regional":("Regional Payment",125),"state":("State Payment",115)}
+        for key,(label,width) in headings.items():
+            self.table.heading(key,text=label); self.table.column(key,width=width,minwidth=70,anchor="w")
+        y=ttk.Scrollbar(frame,orient="vertical",command=self.table.yview); x=ttk.Scrollbar(frame,orient="horizontal",command=self.table.xview)
+        self.table.configure(yscrollcommand=y.set,xscrollcommand=x.set)
+        self.table.pack(side="top",fill="both",expand=True,padx=(8,0),pady=(8,0)); y.pack(side="right",fill="y",padx=(0,8),pady=(8,0)); x.pack(side="bottom",fill="x",padx=8,pady=(0,8))
+        self.refresh_rows()
+
+    def refresh_rows(self):
+        try:
+            with get_connection() as connection:
+                rooms=connection.execute("""SELECT r.room_number,a.allocated_beds,r.capacity,cl.code AS level_code FROM room_allocations a JOIN accommodation_rooms r ON r.id=a.room_id JOIN competition_levels cl ON cl.id=a.competition_level_id WHERE a.participant_college_id=? AND r.is_active=1 ORDER BY r.room_number,cl.code""",(self.college_id,)).fetchall()
+                room_text=", ".join(f'{r["room_number"]} ({r["allocated_beds"]}/{r["capacity"]}, {r["level_code"]})' for r in rooms) or "Not allocated"
+                students=connection.execute("""SELECT pin_number AS person_code,participant_name AS full_name,gender,date_of_birth,year_or_branch AS branch,mobile,id,'STUDENT' AS kind FROM students WHERE college_id=? AND is_active=1""",(self.college_id,)).fetchall()
+                staff=connection.execute("""SELECT COALESCE(staff_code,'') AS person_code,full_name,gender,date_of_birth,'' AS branch,mobile,id,'STAFF' AS kind FROM staff_members WHERE college_id=? AND is_active=1""",(self.college_id,)).fetchall()
+                data=[]
+                for p in list(students)+list(staff):
+                    status={}
+                    for level in ("REGIONAL","STATE"):
+                        if p["kind"]=="STUDENT":
+                            charge=f"STUDENT_{level}"; marker=f"PERSON_PAYMENT|STUDENT|{int(p['id'])}|{level}"
+                            paid=connection.execute("""SELECT COALESCE(SUM(amount_paise),0) FROM payment_records WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",(self.college_id,charge,level,marker)).fetchone()[0]
+                            fee=connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code=?",(charge,)).fetchone()
+                            status[level]="Paid" if fee and int(paid)>=int(fee["amount_paise"]) else "Unpaid"
+                        else: status[level]="—"
+                    data.append((p["person_code"] or "—",p["full_name"],p["gender"] or "—",p["date_of_birth"] or "—",p["branch"] or "—",p["mobile"] or "—",room_text,status["REGIONAL"],status["STATE"]))
+            query=self.search_entry.get().strip().casefold()
+            self.table.delete(*self.table.get_children())
+            for values in data:
+                if query and query not in " ".join(str(v) for v in values).casefold(): continue
+                self.table.insert("","end",values=values)
+            self.count_label.configure(text=f"{len(self.table.get_children())} shown · {len(data)} total")
+        except Exception as exc: messagebox.showerror("Participant list failed",str(exc),parent=self)
+
+    def export_excel(self):
+        path=filedialog.asksaveasfilename(parent=self,title="Export college participants",defaultextension=".xlsx",filetypes=[("Excel workbook","*.xlsx")],initialfile="college-participants.xlsx")
+        if not path:return
+        try:
+            workbook=Workbook(); sheet=workbook.active; sheet.title="Participants"
+            sheet.append([self.table.heading(c,"text") for c in self.columns])
+            for item in self.table.get_children(): sheet.append(list(self.table.item(item,"values")))
+            sheet.freeze_panes="A2"; sheet.auto_filter.ref=sheet.dimensions
+            for col in sheet.columns:
+                letter=col[0].column_letter; sheet.column_dimensions[letter].width=min(34,max(12,max(len(str(c.value or "")) for c in col)+2))
+            workbook.save(path); messagebox.showinfo("Export complete",f"Exported {len(self.table.get_children())} rows.",parent=self)
+        except Exception as exc: messagebox.showerror("Excel export failed",str(exc),parent=self)
+
+
 class EventResultsWindow(WorkspaceWindow):
     """Enter official finishing positions for individual and team events."""
 
@@ -1656,12 +1727,15 @@ class EventResultsWindow(WorkspaceWindow):
             font=ctk.CTkFont(size=15, weight="bold"), wraplength=1100
         ).pack(anchor="w", padx=12, pady=(8, 6))
         self.participant_table = ttk.Treeview(
-            entry, columns=("chest", "pin", "name", "college", "position", "points"),
+            entry, columns=("pin", "name", "college", "position", "points"),
             show="headings", selectmode="extended", height=9)
-        for key, label, width in (
-            ("chest", "Chest No.", 130), ("pin", "PIN / CFMS ID", 150),
-            ("name", "Participant Name", 260), ("college", "College", 250),
-            ("position", "Position", 110), ("points", "Points", 80)):
+        self._participant_column_specs = {
+            "chest": ("Chest No.", 110), "pin": ("PIN / CFMS ID", 150),
+            "name": ("Participant Name", 260), "college": ("College", 250),
+            "position": ("Position", 110), "points": ("Points", 80),
+        }
+        for key in ("pin", "name", "college", "position", "points"):
+            label, width = self._participant_column_specs[key]
             self.participant_table.heading(key, text=label)
             self.participant_table.column(key, width=width, minwidth=70)
         self.participant_table.pack(fill="both", expand=True, padx=12, pady=(0, 8))
@@ -1721,7 +1795,14 @@ class EventResultsWindow(WorkspaceWindow):
         if option is None:
             self.participant_table.delete(*self.participant_table.get_children())
             return
-        kind, event_id, _sport_type = option
+        kind, event_id, sport_type = option
+        show_chest = kind == "STUDENT" and str(sport_type).casefold() == "athletics"
+        visible_columns = (("chest",) if show_chest else ()) + ("pin", "name", "college", "position", "points")
+        self.participant_table.configure(columns=visible_columns)
+        for key in visible_columns:
+            label, width = self._participant_column_specs[key]
+            self.participant_table.heading(key, text=label)
+            self.participant_table.column(key, width=width, minwidth=70)
         try:
             with get_connection() as connection:
                 level_id = connection.execute(
@@ -1729,13 +1810,12 @@ class EventResultsWindow(WorkspaceWindow):
                     (self.level_var.get().upper(),)).fetchone()["id"]
                 if kind == "STAFF":
                     rows = connection.execute(
-                        """SELECT a.id, cn.chest_number, s.staff_code AS pin_number,
+                        """SELECT a.id, s.staff_code AS pin_number,
                                   s.full_name AS participant_name, c.college_code,
                                   c.name AS college_name, rr.points, rr.place, rr.tied
                            FROM staff_event_assignments a
                            JOIN staff_members s ON s.id=a.staff_id
                            JOIN colleges c ON c.id=s.college_id
-                           LEFT JOIN staff_event_chest_numbers cn ON cn.assignment_id=a.id
                            LEFT JOIN staff_event_result_entries rr ON rr.assignment_id=a.id
                            WHERE a.staff_event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?) AND s.is_active=1
@@ -1758,11 +1838,14 @@ class EventResultsWindow(WorkspaceWindow):
             self.participant_table.delete(*self.participant_table.get_children())
             for row in rows:
                 position = self._position_label(dict(row))
-                self.participant_table.insert("", "end", iid=str(row["id"]), values=(
-                    row["chest_number"] or "—", row["pin_number"] or "—",
-                    row["participant_name"],
-                    f'{row["college_code"]} · {row["college_name"]}',
-                    position, row["points"] if row["points"] is not None else "—"))
+                values = (
+                    row["chest_number"] or "—", row["pin_number"] or "—", row["participant_name"],
+                    f'{row["college_code"]} · {row["college_name"]}', position,
+                    row["points"] if row["points"] is not None else "—") if show_chest else (
+                    row["pin_number"] or "—", row["participant_name"],
+                    f'{row["college_code"]} · {row["college_name"]}', position,
+                    row["points"] if row["points"] is not None else "—")
+                self.participant_table.insert("", "end", iid=str(row["id"]), values=values)
         except Exception as exc:
             messagebox.showerror("Participant list failed", str(exc), parent=self)
 
@@ -1930,6 +2013,9 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
         self.colleges = CollegeService().list_colleges()
         self.college_options = {f'{r["college_code"]} · {r["name"]}': int(r["id"]) for r in self.colleges}
         self.college_filter_var = tk.StringVar(value="All Colleges")
+        self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search PIN, name, college or sport", width=280)
+        self.search_entry.pack(side="left", padx=6)
+        self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_candidates())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_options], variable=self.college_filter_var,
             width=270, command=lambda _v: self.refresh_candidates()).pack(side="left", padx=6)
         ctk.CTkButton(toolbar, text="Select All Ready", command=self.select_all_eligible, width=140).pack(side="left", padx=4)
@@ -1965,6 +2051,10 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
             if college_id is not None:
                 clauses.append("s.college_id=?")
                 params.append(college_id)
+            search = self.search_entry.get().strip() if hasattr(self, "search_entry") else ""
+            if search:
+                clauses.append("(s.pin_number LIKE ? OR s.participant_name LIKE ? OR c.college_code LIKE ? OR c.name LIKE ? OR e.event_name LIKE ?)")
+                params.extend([f"%{search}%"] * 5)
             with get_connection() as connection:
                 rows = connection.execute(
                     """SELECT s.id AS student_id, s.pin_number, s.participant_name, s.approval_status,
