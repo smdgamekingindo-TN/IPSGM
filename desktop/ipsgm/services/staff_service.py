@@ -74,9 +74,14 @@ class StaffService:
                 (event_code, event_name, gender, short_code, event_code),
             )
             self.connection.execute(
+                "UPDATE staff_events SET is_active=1 WHERE event_code=?",
+                (event_code,),
+            )
+            max_on_field, max_substitutes = (11, 4) if event_name == "Cricket" else (3, 0)
+            self.connection.execute(
                 """INSERT INTO staff_event_participation_limits
                    (staff_event_id,max_on_field,max_substitutes,source_page)
-                   SELECT id,3,0,8 FROM staff_events
+                   SELECT id,?,?,8 FROM staff_events
                    WHERE event_code=? AND NOT EXISTS (
                        SELECT 1 FROM staff_event_participation_limits l
                        WHERE l.staff_event_id=staff_events.id
