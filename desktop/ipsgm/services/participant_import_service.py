@@ -28,8 +28,8 @@ class ParticipantImportService:
         "cricket": "cricket", "kabaddi": "kabaddi",
         "volleyball": "volleyball", "chess": "chess",
         "ball badminton": "ball badminton", "ballbadminton": "ball badminton",
-        "tt": "table tennis", "table tennis": "table tennis",
-        "tabletennis": "table tennis", "badminton": "badminton",
+        "tt": "table tennis singles", "table tennis": "table tennis singles",
+        "tabletennis": "table tennis singles", "badminton": "badminton singles",
         "tt singles": "table tennis singles",
         "tt doubles": "table tennis doubles",
         "badminton (singles)": "badminton singles",
@@ -79,11 +79,10 @@ class ParticipantImportService:
         seen = set()
         for item in raw:
             label = " ".join(item.split()).strip(" ,")
-            # The combined IPSGM workbook labels these racket competitions
-            # as "Singles/Doubles". The official catalogue stores them as
-            # separate events, so expand the source choice into both entries.
+            # Explicit combined labels mean both competitions. A plain
+            # generic racket-sport label is handled as Singles by the alias map.
             combined = re.fullmatch(
-                r"(table\s*tennis|badminton)(?:\s*(?:\(\s*)?(?:singles\s*(?:/|&|and)\s*doubles)\s*\)?)?",
+                r"(table\s*tennis|badminton)\s*(?:\(\s*)?singles\s*(?:/|&|and)\s*doubles\s*\)?",
                 label, flags=re.IGNORECASE,
             )
             labels = (
