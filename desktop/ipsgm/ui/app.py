@@ -24,7 +24,6 @@ from ipsgm.ui.window_utils import fit_window
 COLLEGE_FORM_FIELDS = (
     ("college_code", "College code"),
     ("name", "College name"),
-    ("district", "District"),
     ("student_strength", "Total student strength"),
     ("contact_person", "Coordinator / contact person"),
     ("contact_phone", "Contact phone"),
