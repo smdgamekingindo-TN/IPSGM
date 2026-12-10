@@ -1764,12 +1764,15 @@ class RoomManagementWindow(WorkspaceWindow):
                 with get_connection() as connection:
                     service = RoomAllocationService(connection)
                     affected = connection.execute(
-                        """SELECT DISTINCT a.participant_college_id, cl.code AS level_code,
-                                  c.name AS college_name
+                        """SELECT a.participant_college_id, cl.code AS level_code,
+                                  c.name AS college_name,
+                                  GROUP_CONCAT(DISTINCT r.room_type) AS room_types
                            FROM room_allocations a
+                           JOIN accommodation_rooms r ON r.id=a.room_id
                            JOIN competition_levels cl ON cl.id=a.competition_level_id
                            JOIN colleges c ON c.id=a.participant_college_id
                            WHERE a.room_id=?
+                           GROUP BY a.participant_college_id, cl.code, c.name
                            ORDER BY cl.code, c.name""",
                         (room_id,),
                     ).fetchall()
@@ -1790,10 +1793,16 @@ class RoomManagementWindow(WorkspaceWindow):
                         allow_reallocation=bool(affected),
                     )
                     for row in affected:
+                        room_types = {
+                            value.strip().upper()
+                            for value in str(row["room_types"] or "MIXED").split(",")
+                        }
+                        allocation_mode = "SEPARATE" if room_types & {"STUDENT", "STAFF"} else "MIXED"
                         service.reallocate_college(
                             host_college_id=self.host_college_id,
                             participant_college_id=int(row["participant_college_id"]),
                             competition_level=str(row["level_code"]),
+                            allocation_mode=allocation_mode,
                         )
                 dialog.destroy()
                 self.refresh_allocations()
