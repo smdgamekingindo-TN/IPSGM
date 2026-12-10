@@ -159,15 +159,14 @@ class StudentManagementWindow(WorkspaceWindow):
             toolbar, values=["Regional", "State"], variable=self.level_var,
             command=lambda _value: self.refresh_students(), width=120
         ).pack(side="left", padx=8)
-        ctk.CTkButton(toolbar, text="Check Eligibility", command=self.check_eligibility, width=145).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 participants")
         self.count_label.pack(side="right")
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
-        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "eligibility", "approval")
+        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
-        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "eligibility": ("Eligibility", 120), "approval": ("Approval", 110)}
+        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 130)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -177,6 +176,7 @@ class StudentManagementWindow(WorkspaceWindow):
         scroll.pack(side="right", fill="y", padx=(0, 8), pady=8)
         _add_horizontal_scrollbar(self.table, frame)
         self.table.bind("<<TreeviewSelect>>", self.on_student_selected)
+        self.table.bind("<Double-1>", self.show_student_eligibility_reason)
 
     def _bool_value(self, value):
         return True if value == "Yes" else False if value == "No" else None
@@ -475,21 +475,7 @@ class StudentManagementWindow(WorkspaceWindow):
             with get_connection() as connection:
                 college_id = self.college_lookup.get(self.student_filter_var.get()) if self.student_filter_var.get() != "All Colleges" else None
                 rows = StudentRepository(connection).list(college_id=college_id, search=self.search_entry.get())
-                latest_eligibility = connection.execute(
-                    """SELECT ec.student_id, ec.status
-                       FROM eligibility_checks ec
-                       JOIN competition_levels cl ON cl.id=ec.competition_level_id
-                       WHERE cl.code=? AND ec.id=(
-                           SELECT MAX(ec2.id) FROM eligibility_checks ec2
-                           WHERE ec2.student_id=ec.student_id
-                             AND ec2.competition_level_id=ec.competition_level_id
-                       )""",
-                    (self.level_var.get().upper(),),
-                ).fetchall()
-                eligibility_by_student = {
-                    int(row["student_id"]): row["status"] for row in latest_eligibility
-                }
-                assignments = connection.execute(
+remove cached eligibility query                assignments = connection.execute(
                     """SELECT a.student_id, e.event_name, e.sport_type, cl.code AS level_code
                        FROM event_assignments a JOIN events e ON e.id=a.event_id
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
@@ -527,45 +513,52 @@ class StudentManagementWindow(WorkspaceWindow):
                     row["year_or_branch"] or "", row["mobile"] or "",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("sports", [])) or "—",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("games", [])) or "—",
-                    eligibility_by_student.get(int(row["id"]), "NOT CHECKED"),
-                    row["approval_status"],
+                    self._approval_display(row["approval_status"]),
                 ))
             self.count_label.configure(text=f"{len(rows)} participants")
 
         except Exception as exc:
             messagebox.showerror("Database error", str(exc), parent=self)
 
-    def check_eligibility(self):
-        student_ids = [int(item) for item in self.table.get_children()]
-        if not student_ids:
-            messagebox.showwarning("No participants", "There are no visible participants to check.", parent=self)
+    @staticmethod
+    def _approval_display(status):
+        normalized = str(status or "PENDING").upper()
+        if normalized == "APPROVED":
+            return "🟢 APPROVED"
+        if normalized == "REJECTED":
+            return "🔴 REJECTED"
+        return "🟡 PENDING"
+
+    def show_student_eligibility_reason(self, event=None):
+        """Double-click a student to inspect the current eligibility decision."""
+        item = self.table.identify_row(event.y) if event is not None else ""
+        if not item:
             return
-        counts = {"ELIGIBLE": 0, "INELIGIBLE": 0, "NEEDS_REVIEW": 0}
-        ineligible = []
         try:
             with get_connection() as connection:
-                service = StudentService(connection)
-                repository = StudentRepository(connection)
-                for student_id in student_ids:
-                    row = repository.get(student_id)
-                    if row is None or not row["is_active"]:
-                        continue
-                    result = service.evaluate_eligibility(student_id, self.level_var.get())
-                    counts[result["status"]] = counts.get(result["status"], 0) + 1
-                    if result["status"] == "INELIGIBLE":
-                        ineligible.append(f"{row['pin_number']} · {row['participant_name']}")
-            checked = sum(counts.values())
-            summary = (
-                f"{self.level_var.get()} eligibility — {checked} checked\n"
-                f"Eligible: {counts['ELIGIBLE']}   Ineligible: {counts['INELIGIBLE']}   "
-                f"Needs review: {counts['NEEDS_REVIEW']}"
+                result = StudentService(connection).evaluate_eligibility(
+                    int(item), self.level_var.get()
+                )
+            if result.get("status") != "INELIGIBLE":
+                if result.get("status") == "NEEDS_REVIEW":
+                    details = result.get("reviews") or ["Eligibility needs manual review."]
+                    messagebox.showinfo(
+                        "Eligibility review", "\\n".join(str(value) for value in details),
+                        parent=self,
+                    )
+                else:
+                    messagebox.showinfo(
+                        "Eligible", "This student is eligible for the selected competition level.",
+                        parent=self,
+                    )
+                return
+            reasons = result.get("errors") or ["The eligibility rules marked this student ineligible, but no detailed reason was returned."]
+            messagebox.showwarning(
+                "Student is ineligible",
+                f'{self.level_var.get()} eligibility reasons:\\n\\n'
+                + "\\n".join(f"• {reason}" for reason in reasons),
+                parent=self,
             )
-            if ineligible:
-                summary += "\n\nIneligible:\n" + "\n".join(ineligible[:12])
-                if len(ineligible) > 12:
-                    summary += f"\n…and {len(ineligible) - 12} more."
-            self.refresh_students()
-            messagebox.showinfo("Eligibility summary", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Eligibility check failed", str(exc), parent=self)
 
@@ -947,7 +940,7 @@ class StaffManagementWindow(WorkspaceWindow):
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
-                    row["approval_status"],
+                    StudentManagementWindow._approval_display(row["approval_status"]),
                 ))
             self.count_label.configure(text=f"{len(rows)} staff")
         except Exception as exc:
