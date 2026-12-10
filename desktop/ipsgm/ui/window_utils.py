@@ -1,5 +1,32 @@
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+import tkinter as tk
+
+
+_APP_ICON_IMAGE = None
+
+
+def set_app_icon(window, *, default: bool = False) -> None:
+    """Apply the bundled IPSGM icon to the window and future child windows."""
+    global _APP_ICON_IMAGE
+    try:
+        bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+        png_path = bundle_root / "assets" / "ipsgm_icon.png"
+        ico_path = bundle_root / "assets" / "ipsgm_icon.ico"
+        if png_path.is_file():
+            image = tk.PhotoImage(file=str(png_path))
+            window.iconphoto(default, image)
+            window._ipsgm_icon_image = image
+            if default:
+                _APP_ICON_IMAGE = image
+        if sys.platform == "win32" and ico_path.is_file():
+            window.iconbitmap(default=str(ico_path))
+    except Exception:
+        # Icon setup must never prevent the management application from opening.
+        pass
+
 
 def _maximize_when_ready(window) -> None:
     """Apply maximize after the native window has been mapped by the OS."""
