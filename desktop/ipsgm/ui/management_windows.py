@@ -1701,7 +1701,10 @@ class EventResultsWindow(WorkspaceWindow):
 
     def on_participant_type_changed(self, _value=None):
         prefix = "STAFF · " if self.participant_type_var.get() == "Staff" else ""
-        options = [key for key in self.event_options if key.startswith(prefix)]
+        options = [
+            key for key in self.event_options
+            if key.startswith("STAFF · ") == (self.participant_type_var.get() == "Staff")
+        ]
         self.event_var.set(options[0] if options else "")
         self.event_menu.configure(values=options or ["No events"], state="normal" if options else "disabled")
         self.refresh_participants()
