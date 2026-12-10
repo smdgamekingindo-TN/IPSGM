@@ -48,7 +48,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.title(
             f"IPSGM · {DATASET_LABELS[expected_dataset]} Import"
             if expected_dataset else "IPSGM · All-in-One Excel Import")
-        fit_window(self, 1080, 780, 500, 380)
+        fit_window(self, maximize=True)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.transient(master)
 
