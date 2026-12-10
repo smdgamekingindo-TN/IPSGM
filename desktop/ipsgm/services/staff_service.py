@@ -92,7 +92,8 @@ class StaffService:
 
     def create_staff(self, *, college_id: int, full_name: str, staff_category: str,
                      gender: str | None = None, staff_code: str | None = None,
-                     designation: str | None = None, mobile: str | None = None) -> int:
+                     designation: str | None = None, mobile: str | None = None,
+                     date_of_birth: str | None = None) -> int:
         name = " ".join(str(full_name or "").split())
         category = str(staff_category or "").strip().upper()
         normalized_gender = str(gender or "").strip().title() or None
@@ -109,9 +110,9 @@ class StaffService:
             raise ValueError("Select an active college.")
         cursor = self.connection.execute(
             """INSERT INTO staff_members
-               (college_id, staff_code, full_name, gender, designation, mobile, staff_category)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (college_id, staff_code, name, normalized_gender, designation, mobile, category),
+               (college_id, staff_code, full_name, gender, designation, mobile, date_of_birth, staff_category)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (college_id, staff_code, name, normalized_gender, designation, mobile, date_of_birth, category),
         )
         return int(cursor.lastrowid)
 
