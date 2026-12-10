@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import tkinter as tk
+from openpyxl import Workbook
 from tkinter import filedialog, messagebox, ttk
 
 import customtkinter as ctk
@@ -1547,7 +1548,7 @@ class RoomManagementWindow(WorkspaceWindow):
 
 
 class EventResultsWindow(WorkspaceWindow):
-    """Enter numeric scores for student and staff event assignments."""
+    """Enter official finishing positions for individual and team events."""
 
     def __init__(self, master):
         super().__init__(master)
@@ -1563,11 +1564,13 @@ class EventResultsWindow(WorkspaceWindow):
             self.events = EventService(connection).list_events()
             self.staff_events = StaffService(connection).list_staff_events()
         self.event_options = {
-            f'{row["event_name"]} · {row["gender_category"]}': ("STUDENT", int(row["id"]))
+            f'{row["event_name"]} · {row["gender_category"]}':
+                ("STUDENT", int(row["id"]), row.get("sport_type", "games"))
             for row in self.events
         }
         self.event_options.update({
-            f'STAFF · {row["event_name"]} · {row["gender_category"]}': ("STAFF", int(row["id"]))
+            f'STAFF · {row["event_name"]} · {row["gender_category"]}':
+                ("STAFF", int(row["id"]), "games")
             for row in self.staff_events
         })
         self._build()
@@ -1576,46 +1579,77 @@ class EventResultsWindow(WorkspaceWindow):
         self.after(3000, self._auto_refresh_results)
 
     def _build(self):
-        ctk.CTkLabel(self, text="Points Entry", font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=22, pady=(18, 4))
+        ctk.CTkLabel(self, text="Position-based Points Entry",
+            font=ctk.CTkFont(size=25, weight="bold")).pack(anchor="w", padx=22, pady=(18, 4))
         selectors = ctk.CTkFrame(self)
-        selectors.pack(fill="x", padx=20, pady=(0, 12))
+        selectors.pack(fill="x", padx=20, pady=(0, 10))
         self.level_var = tk.StringVar(value="Regional")
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
         self.participant_type_var = tk.StringVar(value="Students")
-        self.event_var = tk.StringVar(value=next((k for k in self.event_options if not k.startswith("STAFF · ")), ""))
+        student_events = [k for k in self.event_options if not k.startswith("STAFF · ")]
+        self.event_var = tk.StringVar(value=next(iter(student_events), ""))
         for col, label in enumerate(("Level", "College", "Participant", "Event")):
             ctk.CTkLabel(selectors, text=label).grid(row=0, column=col, padx=8, pady=(10, 2), sticky="w")
         ctk.CTkOptionMenu(selectors, values=["Regional", "State"], variable=self.level_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results())).grid(row=1, column=0, padx=8, pady=(0, 10), sticky="w")
-        ctk.CTkOptionMenu(selectors, values=list(self.college_options) or ["No colleges"], variable=self.college_var,
-            command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=300,
-            state="normal" if self.college_options else "disabled").grid(row=1, column=1, padx=8, pady=(0, 10), sticky="w")
-        ctk.CTkOptionMenu(selectors, values=["Students", "Staff"], variable=self.participant_type_var,
-            command=self.on_participant_type_changed, width=120).grid(row=1, column=2, padx=8, pady=(0, 10), sticky="w")
-        self.event_menu = ctk.CTkOptionMenu(selectors, values=list(self.event_options), variable=self.event_var,
+        ctk.CTkOptionMenu(selectors, values=list(self.college_options),
+            variable=self.college_var,
+            command=lambda _v: (self.refresh_participants(), self.refresh_results()),
+            width=300).grid(row=1, column=1, padx=8, pady=(0, 10), sticky="w")
+        ctk.CTkOptionMenu(selectors, values=["Students", "Staff"],
+            variable=self.participant_type_var, command=self.on_participant_type_changed,
+            width=120).grid(row=1, column=2, padx=8, pady=(0, 10), sticky="w")
+        self.event_menu = ctk.CTkOptionMenu(selectors, values=student_events or ["No events"],
+            variable=self.event_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=280)
         self.event_menu.grid(row=1, column=3, padx=8, pady=(0, 10), sticky="w")
 
         entry = ctk.CTkFrame(self, fg_color="transparent")
-        entry.pack(fill="both", expand=True, padx=20, pady=18)
-        ctk.CTkLabel(entry, text="Participants in selected college (or all colleges) and event",
-            font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=12, pady=(10, 6))
-        self.participant_table = ttk.Treeview(entry, columns=("chest", "pin", "name", "score"), show="headings", height=10)
-        for key, label, width in (("chest", "Chest number", 180), ("pin", "PIN / Staff code", 170), ("name", "Name", 330), ("score", "Points", 100)):
+        entry.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+        ctk.CTkLabel(entry,
+            text="Select one participant for an individual event, or select all team members for a team event.",
+            font=ctk.CTkFont(size=15, weight="bold"), wraplength=1100
+        ).pack(anchor="w", padx=12, pady=(8, 6))
+        self.participant_table = ttk.Treeview(
+            entry, columns=("chest", "pin", "name", "college", "position", "points"),
+            show="headings", selectmode="extended", height=9)
+        for key, label, width in (
+            ("chest", "Chest No.", 130), ("pin", "PIN / CFMS ID", 150),
+            ("name", "Participant Name", 260), ("college", "College", 250),
+            ("position", "Position", 110), ("points", "Points", 80)):
             self.participant_table.heading(key, text=label)
             self.participant_table.column(key, width=width, minwidth=70)
         self.participant_table.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         _add_horizontal_scrollbar(self.participant_table, entry)
-        self.participant_table.bind("<<TreeviewSelect>>", self.on_participant_selected)
+
         controls = ctk.CTkFrame(entry, fg_color="transparent")
         controls.pack(fill="x", padx=12, pady=(0, 12))
-        self.score_entry = ctk.CTkEntry(controls, placeholder_text="Enter numeric points", width=220)
-        self.score_entry.pack(side="left", padx=(0, 8))
-        ctk.CTkButton(controls, text="Save Score", command=self.save_score, width=140).pack(side="left")
-        ctk.CTkButton(controls, text="Open Winnings · Live Results", command=self.open_winnings, width=230).pack(side="left", padx=(12, 0))
-        self.selected_assignment_id = None
-        self.selected_assignment_type = "STUDENT"
+        self.position_var = tk.StringVar(value="1st")
+        ctk.CTkLabel(controls, text="Finishing position").pack(side="left", padx=(0, 6))
+        ctk.CTkOptionMenu(controls, values=["1st", "2nd", "3rd", "Tie"],
+            variable=self.position_var, width=120).pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(controls,
+            text="Sports: 5 / 3 / 2; tie = 1 point. Games: 10 / 5 / 3; tie = 0 points.",
+            text_color=("gray35", "gray70")).pack(side="left", padx=8)
+        ctk.CTkButton(controls, text="Save Position & Points",
+            command=self.save_positions, width=190).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(controls, text="Winnings & Export",
+            command=self.open_winnings, width=170).pack(side="right")
 
+        results_frame = ctk.CTkFrame(self)
+        results_frame.pack(fill="both", expand=True, padx=20, pady=(0, 14))
+        ctk.CTkLabel(results_frame, text="Recorded winners",
+            font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=12, pady=(8, 4))
+        self.results_table = ttk.Treeview(results_frame,
+            columns=("position", "participant", "college", "event", "points"),
+            show="headings", height=6)
+        for key, label, width in (
+            ("position", "Position", 100), ("participant", "Participant / Team Member", 260),
+            ("college", "College", 300), ("event", "Event", 300), ("points", "Points", 90)):
+            self.results_table.heading(key, text=label)
+            self.results_table.column(key, width=width, minwidth=70)
+        self.results_table.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        _add_horizontal_scrollbar(self.results_table, results_frame)
 
     def open_winnings(self):
         EventWinningsWindow(self)
@@ -1628,80 +1662,92 @@ class EventResultsWindow(WorkspaceWindow):
         self.refresh_participants()
         self.refresh_results()
 
-    def on_participant_selected(self, _event=None):
-        selected = self.participant_table.selection()
-        if not selected:
-            return
-        self.selected_assignment_id = int(selected[0])
-        values = self.participant_table.item(selected[0], "values")
-        self.score_entry.delete(0, "end")
-        if values[3] != "—":
-            self.score_entry.insert(0, str(values[3]))
+    def _position_label(self, row):
+        if row.get("tied"):
+            return "Tie"
+        return {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(row.get("place"), "—")
 
     def refresh_participants(self):
-        if not hasattr(self, "participant_table"):
-            return
         option = self.event_options.get(self.event_var.get())
         college_id = self.college_options.get(self.college_var.get())
         if option is None:
             self.participant_table.delete(*self.participant_table.get_children())
             return
-        kind, event_id = option
+        kind, event_id, _sport_type = option
         try:
             with get_connection() as connection:
-                level_id = connection.execute("SELECT id FROM competition_levels WHERE code=?", (self.level_var.get().upper(),)).fetchone()["id"]
+                level_id = connection.execute(
+                    "SELECT id FROM competition_levels WHERE code=?",
+                    (self.level_var.get().upper(),)).fetchone()["id"]
                 if kind == "STAFF":
                     rows = connection.execute(
                         """SELECT a.id, cn.chest_number, s.staff_code AS pin_number,
-                                  s.full_name AS participant_name, rr.points
+                                  s.full_name AS participant_name, c.college_code,
+                                  c.name AS college_name, rr.points, rr.place, rr.tied
                            FROM staff_event_assignments a
                            JOIN staff_members s ON s.id=a.staff_id
+                           JOIN colleges c ON c.id=s.college_id
                            LEFT JOIN staff_event_chest_numbers cn ON cn.assignment_id=a.id
                            LEFT JOIN staff_event_result_entries rr ON rr.assignment_id=a.id
                            WHERE a.staff_event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?) AND s.is_active=1
-                           ORDER BY s.full_name COLLATE NOCASE""",
+                           ORDER BY c.college_code, s.full_name COLLATE NOCASE""",
                         (event_id, level_id, college_id, college_id)).fetchall()
                 else:
                     rows = connection.execute(
                         """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number,
-                                  s.pin_number, s.participant_name, rr.points
-                           FROM event_assignments a JOIN students s ON s.id=a.student_id
+                                  s.pin_number, s.participant_name, c.college_code,
+                                  c.name AS college_name, rr.points, rr.place, rr.tied
+                           FROM event_assignments a
+                           JOIN students s ON s.id=a.student_id
+                           JOIN colleges c ON c.id=s.college_id
                            LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
                            LEFT JOIN event_result_entries rr ON rr.assignment_id=a.id
                            WHERE a.event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?) AND a.is_active=1 AND s.is_active=1
-                           ORDER BY s.participant_name COLLATE NOCASE""",
+                           ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                         (event_id, level_id, college_id, college_id)).fetchall()
             self.participant_table.delete(*self.participant_table.get_children())
-            self.selected_assignment_id = None
-            self.selected_assignment_type = kind
             for row in rows:
+                position = self._position_label(dict(row))
                 self.participant_table.insert("", "end", iid=str(row["id"]), values=(
                     row["chest_number"] or "—", row["pin_number"] or "—",
-                    row["participant_name"], row["points"] if row["points"] is not None else "—"))
+                    row["participant_name"],
+                    f'{row["college_code"]} · {row["college_name"]}',
+                    position, row["points"] if row["points"] is not None else "—"))
         except Exception as exc:
             messagebox.showerror("Participant list failed", str(exc), parent=self)
 
-    def save_score(self):
-        if self.selected_assignment_id is None:
-            messagebox.showwarning("Select participant", "Select one student or staff member first.", parent=self)
+    def save_positions(self):
+        selected = self.participant_table.selection()
+        if not selected:
+            messagebox.showwarning("Select participants",
+                "Select one person for an individual event, or all members of the winning team.", parent=self)
             return
-        raw = self.score_entry.get().strip()
+        option = self.event_options.get(self.event_var.get())
+        if option is None:
+            return
+        kind, _event_id, sport_type = option
+        choice = self.position_var.get()
+        tied = choice == "Tie"
+        place = 1 if tied and sport_type == "games" else 4 if tied else {"1st": 1, "2nd": 2, "3rd": 3}[choice]
         try:
-            points = int(raw)
             with get_connection() as connection:
                 service = EventPointsService(connection)
-                if self.selected_assignment_type == "STAFF":
-                    service.record_staff_score(assignment_id=self.selected_assignment_id, points=points)
+                ids = [int(value) for value in selected]
+                if kind == "STAFF":
+                    service.record_staff_placement(
+                        assignment_ids=ids, place=min(place, 3), tied=tied)
                 else:
-                    service.record_score(assignment_id=self.selected_assignment_id, points=points)
+                    service.record_placements(
+                        assignment_ids=ids, place=place, tied=tied)
+            messagebox.showinfo("Results saved",
+                f"Saved {choice} position for {len(selected)} participant(s). Points were calculated automatically.",
+                parent=self)
             self.refresh_participants()
             self.refresh_results()
-        except ValueError as exc:
-            messagebox.showerror("Invalid score", str(exc), parent=self)
         except Exception as exc:
-            messagebox.showerror("Score save failed", str(exc), parent=self)
+            messagebox.showerror("Position not saved", str(exc), parent=self)
 
     def _auto_refresh_results(self):
         if not self.winfo_exists():
@@ -1717,18 +1763,18 @@ class EventResultsWindow(WorkspaceWindow):
         if option is None:
             self.results_table.delete(*self.results_table.get_children())
             return
-        kind, event_id = option
+        kind, event_id, _sport_type = option
         try:
             with get_connection() as connection:
                 service = EventPointsService(connection)
-                if kind == "STAFF":
-                    rows = service.list_staff_event_results(competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
-                else:
-                    rows = service.list_event_results(competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+                rows = (service.list_staff_event_results(
+                    competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+                    if kind == "STAFF" else service.list_event_results(
+                    competition_level=self.level_var.get(), event_id=event_id, college_id=college_id))
             self.results_table.delete(*self.results_table.get_children())
-            for index, row in enumerate(rows, start=1):
+            for row in rows:
                 self.results_table.insert("", "end", iid=str(row["id"]), values=(
-                    index, row["participant_name"],
+                    self._position_label(row), row["participant_name"],
                     f'{row["college_code"]} · {row["college_name"]}',
                     row["event_name"], row["points"]))
         except Exception as exc:
@@ -1960,7 +2006,7 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
 
 
 class EventWinningsWindow(WorkspaceWindow):
-    """Standalone live standings window for student or staff event results."""
+    """Live position and winnings report with Excel export."""
 
     def __init__(self, master):
         super().__init__(master)
@@ -1990,8 +2036,6 @@ class EventWinningsWindow(WorkspaceWindow):
     def _build(self):
         ctk.CTkLabel(self, text="Winnings · Live Results",
             font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", padx=22, pady=(18, 5))
-        ctk.CTkLabel(self, text="Live standings across the selected college or all colleges. Updates every 3 seconds.",
-            text_color="gray").pack(anchor="w", padx=22, pady=(0, 12))
         filters = ctk.CTkFrame(self)
         filters.pack(fill="x", padx=20, pady=(0, 12))
         self.level_var = tk.StringVar(value="Regional")
@@ -2006,15 +2050,16 @@ class EventWinningsWindow(WorkspaceWindow):
         self.event_menu = ctk.CTkOptionMenu(filters, values=list(self.event_options) or ["No events"],
             variable=self.event_var, command=lambda _v: self.refresh_results(), width=380)
         self.event_menu.grid(row=1, column=2, padx=10, pady=(0, 10), sticky="w")
+        ctk.CTkButton(filters, text="Export Winnings to Excel",
+            command=self.export_winnings, width=190).grid(row=1, column=3, padx=10, pady=(0, 10))
         table_frame = ctk.CTkFrame(self, fg_color="transparent")
         table_frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
         self.results_table = ttk.Treeview(table_frame,
-            columns=("rank", "participant", "college", "event", "points"),
+            columns=("position", "participant", "college", "event", "points"),
             show="headings", height=25)
         for key, label, width in (
-            ("rank", "Position", 100), ("participant", "Student / Staff", 320),
-            ("college", "College", 430), ("event", "Event", 360), ("points", "Points", 130)
-        ):
+            ("position", "Position", 110), ("participant", "Participant / Team Member", 300),
+            ("college", "College", 390), ("event", "Event", 320), ("points", "Points", 100)):
             self.results_table.heading(key, text=label)
             self.results_table.column(key, width=width, minwidth=80, anchor="w")
         self.results_table.pack(fill="both", expand=True)
@@ -2026,28 +2071,70 @@ class EventWinningsWindow(WorkspaceWindow):
         self.refresh_results(silent=True)
         self.after(3000, self._auto_refresh_results)
 
-    def refresh_results(self, silent=False):
+    def _load_rows(self):
         option = self.event_options.get(self.event_var.get())
         college_id = self.college_options.get(self.college_var.get())
         if option is None:
-            self.results_table.delete(*self.results_table.get_children())
-            return
+            return []
         kind, event_id = option
+        with get_connection() as connection:
+            service = EventPointsService(connection)
+            if kind == "STAFF":
+                return service.list_staff_event_results(
+                    competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+            return service.list_event_results(
+                competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+
+    @staticmethod
+    def _position(row):
+        if row.get("tied"):
+            return "Tie"
+        return {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(row.get("place"), "—")
+
+    def refresh_results(self, silent=False):
+        if not hasattr(self, "results_table"):
+            return
         try:
-            with get_connection() as connection:
-                service = EventPointsService(connection)
-                if kind == "STAFF":
-                    rows = service.list_staff_event_results(
-                        competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
-                else:
-                    rows = service.list_event_results(
-                        competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
+            rows = self._load_rows()
             self.results_table.delete(*self.results_table.get_children())
-            for index, row in enumerate(rows, start=1):
+            for row in rows:
                 self.results_table.insert("", "end", iid=str(row["id"]), values=(
-                    index, row["participant_name"],
+                    self._position(row), row["participant_name"],
                     f'{row["college_code"]} · {row["college_name"]}',
                     row["event_name"], row["points"]))
         except Exception as exc:
             if not silent:
                 messagebox.showerror("Results refresh failed", str(exc), parent=self)
+
+    def export_winnings(self):
+        try:
+            rows = self._load_rows()
+            if not rows:
+                messagebox.showinfo("Nothing to export", "No recorded results for these filters.", parent=self)
+                return
+            path = filedialog.asksaveasfilename(
+                parent=self, defaultextension=".xlsx",
+                filetypes=[("Excel workbook", "*.xlsx")],
+                initialfile="IPSGM_Winnings.xlsx")
+            if not path:
+                return
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Winnings"
+            sheet.append(["Competition Level", "Event", "Position", "Participant",
+                          "PIN / CFMS ID", "College Code", "College", "Points"])
+            for row in rows:
+                sheet.append([self.level_var.get(), row["event_name"], self._position(row),
+                    row["participant_name"], row.get("pin_number", ""),
+                    row["college_code"], row["college_name"], row["points"]])
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for column in sheet.columns:
+                letter = column[0].column_letter
+                sheet.column_dimensions[letter].width = min(
+                    42, max(12, max(len(str(cell.value or "")) for cell in column) + 2))
+            workbook.save(path)
+            messagebox.showinfo("Export complete", f"Winnings exported to:\n{path}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self)
+
