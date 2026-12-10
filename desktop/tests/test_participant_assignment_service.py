@@ -94,9 +94,11 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         numbers = [item["chest_number"] for item in outcomes]
         self.assertEqual(len(set(numbers)), 2)
         self.assertTrue(all(isinstance(number, int) and number > 0 for number in numbers))
+        first_numbers = {item["student_id"]: item["chest_number"] for item in outcomes}
+        again = self.assignments.allocate_chest_numbers([self.student_id, second_student])
         self.assertEqual(
-            self.connection.execute("SELECT chest_number FROM students WHERE id=?", (self.student_id,)).fetchone()["chest_number"],
-            self.connection.execute("SELECT chest_number FROM students WHERE id=?", (self.student_id,)).fetchone()["chest_number"],
+            {item["student_id"]: item["chest_number"] for item in again},
+            first_numbers,
         )
         self.assertEqual(
             self.assignments.list_assignments(event_id=first)[0]["chest_number"],
@@ -111,10 +113,17 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         event_id = self.create_event("100M", "100 Metres")
         self.assignments.assign(student_id=self.student_id, event_id=event_id, competition_level="Regional")
         self.assignments.allocate_chest_numbers([self.student_id])
-        with self.assertRaises(Exception):
+        second_student = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, date_of_birth,
+                regular_student, industrial_training, industrial_training_in_academic_schedule)
+               VALUES (?, '26010-CM-002', 'Student Two', 'Male', '2007-05-01', 1, 0, 0)""",
+            (self.college_id,),
+        ).lastrowid
+        with self.assertRaisesRegex(Exception, "UNIQUE constraint failed"):
             self.connection.execute(
-                "UPDATE students SET chest_number=(SELECT chest_number FROM students WHERE id=?) WHERE id<>?",
-                (self.student_id, self.student_id),
+                "UPDATE students SET chest_number=(SELECT chest_number FROM students WHERE id=?) WHERE id=?",
+                (self.student_id, second_student),
             )
 
     def test_chest_number_is_blocked_until_full_student_payment_is_recorded(self):
@@ -262,7 +271,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertRegex(state["chest_number"], r"^010-100X4-(0[1-9]|[1-2][0-9])$")
+        self.assertIsNone(state["chest_number"])
 
     def test_numeric_score_does_not_fake_a_regional_placing_for_state_qualification(self):
         event_id = self.connection.execute(
