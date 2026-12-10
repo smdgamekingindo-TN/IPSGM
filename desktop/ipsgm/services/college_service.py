@@ -53,7 +53,13 @@ class CollegeService:
 
     def list_colleges(self, search: str = "", include_inactive: bool = False):
         with get_connection() as connection:
-            return [dict(row) for row in CollegeRepository(connection).list(search, include_inactive)]
+            rows = CollegeRepository(connection).list(search, include_inactive)
+            # The built-in host campus is an internal accommodation record,
+            # not a participating college to be imported, approved or billed.
+            return [
+                dict(row) for row in rows
+                if str(row["college_code"]).upper() != "HOST-AP-KKD"
+            ]
 
     def get_college(self, college_id: int):
         with get_connection() as connection:
