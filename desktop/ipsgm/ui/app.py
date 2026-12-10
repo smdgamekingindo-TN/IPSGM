@@ -168,12 +168,13 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
-        columns = ("code", "name", "strength", "rooms", "contact", "phone")
+        columns = ("code", "name", "students", "staff", "strength", "rooms", "contact", "phone")
         self.table = ttk.Treeview(table_frame, columns=columns, show="headings",
                                   height=12)
         headings = {
             "code": ("Code", 85), "name": ("College", 220),
-            "strength": ("Imported Strength (Students + Staff)", 245),
+            "students": ("Students", 85), "staff": ("Staff", 75),
+            "strength": ("Total People", 105),
             "rooms": ("Allocated Room Numbers", 210),
             "contact": ("Coordinator", 140), "phone": ("Phone", 115),
         }
@@ -794,8 +795,8 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             for row in rows:
                 student_count, staff_count = imported_strength.get(int(row["id"]), (0, 0))
                 self.table.insert("", "end", iid=str(row["id"]), values=(
-                    row["college_code"], row["name"],
-                    f"{student_count} students + {staff_count} staff = {student_count + staff_count}",
+                    row["college_code"], row["name"], student_count, staff_count,
+                    student_count + staff_count,
                     allocated_rooms.get(int(row["id"]), "Not allocated"),
                     row["contact_person"] or "", row["contact_phone"] or "",
                 ))
