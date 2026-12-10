@@ -109,6 +109,25 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             numbers[0],
         )
 
+    def test_global_chest_number_allocation_accepts_matched_imported_athletics_preference(self):
+        event_id = self.create_event("800M", "800 Metres")
+        batch_id = "test-athletics-preference-batch"
+        self.connection.execute(
+            """INSERT INTO import_batches
+               (id, college_id, source_file, source_sheet, status, total_rows, inserted_rows)
+               VALUES (?, ?, 'students.xlsx', 'Students', 'COMPLETED', 1, 1)""",
+            (batch_id, self.college_id),
+        )
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id, import_batch_id, source_event_name, event_id, match_status)
+               VALUES (?, ?, 'Sports: 800 Metres', ?, 'MATCHED')""",
+            (self.student_id, batch_id, event_id),
+        )
+        result = self.assignments.allocate_chest_numbers([self.student_id])
+        self.assertEqual(result[0]["student_id"], self.student_id)
+        self.assertGreater(result[0]["chest_number"], 0)
+
     def test_global_chest_number_allocation_rejects_duplicate_numbers(self):
         event_id = self.create_event("100M", "100 Metres")
         self.assignments.assign(student_id=self.student_id, event_id=event_id, competition_level="Regional")
