@@ -23,8 +23,7 @@ IMPORT_TYPES = (
     ("Colleges", "Import college master records", "college"),
     ("Students", "Import student PINs and participant details", "student"),
     ("Staff", "Import participating faculty and officiating staff", "staff"),
-    ("Rooms", "Import host-college room inventory", "room"),
-    ("Points", "Import numeric participant scores", "points"),
+    ("Rooms", "Import room inventory and automatically allocate participants", "room"),
 )
 
 
@@ -131,7 +130,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
             "student": "students",
             "staff": "staff",
             "room": "rooms",
-            "points": "points",
         }.get(kind)
         if not expected:
             messagebox.showerror("Import type error", "Unsupported import type.", parent=self)
