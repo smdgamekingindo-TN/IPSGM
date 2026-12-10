@@ -19,7 +19,7 @@ from ipsgm.database.connection import get_connection
 from ipsgm.config import get_database_path
 from ipsgm.services.database_backup_service import DatabaseBackupService
 from ipsgm.ui.import_center import ImportCenterWindow
-from ipsgm.ui.window_utils import fit_window
+from ipsgm.ui.window_utils import fit_window, set_app_icon
 
 COLLEGE_FORM_FIELDS = (
     ("college_code", "College code"),
@@ -33,6 +33,7 @@ COLLEGE_FORM_FIELDS = (
 class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
     def __init__(self):
         super().__init__()
+        set_app_icon(self, default=True)
         self.title("IPSGM Management")
         self.geometry("1180x760")
         self.minsize(760, 560)
