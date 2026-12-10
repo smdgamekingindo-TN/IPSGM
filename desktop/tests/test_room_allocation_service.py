@@ -145,7 +145,21 @@ class RoomAllocationServiceTests(unittest.TestCase):
             room_id=room_id, participant_college_id=self.other_college_id,
             competition_level="Regional", allocated_students=6,
         )
-        with self.assertRaisesRegex(ValueError, "student capacity exceeded|Student capacity exceeded|student capacity"):
+        with self.assertRaisesRegex(ValueError, "One room cannot contain two colleges|student capacity exceeded|Student capacity exceeded|student capacity"):
+            self.service.allocate_room(
+                room_id=room_id, participant_college_id=self.college_id,
+                competition_level="Regional", allocated_students=5,
+            )
+
+    def test_manual_room_allocation_rejects_a_second_college(self):
+        room_id = self.service.create_room(
+            host_college_id=self.college_id, room_number="EX-01", student_capacity=30
+        )
+        self.service.allocate_room(
+            room_id=room_id, participant_college_id=self.other_college_id,
+            competition_level="Regional", allocated_students=8,
+        )
+        with self.assertRaisesRegex(ValueError, "One room cannot contain two colleges"):
             self.service.allocate_room(
                 room_id=room_id, participant_college_id=self.college_id,
                 competition_level="Regional", allocated_students=5,
