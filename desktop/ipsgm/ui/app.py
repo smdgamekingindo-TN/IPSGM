@@ -763,18 +763,16 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             rows = self.colleges.list_colleges(query)
             with get_connection() as connection:
                 room_rows = connection.execute(
-                    """SELECT a.participant_college_id, r.room_number, a.allocated_beds,
-                              r.capacity, cl.code AS level_code
+                    """SELECT DISTINCT a.participant_college_id, r.room_number
                        FROM room_allocations a
                        JOIN accommodation_rooms r ON r.id=a.room_id
-                       JOIN competition_levels cl ON cl.id=a.competition_level_id
                        WHERE r.is_active=1
                        ORDER BY a.participant_college_id, r.room_number"""
                 ).fetchall()
                 room_names = {}
                 for item in room_rows:
                     room_names.setdefault(int(item["participant_college_id"]), [])
-                    number = f'{item["room_number"]} ({item["allocated_beds"]}/{item["capacity"]}, {item["level_code"]})'
+                    number = str(item["room_number"])
                     if number not in room_names[int(item["participant_college_id"])]:
                         room_names[int(item["participant_college_id"])].append(number)
                 allocated_rooms = {
