@@ -108,6 +108,21 @@ class ImportCenterWindow(ctk.CTkToplevel):
             self.master_app.refresh_colleges()
 
     def choose_file(self, kind: str):
+        if kind == "room":
+            mixed = messagebox.askyesno(
+                "Room allocation mode",
+                "Choose the room allocation mode.\n\nYES = Mixed (students and staff may share rooms)\nNO = Separate (Excel must include Room Type: STUDENT or STAFF).",
+                parent=self,
+            )
+            self.room_allocation_mode = "MIXED" if mixed else "SEPARATE"
+            level = simpledialog.askstring(
+                "Competition level", "Allocate rooms for Regional or State?",
+                initialvalue="Regional", parent=self,
+            )
+            if not level or level.strip().casefold() not in {"regional", "state"}:
+                messagebox.showwarning("Import cancelled", "Choose Regional or State.", parent=self)
+                return
+            self.room_competition_level = level.strip().upper()
         # All one-file imports use the same reviewed workbook workflow as
         # All-in-One: sheet selection, dataset classification, mapping,
         # preview, validation and explicit import confirmation.
@@ -313,6 +328,9 @@ class ImportCenterWindow(ctk.CTkToplevel):
 
     def _import_rooms(self, records):
         imported = skipped = 0
+        mode = getattr(self, "room_allocation_mode", "MIXED")
+        level = getattr(self, "room_competition_level", "REGIONAL")
+        host_ids = set()
         with get_connection() as connection:
             service = RoomAllocationService(connection)
             for row_number, row in enumerate(records, start=2):
@@ -328,21 +346,62 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 capacity = _value(row, "room limit", "capacity", "room capacity")
                 if not number or capacity is None:
                     raise ValueError(f"Row {row_number}: Room Number and Room Limit are required.")
+                room_type = "MIXED"
+                if mode == "SEPARATE":
+                    raw_type = str(_value(row, "room type", "allocation type", "room category") or "").strip().upper()
+                    if raw_type not in {"STUDENT", "STAFF"}:
+                        raise ValueError(
+                            f"Row {row_number}: Separate mode requires Room Type with STUDENT or STAFF.")
+                    room_type = raw_type
                 duplicate = connection.execute(
-                    "SELECT id FROM accommodation_rooms WHERE host_college_id=? AND room_number=? AND is_active=1",
+                    "SELECT id FROM accommodation_rooms WHERE host_college_id=? AND lower(room_number)=lower(?) AND is_active=1",
                     (host_id, str(number).strip()),
                 ).fetchone()
                 if duplicate:
                     skipped += 1
+                    host_ids.add(host_id)
                     continue
                 service.create_room(
                     host_college_id=host_id,
                     room_number=str(number),
-                    capacity=int(capacity),
-                    room_type=str(_value(row, "room type") or "STUDENT").upper(),
+                    student_capacity=int(capacity),
+                    room_type=room_type,
                 )
+                host_ids.add(host_id)
                 imported += 1
-        return {"imported": imported, "skipped": skipped}
+
+            # Automatically allocate every active participating college into the
+            # rooms just imported. Existing allocations are counted to prevent duplicates.
+            colleges = connection.execute(
+                """SELECT c.id,
+                          (SELECT COUNT(*) FROM students s WHERE s.college_id=c.id AND s.is_active=1) AS students,
+                          (SELECT COUNT(*) FROM staff_members f WHERE f.college_id=c.id AND f.is_active=1) AS staff
+                   FROM colleges c WHERE c.is_active=1
+                   ORDER BY c.college_code"""
+            ).fetchall()
+            allocation_summary = []
+            for college in colleges:
+                if int(college["students"]) + int(college["staff"]) == 0:
+                    continue
+                outcome = None
+                for host_id in sorted(host_ids):
+                    outcome = service.allocate_college(
+                        host_college_id=host_id,
+                        participant_college_id=int(college["id"]),
+                        competition_level=level,
+                        allocation_mode=mode,
+                    )
+                    if outcome["remaining_students"] == 0:
+                        break
+                if outcome:
+                    allocation_summary.append(
+                        f'{college["id"]}: {outcome["total_allocated_students"]} allocated, '
+                        f'{outcome["remaining_students"]} unallocated')
+        return {
+            "imported": imported, "skipped": skipped,
+            "allocation_mode": mode, "competition_level": level,
+            "allocation_summary": allocation_summary,
+        }
 
     def _import_points(self, records):
         imported = skipped = 0
