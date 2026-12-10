@@ -1889,28 +1889,124 @@ class CollegeParticipantsWindow(WorkspaceWindow):
     def refresh_rows(self):
         try:
             with get_connection() as connection:
-                rooms=connection.execute("""SELECT DISTINCT r.room_number FROM room_allocations a JOIN accommodation_rooms r ON r.id=a.room_id WHERE a.participant_college_id=? AND r.is_active=1 ORDER BY r.room_number""",(self.college_id,)).fetchall()
-                room_text=", ".join(str(r["room_number"]) for r in rooms) or "Not allocated"
-                students=connection.execute("""SELECT pin_number AS person_code,participant_name AS full_name,gender,date_of_birth,year_or_branch AS branch,mobile,id,'STUDENT' AS kind FROM students WHERE college_id=? AND is_active=1""",(self.college_id,)).fetchall()
-                staff=connection.execute("""SELECT COALESCE(staff_code,'') AS person_code,full_name,gender,date_of_birth,'' AS branch,mobile,id,'STAFF' AS kind FROM staff_members WHERE college_id=? AND is_active=1""",(self.college_id,)).fetchall()
-                data=[]
-                for p in list(students)+list(staff):
-                    status={}
-                    for level in ("REGIONAL","STATE"):
-                        if p["kind"]=="STUDENT":
-                            charge=f"STUDENT_{level}"; marker=f"PERSON_PAYMENT|STUDENT|{int(p['id'])}|{level}"
-                            paid=connection.execute("""SELECT COALESCE(SUM(amount_paise),0) FROM payment_records WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",(self.college_id,charge,level,marker)).fetchone()[0]
-                            fee=connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code=?",(charge,)).fetchone()
-                            status[level]="Paid" if fee and int(paid)>=int(fee["amount_paise"]) else "Unpaid"
-                        else: status[level]="—"
-                    data.append((p["person_code"] or "—",p["full_name"],p["gender"] or "—",p["date_of_birth"] or "—",p["branch"] or "—",p["mobile"] or "—",room_text,status["REGIONAL"],status["STATE"]))
-            query=self.search_entry.get().strip().casefold()
+                rooms = connection.execute(
+                    """SELECT DISTINCT r.room_number
+                       FROM room_allocations a
+                       JOIN accommodation_rooms r ON r.id=a.room_id
+                       WHERE a.participant_college_id=? AND r.is_active=1
+                       ORDER BY r.room_number""",
+                    (self.college_id,),
+                ).fetchall()
+                room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
+
+                students = connection.execute(
+                    """SELECT pin_number AS person_code, participant_name AS full_name,
+                              gender, date_of_birth, year_or_branch AS branch, mobile,
+                              id, 'STUDENT' AS kind
+                       FROM students
+                       WHERE college_id=? AND is_active=1""",
+                    (self.college_id,),
+                ).fetchall()
+                staff = connection.execute(
+                    """SELECT COALESCE(staff_code,'') AS person_code, full_name,
+                              gender, date_of_birth, '' AS branch, mobile,
+                              id, 'STAFF' AS kind
+                       FROM staff_members
+                       WHERE college_id=? AND is_active=1
+                         AND staff_category='PARTICIPATING_FACULTY'""",
+                    (self.college_id,),
+                ).fetchall()
+
+                # Load the official fee rates and payment markers once. Staff are
+                # charged only when they have at least one event assignment at
+                # the corresponding competition level.
+                fee_rows = connection.execute(
+                    """SELECT charge_code, amount_paise
+                       FROM fee_rules
+                       WHERE charge_code IN ('STUDENT_REGIONAL','STUDENT_STATE','FACULTY_EVENT')"""
+                ).fetchall()
+                fee_rates = {row["charge_code"]: int(row["amount_paise"]) for row in fee_rows}
+                paid_rows = connection.execute(
+                    """SELECT notes, level_code, COALESCE(SUM(amount_paise),0) AS paid_paise
+                       FROM payment_records
+                       WHERE college_id=? AND notes LIKE 'PERSON_PAYMENT|%'
+                       GROUP BY notes, level_code""",
+                    (self.college_id,),
+                ).fetchall()
+                paid_by_marker = {
+                    (row["notes"], row["level_code"]): int(row["paid_paise"])
+                    for row in paid_rows
+                }
+                level_ids = {
+                    row["code"]: int(row["id"])
+                    for row in connection.execute(
+                        "SELECT id, code FROM competition_levels WHERE code IN ('REGIONAL','STATE')"
+                    ).fetchall()
+                }
+                staff_event_counts = {}
+                if level_ids:
+                    staff_event_rows = connection.execute(
+                        """SELECT a.staff_id, cl.code AS level_code, COUNT(*) AS event_count
+                           FROM staff_event_assignments a
+                           JOIN competition_levels cl ON cl.id=a.competition_level_id
+                           JOIN staff_members sm ON sm.id=a.staff_id
+                           WHERE sm.college_id=? AND sm.is_active=1
+                             AND sm.staff_category='PARTICIPATING_FACULTY'
+                             AND cl.code IN ('REGIONAL','STATE')
+                           GROUP BY a.staff_id, cl.code""",
+                        (self.college_id,),
+                    ).fetchall()
+                    staff_event_counts = {
+                        (int(row["staff_id"]), row["level_code"]): int(row["event_count"])
+                        for row in staff_event_rows
+                    }
+
+                data = []
+                for person in list(students) + list(staff):
+                    status = {}
+                    for level in ("REGIONAL", "STATE"):
+                        if person["kind"] == "STUDENT":
+                            charge = f"STUDENT_{level}"
+                            marker = f"PERSON_PAYMENT|STUDENT|{int(person['id'])}|{level}"
+                            fee = fee_rates.get(charge, 0)
+                            paid = paid_by_marker.get((marker, level), 0)
+                            status[level] = (
+                                "Paid" if fee > 0 and paid >= fee else "Unpaid"
+                            )
+                        else:
+                            marker = f"PERSON_PAYMENT|STAFF|{int(person['id'])}|{level}"
+                            event_count = staff_event_counts.get((int(person["id"]), level), 0)
+                            if event_count == 0:
+                                status[level] = "No Event"
+                            else:
+                                fee = fee_rates.get("FACULTY_EVENT", 0)
+                                paid = paid_by_marker.get((marker, level), 0)
+                                status[level] = (
+                                    "Paid" if fee > 0 and paid >= fee else "Unpaid"
+                                )
+                    data.append((
+                        person["person_code"] or "—",
+                        person["full_name"],
+                        person["gender"] or "—",
+                        person["date_of_birth"] or "—",
+                        person["branch"] or "—",
+                        person["mobile"] or "—",
+                        room_text,
+                        status["REGIONAL"],
+                        status["STATE"],
+                    ))
+
+            query = self.search_entry.get().strip().casefold()
             self.table.delete(*self.table.get_children())
             for values in data:
-                if query and query not in " ".join(str(v) for v in values).casefold(): continue
-                self.table.insert("","end",values=values)
-            self.count_label.configure(text=f"{len(self.table.get_children())} shown · {len(data)} total")
-        except Exception as exc: messagebox.showerror("Participant list failed",str(exc),parent=self)
+                if query and query not in " ".join(str(value) for value in values).casefold():
+                    continue
+                self.table.insert("", "end", values=values)
+            self.count_label.configure(
+                text=f"{len(self.table.get_children())} shown · {len(data)} total"
+            )
+        except Exception as exc:
+            messagebox.showerror("Participant list failed", str(exc), parent=self)
 
     def export_excel(self):
         path=filedialog.asksaveasfilename(parent=self,title="Export college participants",defaultextension=".xlsx",filetypes=[("Excel workbook","*.xlsx")],initialfile="college-participants.xlsx")
