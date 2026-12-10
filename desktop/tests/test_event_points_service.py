@@ -162,6 +162,27 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertEqual(result[0]["points"], 18)
         self.assertEqual(result[0]["participant_name"], "Staff One")
 
+    def test_staff_position_entry_records_place_and_tie_points(self):
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE is_active=1 ORDER BY id LIMIT 1"
+        ).fetchone()["id"]
+        staff_id = self.connection.execute(
+            """INSERT INTO staff_members
+               (college_id, staff_code, full_name, staff_category)
+               VALUES (?, 'T003', 'Staff Tie', 'PARTICIPATING_FACULTY')""",
+            (self.college_id,),
+        ).lastrowid
+        assignment_id = self.connection.execute(
+            """INSERT INTO staff_event_assignments
+               (staff_id, staff_event_id, competition_level_id)
+               VALUES (?, ?, ?)""",
+            (staff_id, staff_event_id, self.level_id),
+        ).lastrowid
+        self.service.record_staff_placement(
+            assignment_ids=[assignment_id], place=1, tied=True)
+        row = self.service.list_staff_event_results()[0]
+        self.assertEqual((row["place"], row["tied"], row["points"]), (1, 1, 0))
+
     def test_staff_score_rejects_negative_points(self):
         staff_event_id = self.connection.execute(
             "SELECT id FROM staff_events WHERE is_active=1 ORDER BY id LIMIT 1"
