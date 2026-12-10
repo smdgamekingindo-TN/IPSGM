@@ -84,6 +84,60 @@ class WorkspaceWindow(ctk.CTkToplevel):
         if self.winfo_exists():
             visit(self)
 
+    def _set_approval_cell_overlays(self, table, statuses):
+        """Draw real coloured status cells over the existing Approval column only."""
+        old = getattr(self, "_approval_cell_labels", {})
+        for label in old.values():
+            try:
+                label.destroy()
+            except tk.TclError:
+                pass
+        labels = {}
+        colors = {
+            "APPROVED": ("#DCFCE7", "#166534"),
+            "PENDING": ("#FEF3C7", "#92400E"),
+            "REJECTED": ("#FEE2E2", "#991B1B"),
+        }
+        for item_id, raw_status in statuses.items():
+            status = str(raw_status or "PENDING").strip().upper()
+            if status not in colors:
+                status = "PENDING"
+            background, foreground = colors[status]
+            labels[item_id] = tk.Label(
+                table.master, text=status, bg=background, fg=foreground,
+                font=("Segoe UI", 9, "bold"), relief="flat", bd=0,
+                anchor="center",
+            )
+        self._approval_cell_labels = labels
+        self._approval_cell_table = table
+
+        def render():
+            if not table.winfo_exists():
+                return
+            for item_id, label in labels.items():
+                if not label.winfo_exists():
+                    continue
+                bounds = table.bbox(item_id, "approval")
+                if not bounds:
+                    label.place_forget()
+                    continue
+                x, y, width, height = bounds
+                label.place(
+                    x=table.winfo_x() + x, y=table.winfo_y() + y,
+                    width=width, height=height,
+                )
+                label.lift()
+
+        self._render_approval_cells = render
+        table.bind("<Configure>", lambda _event: self.after_idle(render), add="+")
+        table.bind("<MouseWheel>", lambda _event: self.after_idle(render), add="+")
+        table.bind("<Button-4>", lambda _event: self.after_idle(render), add="+")
+        table.bind("<Button-5>", lambda _event: self.after_idle(render), add="+")
+        self.after_idle(render)
+
+    def _render_approval_cells(self):
+        pass
+
     def go_back(self):
         dashboard = self._dashboard
         self.destroy()
@@ -506,16 +560,19 @@ class StudentManagementWindow(WorkspaceWindow):
                         if label not in target:
                             target.append(label)
             self.table.delete(*self.table.get_children())
+            approval_statuses = {}
             for row in rows:
-                approval = self._approval_display(row["approval_status"])
+                status = str(row["approval_status"] or "PENDING").strip().upper()
+                approval_statuses[str(row["id"])] = status
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "", row["date_of_birth"] or "",
                     row["year_or_branch"] or "", row["mobile"] or "",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("sports", [])) or "—",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("games", [])) or "—",
-                    approval,
+                    "",
                 ))
+            self._set_approval_cell_overlays(self.table, approval_statuses)
             self.count_label.configure(text=f"{len(rows)} participants")
 
         except Exception as exc:
@@ -936,15 +993,18 @@ class StaffManagementWindow(WorkspaceWindow):
                     if label not in staff_event_labels.setdefault(staff_id, []):
                         staff_event_labels[staff_id].append(label)
             self.table.delete(*self.table.get_children())
+            approval_statuses = {}
             for row in rows:
-                approval = StudentManagementWindow._approval_display(row["approval_status"])
+                status = str(row["approval_status"] or "PENDING").strip().upper()
+                approval_statuses[str(row["id"])] = status
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
                     row["designation"] or "", row["mobile"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
-                    approval,
+                    "",
                 ))
+            self._set_approval_cell_overlays(self.table, approval_statuses)
             self.count_label.configure(text=f"{len(rows)} staff")
         except Exception as exc:
             messagebox.showerror("Staff list failed", str(exc), parent=self)
