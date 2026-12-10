@@ -10,7 +10,7 @@ class RoomAllocationService:
         self.connection = connection
 
     def create_room(self, *, host_college_id: int, room_number: str,
-                    student_capacity: int) -> int:
+                    student_capacity: int, room_type: str = "MIXED") -> int:
         number = " ".join(str(room_number or "").split())
         if not number:
             raise ValueError("Room number is required.")
@@ -21,11 +21,14 @@ class RoomAllocationService:
         ).fetchone()
         if host is None:
             raise ValueError("Select an active host college.")
+        normalized_type = str(room_type or "MIXED").strip().upper()
+        if normalized_type not in {"MIXED", "STUDENT", "STAFF"}:
+            raise ValueError("Room type must be Mixed, Student or Staff.")
         cursor = self.connection.execute(
             """INSERT INTO accommodation_rooms
                (host_college_id, room_number, capacity, room_type)
-               VALUES (?, ?, ?, 'MIXED')""",
-            (host_college_id, number, int(student_capacity)),
+               VALUES (?, ?, ?, ?)""",
+            (host_college_id, number, int(student_capacity), normalized_type),
         )
         return int(cursor.lastrowid)
 
@@ -145,9 +148,12 @@ class RoomAllocationService:
         return int(cursor.lastrowid)
 
     def allocate_college(self, *, host_college_id: int, participant_college_id: int,
-                         competition_level: str) -> dict:
-        """Allocate into every available room; retain partial allocations and report the remainder."""
+                         competition_level: str, allocation_mode: str = "MIXED") -> dict:
+        """Allocate a college into mixed rooms or into separate student/staff room pools."""
         level = self._level_id(competition_level)
+        mode = str(allocation_mode or "MIXED").strip().upper()
+        if mode not in {"MIXED", "SEPARATE"}:
+            raise ValueError("Allocation mode must be Mixed or Separate.")
         student_count = int(self.connection.execute(
             "SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1",
             (participant_college_id,),
@@ -156,31 +162,41 @@ class RoomAllocationService:
             "SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1",
             (participant_college_id,),
         ).fetchone()[0])
-        required = student_count + staff_count
-        if required <= 0:
+        if student_count + staff_count <= 0:
             raise ValueError("This college has no active students or staff to allocate.")
-        existing = int(self.connection.execute(
-            """SELECT COALESCE(SUM(allocated_beds),0) FROM room_allocations
-               WHERE participant_college_id=? AND competition_level_id=?""",
-            (participant_college_id, level),
-        ).fetchone()[0])
-        remaining = max(0, required - existing)
+
         allocation_ids = []
-        allocated_now = 0
-        if remaining:
-            rooms = self.connection.execute(
-                """SELECT r.id, r.capacity,
-                          r.capacity - COALESCE((
-                            SELECT SUM(a.allocated_beds) FROM room_allocations a
-                            WHERE a.room_id=r.id AND a.competition_level_id=?
-                          ),0) AS available
-                   FROM accommodation_rooms r
-                   WHERE r.host_college_id=? AND r.is_active=1
-                   ORDER BY r.room_number""",
-                (level, host_college_id),
-            ).fetchall()
-            self.connection.execute("SAVEPOINT allocate_college_rooms")
-            try:
+        allocated_students = allocated_staff = 0
+        remaining_students = remaining_staff = 0
+        groups = [("MIXED", student_count + staff_count)] if mode == "MIXED" else [
+            ("STUDENT", student_count), ("STAFF", staff_count)
+        ]
+        self.connection.execute("SAVEPOINT allocate_college_rooms")
+        try:
+            for room_type, required in groups:
+                if not required:
+                    continue
+                existing = int(self.connection.execute(
+                    """SELECT COALESCE(SUM(a.allocated_beds),0)
+                       FROM room_allocations a
+                       JOIN accommodation_rooms r ON r.id=a.room_id
+                       WHERE a.participant_college_id=? AND a.competition_level_id=?
+                         AND r.room_type=?""",
+                    (participant_college_id, level, room_type),
+                ).fetchone()[0])
+                remaining = max(0, required - existing)
+                rooms = self.connection.execute(
+                    """SELECT r.id, r.capacity,
+                              r.capacity - COALESCE((
+                                SELECT SUM(a.allocated_beds) FROM room_allocations a
+                                WHERE a.room_id=r.id AND a.competition_level_id=?
+                              ),0) AS available
+                       FROM accommodation_rooms r
+                       WHERE r.host_college_id=? AND r.is_active=1 AND r.room_type=?
+                       ORDER BY r.room_number""",
+                    (level, host_college_id, room_type),
+                ).fetchall()
+                allocated_now = 0
                 for room in rooms:
                     available = max(0, int(room["available"]))
                     if not available or not remaining:
@@ -191,21 +207,43 @@ class RoomAllocationService:
                         participant_college_id=participant_college_id,
                         competition_level=competition_level,
                         allocated_students=amount,
+                        notes=f"{room_type} allocation",
                     ))
                     allocated_now += amount
                     remaining -= amount
-                self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
-            except Exception:
-                self.connection.execute("ROLLBACK TO SAVEPOINT allocate_college_rooms")
-                self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
-                raise
+                if room_type == "STUDENT":
+                    allocated_students = existing + allocated_now
+                    remaining_students = remaining
+                elif room_type == "STAFF":
+                    allocated_staff = existing + allocated_now
+                    remaining_staff = remaining
+                else:
+                    total_allocated = existing + allocated_now
+                    remaining_total = remaining
+                    # Mixed rooms hold both groups together; report counts separately
+                    # in the outcome while preserving the single shared bed pool.
+                    allocated_students = min(student_count, total_allocated)
+                    allocated_staff = min(staff_count, max(0, total_allocated - student_count))
+                    remaining_students = max(0, student_count - allocated_students)
+                    remaining_staff = max(0, staff_count - allocated_staff)
+            self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT allocate_college_rooms")
+            self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
+            raise
+
+        total_allocated = allocated_students + allocated_staff
+        total_remaining = remaining_students + remaining_staff
         return {
             "allocation_ids": allocation_ids,
-            "allocated_students": allocated_now,
-            "total_allocated_students": existing + allocated_now,
-            "remaining_students": remaining,
-            "required_participants": required,
-            "required_students": required,
+            "allocation_mode": mode,
+            "allocated_students": allocated_students,
+            "allocated_staff": allocated_staff,
+            "total_allocated_students": total_allocated,
+            "remaining_students": total_remaining,
+            "remaining_staff": remaining_staff,
+            "required_participants": student_count + staff_count,
+            "required_students": student_count + staff_count,
             "student_count": student_count,
             "staff_count": staff_count,
         }
@@ -219,8 +257,8 @@ class RoomAllocationService:
         return self.connection.execute(
             """SELECT a.id, a.room_id, a.participant_college_id,
                       a.competition_level_id, a.allocated_beds AS allocated_students,
-                      a.stay_days, a.notes, r.room_number,
-                      r.capacity AS student_capacity, h.name AS host_college,
+                      a.stay_days, a.notes, r.room_number, r.room_type,
+                      r.capacity AS student_capacity, r.room_type, h.name AS host_college,
                       c.college_code, c.name AS participant_college,
                       cl.name AS competition_level
                FROM room_allocations a
