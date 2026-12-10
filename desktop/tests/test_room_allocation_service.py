@@ -222,9 +222,13 @@ class RoomAllocationServiceTests(unittest.TestCase):
             if int(row["id"]) == first_room
         )
         self.assertEqual(first_room_capacity, 8)
-        self.assertEqual(second_college_rooms, {})
+        self.assertEqual(second_college_rooms, {second_room: 2})
         self.assertEqual(
             len({int(row["participant_college_id"]) for row in rows if int(row["room_id"]) == first_room}),
+            1,
+        )
+        self.assertEqual(
+            len({int(row["participant_college_id"]) for row in rows if int(row["room_id"]) == second_room}),
             1,
         )
 
@@ -323,11 +327,13 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual(outcome["allocated_students"], 12)
         self.assertEqual(outcome["total_allocated_students"], 12)
         self.assertEqual(outcome["remaining_students"], 0)
-        self.assertEqual(len(self.service.list_allocations()), 2)
+        allocations = self.service.list_allocations()
+        self.assertEqual(len(allocations), 1)
+        self.assertEqual(allocations[0]["room_number"], "R-01")
         expanded_room = next(
-            row for row in self.service.list_rooms() if row["room_number"] == "R-02"
+            row for row in self.service.list_rooms() if row["room_number"] == "R-01"
         )
-        self.assertEqual(int(expanded_room["student_capacity"]), 7)
+        self.assertEqual(int(expanded_room["student_capacity"]), 12)
 
         next_outcome = self.service.allocate_college(
             host_college_id=self.college_id,
