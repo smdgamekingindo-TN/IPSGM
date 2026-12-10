@@ -74,5 +74,4 @@ class ParticipantAssignmentRepository:
                WHERE id=? AND is_active=1""",
             (assignment_id,),
         )
-        if cursor.rowcount == 1:
         return cursor.rowcount == 1
