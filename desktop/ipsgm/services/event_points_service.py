@@ -20,8 +20,12 @@ class EventPointsService:
         if position not in {1, 2, 3, 4}:
             raise ValueError("Place must be 1st, 2nd, 3rd or 4th.")
         if sport == "athletics":
-            return cls.SPORTS_POINTS[position] if position != 4 or tied else 0
+            if tied:
+                return 1
+            return cls.SPORTS_POINTS[position] if position != 4 else 0
         if sport == "games":
+            if tied:
+                return 0
             return cls.GAMES_POINTS.get(position, 0)
         raise ValueError("Unknown event category.")
 
@@ -42,8 +46,8 @@ class EventPointsService:
         if int(place) == 4 and row["sport_type"] == "games":
             raise ValueError("The official games points table does not award fourth-place points.")
         if int(place) == 4 and row["sport_type"] == "athletics" and not tied:
-            raise ValueError("Fourth place in athletics is scored only in case of a tie.")
-        points = self.GAMES_POINTS.get(int(place), 0) if row["sport_type"] == "games" else self.SPORTS_POINTS[int(place)]
+            raise ValueError("Fourth place in sports is scored only in case of a tie.")
+        points = self.points_for(row["sport_type"], int(place), tied)
         existing = self.connection.execute(
             "SELECT id FROM event_result_entries WHERE assignment_id=?",
             (int(assignment_id),),
@@ -79,6 +83,73 @@ class EventPointsService:
         except Exception:
             self.connection.execute("ROLLBACK TO SAVEPOINT legacy_result_batch")
             self.connection.execute("RELEASE SAVEPOINT legacy_result_batch")
+            raise
+
+    def record_placements(self, *, assignment_ids: list[int], place: int,
+                          tied: bool = False, result_note: str | None = None) -> list[int]:
+        """Apply one official finishing position to one individual or a whole team."""
+        if not assignment_ids or len(assignment_ids) != len(set(assignment_ids)):
+            raise ValueError("Select one participant or all members of the winning team.")
+        self.connection.execute("SAVEPOINT placement_batch")
+        try:
+            ids = [self.record_result(
+                assignment_id=int(value), place=int(place),
+                tied=bool(tied), result_note=result_note,
+            ) for value in assignment_ids]
+            self.connection.execute("RELEASE SAVEPOINT placement_batch")
+            return ids
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT placement_batch")
+            self.connection.execute("RELEASE SAVEPOINT placement_batch")
+            raise
+
+    def record_staff_placement(self, *, assignment_ids: list[int], place: int,
+                               tied: bool = False, result_note: str | None = None) -> list[int]:
+        """Record staff-game positions; tied games receive zero points."""
+        if not assignment_ids or len(assignment_ids) != len(set(assignment_ids)):
+            raise ValueError("Select one staff member or all members of the winning staff team.")
+        position = int(place)
+        if position not in {1, 2, 3}:
+            raise ValueError("Staff games support first, second and third positions only.")
+        self.connection.execute("SAVEPOINT staff_placement_batch")
+        try:
+            ids = []
+            for assignment_id in assignment_ids:
+                row = self.connection.execute(
+                    """SELECT a.id FROM staff_event_assignments a
+                       JOIN staff_members s ON s.id=a.staff_id
+                       JOIN staff_events e ON e.id=a.staff_event_id
+                       WHERE a.id=? AND s.is_active=1 AND e.is_active=1""",
+                    (int(assignment_id),),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Select active staff event assignments.")
+                points = 0 if tied else self.GAMES_POINTS[position]
+                old = self.connection.execute(
+                    "SELECT id FROM staff_event_result_entries WHERE assignment_id=?",
+                    (int(assignment_id),),
+                ).fetchone()
+                if old:
+                    self.connection.execute(
+                        """UPDATE staff_event_result_entries
+                           SET place=?, tied=?, points=?, result_note=?,
+                               recorded_at=CURRENT_TIMESTAMP WHERE assignment_id=?""",
+                        (position, int(bool(tied)), points, result_note, int(assignment_id)),
+                    )
+                    ids.append(int(old["id"]))
+                else:
+                    cur = self.connection.execute(
+                        """INSERT INTO staff_event_result_entries
+                           (assignment_id, place, tied, points, result_note)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (int(assignment_id), position, int(bool(tied)), points, result_note),
+                    )
+                    ids.append(int(cur.lastrowid))
+            self.connection.execute("RELEASE SAVEPOINT staff_placement_batch")
+            return ids
+        except Exception:
+            self.connection.execute("ROLLBACK TO SAVEPOINT staff_placement_batch")
+            self.connection.execute("RELEASE SAVEPOINT staff_placement_batch")
             raise
 
     def record_score(self, *, assignment_id: int, points: int) -> int:
@@ -175,7 +246,7 @@ class EventPointsService:
         if college_id is not None:
             clauses.append("c.id=?")
             params.append(int(college_id))
-        sql = """SELECT rr.id, rr.assignment_id, rr.points,
+        sql = """SELECT rr.id, rr.assignment_id, rr.place, rr.tied, rr.points,
                         s.staff_code AS pin_number, s.full_name AS participant_name,
                         c.id AS college_id, c.college_code, c.name AS college_name,
                         e.id AS event_id, e.event_name, cl.name AS competition_level
