@@ -475,7 +475,7 @@ class StudentManagementWindow(WorkspaceWindow):
             with get_connection() as connection:
                 college_id = self.college_lookup.get(self.student_filter_var.get()) if self.student_filter_var.get() != "All Colleges" else None
                 rows = StudentRepository(connection).list(college_id=college_id, search=self.search_entry.get())
-remove cached eligibility query                assignments = connection.execute(
+                assignments = connection.execute(
                     """SELECT a.student_id, e.event_name, e.sport_type, cl.code AS level_code
                        FROM event_assignments a JOIN events e ON e.id=a.event_id
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
@@ -543,7 +543,7 @@ remove cached eligibility query                assignments = connection.execute(
                 if result.get("status") == "NEEDS_REVIEW":
                     details = result.get("reviews") or ["Eligibility needs manual review."]
                     messagebox.showinfo(
-                        "Eligibility review", "\\n".join(str(value) for value in details),
+                        "Eligibility review", "\n".join(str(value) for value in details),
                         parent=self,
                     )
                 else:
@@ -555,8 +555,8 @@ remove cached eligibility query                assignments = connection.execute(
             reasons = result.get("errors") or ["The eligibility rules marked this student ineligible, but no detailed reason was returned."]
             messagebox.showwarning(
                 "Student is ineligible",
-                f'{self.level_var.get()} eligibility reasons:\\n\\n'
-                + "\\n".join(f"• {reason}" for reason in reasons),
+                f'{self.level_var.get()} eligibility reasons:\n\n'
+                + "\n".join(f"• {reason}" for reason in reasons),
                 parent=self,
             )
         except Exception as exc:
