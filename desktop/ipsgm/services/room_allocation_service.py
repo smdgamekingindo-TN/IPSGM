@@ -345,6 +345,38 @@ class RoomAllocationService:
                     last_used_room_id = int(room["id"])
                     allocated_now += amount
                     remaining -= amount
+                    if 0 < remaining < 15:
+                        shared = self.connection.execute(
+                            """SELECT 1 FROM room_allocations
+                               WHERE room_id=? AND participant_college_id<>? LIMIT 1""",
+                            (last_used_room_id, participant_college_id),
+                        ).fetchone()
+                        if shared is None:
+                            used_in_level = int(self.connection.execute(
+                                """SELECT COALESCE(SUM(allocated_beds),0)
+                                   FROM room_allocations
+                                   WHERE room_id=? AND competition_level_id=?""",
+                                (last_used_room_id, level),
+                            ).fetchone()[0])
+                            required_capacity = used_in_level + remaining
+                            current_capacity = int(self.connection.execute(
+                                "SELECT capacity FROM accommodation_rooms WHERE id=?",
+                                (last_used_room_id,),
+                            ).fetchone()["capacity"])
+                            if required_capacity > current_capacity:
+                                self.connection.execute(
+                                    "UPDATE accommodation_rooms SET capacity=? WHERE id=?",
+                                    (required_capacity, last_used_room_id),
+                                )
+                            allocation_ids.append(self.allocate_room(
+                                room_id=last_used_room_id,
+                                participant_college_id=participant_college_id,
+                                competition_level=competition_level,
+                                allocated_students=remaining,
+                                notes=f"{room_type} allocation · expanded final room (<15 remainder)",
+                            ))
+                            allocated_now += remaining
+                            remaining = 0
                 allocated_now_total += allocated_now
                 if room_type == "STUDENT":
                     allocated_now_students = allocated_now
