@@ -176,7 +176,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
             source_sheet="Participants",
             records=[singles, doubles],
         )
-        self.assertEqual(result["event_preferences"], {"matched": 2, "unmatched": 0})
+        self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
         rows = self.connection.execute(
             """SELECT s.pin_number, e.event_code, p.match_status
                FROM participant_event_preferences p
@@ -192,7 +192,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
             ],
         )
 
-    def test_generic_racket_sport_import_expands_to_singles_and_doubles(self):
+    def test_generic_racket_sport_import_defaults_to_singles(self):
         record = self.record("26010-CM-013", "Unspecified Player")
         record["games"] = "Table Tennis"
         result = self.service.import_records(
@@ -211,10 +211,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
         ).fetchall()
         self.assertEqual(
             [(row["event_code"], row["match_status"]) for row in rows],
-            [
-                ("game-b-table-tennis-doubles", "MATCHED"),
-                ("game-b-table-tennis-singles", "MATCHED"),
-            ],
+            [("game-b-table-tennis-singles", "MATCHED")],
         )
 
     def test_college_workbook_game_names_match_official_events_for_both_genders(self):
