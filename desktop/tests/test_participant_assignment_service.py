@@ -56,19 +56,18 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             "event_type": event_type, "gender_category": category,
         })
 
-    def test_operator_assignment_generates_chest_number(self):
+    def test_event_assignment_does_not_generate_event_scoped_chest_number(self):
         event_id = self.create_event("KBD", "Kabaddi", event_type=None, sport_type="Games")
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^010-KBD-(0[1-9]|1[0-9]|2[0-9])$")
-        row = self.connection.execute(
-            "SELECT chest_number FROM event_chest_numbers WHERE assignment_id=?",
+        self.assertIsNone(outcome["chest_number"])
+        self.assertEqual(self.connection.execute(
+            "SELECT COUNT(*) FROM event_chest_numbers WHERE assignment_id=?",
             (outcome["assignment_id"],),
-        ).fetchone()
-        self.assertEqual(row["chest_number"], outcome["chest_number"])
+        ).fetchone()[0], 0)
 
-    def test_chest_numbers_are_two_digit_and_unique_per_event_level(self):
+    def test_chest_numbers_are_random_unique_and_global_per_student(self):
         first = self.create_event("100M", "100 Metres")
         second = self.create_event("200M", "200 Metres")
         second_student = self.connection.execute(
@@ -80,18 +79,44 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             (self.college_id,),
         ).lastrowid
         self._record_student_payment(second_student)
-        one = self.assignments.assign(
+        first_assignment = self.assignments.assign(
             student_id=self.student_id, event_id=first, competition_level="Regional"
         )
-        two = self.assignments.assign(
-            student_id=second_student, event_id=first, competition_level="Regional"
-        )
-        other = self.assignments.assign(
+        same_student_other_event = self.assignments.assign(
             student_id=self.student_id, event_id=second, competition_level="Regional"
         )
-        for number in (one["chest_number"], two["chest_number"], other["chest_number"]):
-            self.assertRegex(number, r"^010-(100M|200M)-(0[1-9]|1[0-9]|2[0-9])$")
-        self.assertNotEqual(one["chest_number"], two["chest_number"])
+        self.assignments.assign(
+            student_id=second_student, event_id=first, competition_level="Regional"
+        )
+        self.assertIsNone(first_assignment["chest_number"])
+        self.assertIsNone(same_student_other_event["chest_number"])
+        outcomes = self.assignments.allocate_chest_numbers([self.student_id, second_student])
+        numbers = [item["chest_number"] for item in outcomes]
+        self.assertEqual(len(set(numbers)), 2)
+        self.assertTrue(all(isinstance(number, int) and number > 0 for number in numbers))
+        self.assertEqual(
+            self.connection.execute("SELECT chest_number FROM students WHERE id=?", (self.student_id,)).fetchone()["chest_number"],
+            self.connection.execute("SELECT chest_number FROM students WHERE id=?", (self.student_id,)).fetchone()["chest_number"],
+        )
+        self.assertEqual(
+            self.assignments.list_assignments(event_id=first)[0]["chest_number"],
+            numbers[0],
+        )
+        self.assertEqual(
+            self.assignments.list_assignments(event_id=second)[0]["chest_number"],
+            numbers[0],
+        )
+
+    def test_global_chest_number_allocation_rejects_duplicate_numbers(self):
+        event_id = self.create_event("100M", "100 Metres")
+        self.assignments.assign(student_id=self.student_id, event_id=event_id, competition_level="Regional")
+        self.assignments.allocate_chest_numbers([self.student_id])
+        with self.assertRaises(Exception):
+            self.connection.execute(
+                "UPDATE students SET chest_number=(SELECT chest_number FROM students WHERE id=?) WHERE id<>?",
+                (self.student_id, self.student_id),
+            )
+
     def test_chest_number_is_blocked_until_full_student_payment_is_recorded(self):
         event_id = self.create_event("KBD", "Kabaddi", event_type=None, sport_type="Games")
         self.connection.execute(
@@ -145,7 +170,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertRegex(outcome["chest_number"], r"^010-KBD-(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertIsNone(outcome["chest_number"])
 
     def test_college_event_capacity_includes_substitutes(self):
         event_id = self.connection.execute(
@@ -189,7 +214,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         outcome = self.assignments.assign(
             student_id=replacement_id, event_id=event_id, competition_level="Regional"
         )
-        self.assertTrue(outcome["chest_number"])
+        self.assertIsNone(outcome["chest_number"])
 
     def test_state_athletics_requires_same_student_to_place_first_or_second_regionally(self):
         event_id = self.connection.execute(
@@ -205,7 +230,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertRegex(state["chest_number"], r"^010-100M-(0[1-9]|1[0-9]|2[0-9])$")
+        self.assertIsNone(state["chest_number"])
 
     def test_state_relay_second_place_also_qualifies_for_state(self):
         event_id = self.connection.execute(
@@ -221,7 +246,7 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         state = self.assignments.assign(
             student_id=self.student_id, event_id=event_id, competition_level="State"
         )
-        self.assertRegex(state["chest_number"], r"^010-100X4-(0[1-9]|[1-2][0-9])$")
+        self.assertIsNone(state["chest_number"])
 
     def test_state_relay_first_place_qualifies_for_state(self):
         event_id = self.connection.execute(
