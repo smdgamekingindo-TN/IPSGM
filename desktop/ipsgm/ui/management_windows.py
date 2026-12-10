@@ -2183,9 +2183,19 @@ class EventResultsWindow(WorkspaceWindow):
             text="Select one participant for an individual event, or select all team members for a team event.",
             font=ctk.CTkFont(size=15, weight="bold"), wraplength=1100
         ).pack(anchor="w", padx=12, pady=(8, 6))
+        self.participant_count_label = ctk.CTkLabel(
+            entry, text="Loading participants…", text_color=("gray35", "gray70")
+        )
+        self.participant_count_label.pack(anchor="w", padx=12, pady=(0, 4))
+        participant_table_frame = ctk.CTkFrame(entry, fg_color="transparent")
+        participant_table_frame.pack(fill="both", expand=True, padx=12, pady=(0, 8))
         self.participant_table = ttk.Treeview(
-            entry, columns=("pin", "name", "college", "position", "points"),
-            show="headings", selectmode="extended", height=9)
+            participant_table_frame, columns=("pin", "name", "college", "position", "points"),
+            show="headings", selectmode="extended", height=7)
+        participant_vertical = ttk.Scrollbar(
+            participant_table_frame, orient="vertical", command=self.participant_table.yview
+        )
+        self.participant_table.configure(yscrollcommand=participant_vertical.set)
         self._participant_column_specs = {
             "chest": ("Chest No.", 110), "pin": ("PIN / CFMS ID", 150),
             "name": ("Participant Name", 260), "college": ("College", 250),
@@ -2195,8 +2205,9 @@ class EventResultsWindow(WorkspaceWindow):
             label, width = self._participant_column_specs[key]
             self.participant_table.heading(key, text=label)
             self.participant_table.column(key, width=width, minwidth=70)
-        self.participant_table.pack(fill="both", expand=True, padx=12, pady=(0, 8))
-        _add_horizontal_scrollbar(self.participant_table, entry)
+        self.participant_table.pack(side="left", fill="both", expand=True)
+        participant_vertical.pack(side="right", fill="y")
+        _add_horizontal_scrollbar(self.participant_table, participant_table_frame)
 
         controls = ctk.CTkFrame(entry, fg_color="transparent")
         controls.pack(fill="x", padx=12, pady=(0, 12))
@@ -2216,16 +2227,27 @@ class EventResultsWindow(WorkspaceWindow):
         results_frame.pack(fill="both", expand=True, padx=20, pady=(0, 14))
         ctk.CTkLabel(results_frame, text="Recorded winners",
             font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=12, pady=(8, 4))
-        self.results_table = ttk.Treeview(results_frame,
+        self.results_count_label = ctk.CTkLabel(
+            results_frame, text="0 recorded results", text_color=("gray35", "gray70")
+        )
+        self.results_count_label.pack(anchor="w", padx=12, pady=(0, 4))
+        results_table_frame = ctk.CTkFrame(results_frame, fg_color="transparent")
+        results_table_frame.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        self.results_table = ttk.Treeview(results_table_frame,
             columns=("position", "participant", "college", "event", "points"),
-            show="headings", height=6)
+            show="headings", height=4)
+        results_vertical = ttk.Scrollbar(
+            results_table_frame, orient="vertical", command=self.results_table.yview
+        )
+        self.results_table.configure(yscrollcommand=results_vertical.set)
         for key, label, width in (
             ("position", "Position", 100), ("participant", "Participant / Team Member", 260),
             ("college", "College", 300), ("event", "Event", 300), ("points", "Points", 90)):
             self.results_table.heading(key, text=label)
             self.results_table.column(key, width=width, minwidth=70)
-        self.results_table.pack(fill="both", expand=True, padx=10, pady=(0, 8))
-        _add_horizontal_scrollbar(self.results_table, results_frame)
+        self.results_table.pack(side="left", fill="both", expand=True)
+        results_vertical.pack(side="right", fill="y")
+        _add_horizontal_scrollbar(self.results_table, results_table_frame)
 
     def open_winnings(self):
         EventWinningsWindow(self)
@@ -2251,6 +2273,8 @@ class EventResultsWindow(WorkspaceWindow):
         college_id = self.college_options.get(self.college_var.get())
         if option is None:
             self.participant_table.delete(*self.participant_table.get_children())
+            if hasattr(self, "participant_count_label"):
+                self.participant_count_label.configure(text="No event selected.")
             return
         kind, event_id, sport_type = option
         show_chest = kind == "STUDENT" and str(sport_type).casefold() == "athletics"
@@ -2293,6 +2317,10 @@ class EventResultsWindow(WorkspaceWindow):
                            ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                         (event_id, level_id, college_id, college_id)).fetchall()
             self.participant_table.delete(*self.participant_table.get_children())
+            if not rows:
+                self.participant_table.insert(
+                    "", "end", values=("No participants assigned to this event for the selected filters.", "", "", "", "")
+                )
             for row in rows:
                 position = self._position_label(dict(row))
                 values = (
@@ -2303,7 +2331,12 @@ class EventResultsWindow(WorkspaceWindow):
                     f'{row["college_code"]} · {row["college_name"]}', position,
                     row["points"] if row["points"] is not None else "—")
                 self.participant_table.insert("", "end", iid=str(row["id"]), values=values)
+            self.participant_count_label.configure(
+                text=f"{len(rows)} participant(s) loaded · {self.level_var.get()} · {self.participant_type_var.get()}"
+            )
         except Exception as exc:
+            if hasattr(self, "participant_count_label"):
+                self.participant_count_label.configure(text="Could not load participants; see error details.")
             messagebox.showerror("Participant list failed", str(exc), parent=self)
 
     def save_positions(self):
@@ -2360,12 +2393,19 @@ class EventResultsWindow(WorkspaceWindow):
                     if kind == "STAFF" else service.list_event_results(
                     competition_level=self.level_var.get(), event_id=event_id, college_id=college_id))
             self.results_table.delete(*self.results_table.get_children())
+            if not rows:
+                self.results_table.insert(
+                    "", "end", values=("—", "No results recorded yet", "—", "—", "—")
+                )
             for row in rows:
                 self.results_table.insert("", "end", iid=str(row["id"]), values=(
                     self._position_label(row), row["participant_name"],
                     f'{row["college_code"]} · {row["college_name"]}',
                     row["event_name"], row["points"]))
+            self.results_count_label.configure(text=f"{len(rows)} recorded result(s)")
         except Exception as exc:
+            if hasattr(self, "results_count_label"):
+                self.results_count_label.configure(text="Could not load results; see error details.")
             if not silent:
                 messagebox.showerror("Results refresh failed", str(exc), parent=self)
 
