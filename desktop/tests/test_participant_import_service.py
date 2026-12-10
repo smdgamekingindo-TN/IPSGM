@@ -192,22 +192,57 @@ class ParticipantImportServiceTests(unittest.TestCase):
             ],
         )
 
-    def test_generic_racket_sport_import_remains_unmatched(self):
+    def test_generic_racket_sport_import_expands_to_singles_and_doubles(self):
         record = self.record("26010-CM-013", "Unspecified Player")
-        record["event_name"] = "Table Tennis"
+        record["games"] = "Table Tennis"
         result = self.service.import_records(
             college_id=self.college_id,
             source_file="college.xlsx",
             source_sheet="Participants",
             records=[record],
         )
-        self.assertEqual(result["event_preferences"], {"matched": 0, "unmatched": 1})
-        preference = self.connection.execute(
-            """SELECT event_id, match_status FROM participant_event_preferences
-               WHERE source_event_name='Table Tennis'"""
-        ).fetchone()
-        self.assertIsNone(preference["event_id"])
-        self.assertEqual(preference["match_status"], "UNMATCHED")
+        self.assertEqual(result["event_preferences"], {"matched": 2, "unmatched": 0})
+        rows = self.connection.execute(
+            """SELECT e.event_code, p.match_status
+               FROM participant_event_preferences p
+               JOIN events e ON e.id=p.event_id
+               WHERE p.student_id=(SELECT id FROM students WHERE pin_number='26010-CM-013')
+               ORDER BY e.event_code"""
+        ).fetchall()
+        self.assertEqual(
+            [(row["event_code"], row["match_status"]) for row in rows],
+            [
+                ("game-b-table-tennis-doubles", "MATCHED"),
+                ("game-b-table-tennis-singles", "MATCHED"),
+            ],
+        )
+
+    def test_college_workbook_game_names_match_official_events_for_both_genders(self):
+        games = [
+            ("26010-CM-101", "Male Kho-Kho", "Male", "Kho-Kho"),
+            ("26010-CM-102", "Male Cricket", "Male", "Cricket"),
+            ("26010-CM-103", "Male Kabaddi", "Male", "Kabaddi"),
+            ("26010-CM-104", "Male Volleyball", "Male", "Volleyball"),
+            ("26010-CM-105", "Male Ball Badminton", "Male", "Ball Badminton"),
+            ("26010-CM-106", "Male Chess", "Male", "Chess"),
+            ("26010-CM-107", "Female Kho-Kho", "Female", "Kho-Kho"),
+            ("26010-CM-108", "Female Kabaddi", "Female", "Kabaddi"),
+            ("26010-CM-109", "Female Volleyball", "Female", "Volleyball"),
+            ("26010-CM-110", "Female Chess", "Female", "Chess"),
+        ]
+        records = []
+        for pin, name, gender, game in games:
+            row = self.record(pin, name)
+            row["gender"] = gender
+            row["games"] = game
+            records.append(row)
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="010_Andhra_Polytechnic_Kakinada 60.xlsx",
+            source_sheet="Students",
+            records=records,
+        )
+        self.assertEqual(result["event_preferences"], {"matched": len(games), "unmatched": 0})
 
     def test_inactive_or_unknown_college_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "active college"):
