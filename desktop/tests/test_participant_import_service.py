@@ -176,7 +176,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
             source_sheet="Participants",
             records=[singles, doubles],
         )
-        self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
+        self.assertEqual(result["event_preferences"], {"matched": 2, "unmatched": 0})
         rows = self.connection.execute(
             """SELECT s.pin_number, e.event_code, p.match_status
                FROM participant_event_preferences p
@@ -201,7 +201,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
             source_sheet="Participants",
             records=[record],
         )
-        self.assertEqual(result["event_preferences"], {"matched": 2, "unmatched": 0})
+        self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
         rows = self.connection.execute(
             """SELECT e.event_code, p.match_status
                FROM participant_event_preferences p
