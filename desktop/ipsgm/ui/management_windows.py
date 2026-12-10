@@ -2158,24 +2158,32 @@ class EventResultsWindow(WorkspaceWindow):
         selectors.pack(fill="x", padx=20, pady=(0, 10))
         self.level_var = tk.StringVar(value="Regional")
         self.college_var = tk.StringVar(value=next(iter(self.college_options), ""))
+        self.category_var = tk.StringVar(value="Sports")
         self.participant_type_var = tk.StringVar(value="Students")
-        student_events = [k for k in self.event_options if not k.startswith("STAFF · ")]
+        student_events = [k for k, value in self.event_options.items() if value[0] == "STUDENT" and value[2] == "athletics"]
         self.event_var = tk.StringVar(value=next(iter(student_events), ""))
-        for col, label in enumerate(("Level", "College", "Participant", "Event")):
+        for col, label in enumerate(("Level", "Category", "College", "Participant", "Event")):
             ctk.CTkLabel(selectors, text=label).grid(row=0, column=col, padx=8, pady=(10, 2), sticky="w")
         ctk.CTkOptionMenu(selectors, values=["Regional", "State"], variable=self.level_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results())).grid(row=1, column=0, padx=8, pady=(0, 10), sticky="w")
+        self.category_menu = ctk.CTkOptionMenu(
+            selectors, values=["Sports", "Games"], variable=self.category_var,
+            command=self.on_category_changed, width=120,
+        )
+        self.category_menu.grid(row=1, column=1, padx=8, pady=(0, 10), sticky="w")
         ctk.CTkOptionMenu(selectors, values=list(self.college_options),
             variable=self.college_var,
             command=lambda _v: (self.refresh_participants(), self.refresh_results()),
-            width=300).grid(row=1, column=1, padx=8, pady=(0, 10), sticky="w")
-        ctk.CTkOptionMenu(selectors, values=["Students", "Staff"],
-            variable=self.participant_type_var, command=self.on_participant_type_changed,
-            width=120).grid(row=1, column=2, padx=8, pady=(0, 10), sticky="w")
+            width=260).grid(row=1, column=2, padx=8, pady=(0, 10), sticky="w")
+        self.participant_menu = ctk.CTkOptionMenu(
+            selectors, values=["Students", "Staff"], variable=self.participant_type_var,
+            command=self.on_participant_type_changed, width=110,
+        )
+        self.participant_menu.grid(row=1, column=3, padx=8, pady=(0, 10), sticky="w")
         self.event_menu = ctk.CTkOptionMenu(selectors, values=student_events or ["No events"],
             variable=self.event_var,
-            command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=280)
-        self.event_menu.grid(row=1, column=3, padx=8, pady=(0, 10), sticky="w")
+            command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=270)
+        self.event_menu.grid(row=1, column=4, padx=8, pady=(0, 10), sticky="w")
 
         entry = ctk.CTkFrame(self, fg_color="transparent")
         entry.pack(fill="both", expand=True, padx=20, pady=(0, 8))
@@ -2252,12 +2260,26 @@ class EventResultsWindow(WorkspaceWindow):
     def open_winnings(self):
         EventWinningsWindow(self)
 
-    def on_participant_type_changed(self, _value=None):
-        prefix = "STAFF · " if self.participant_type_var.get() == "Staff" else ""
-        options = [
-            key for key in self.event_options
-            if key.startswith("STAFF · ") == (self.participant_type_var.get() == "Staff")
+    def _filtered_event_options(self):
+        if self.participant_type_var.get() == "Staff":
+            return [key for key, value in self.event_options.items() if value[0] == "STAFF"]
+        wanted = "athletics" if self.category_var.get() == "Sports" else "games"
+        return [
+            key for key, value in self.event_options.items()
+            if value[0] == "STUDENT" and str(value[2]).casefold() == wanted
         ]
+
+    def on_category_changed(self, _value=None):
+        if self.category_var.get() == "Sports":
+            self.participant_type_var.set("Students")
+            self.participant_menu.configure(values=["Students"], state="disabled")
+        else:
+            self.participant_type_var.set("Students")
+            self.participant_menu.configure(values=["Students", "Staff"], state="normal")
+        self.on_participant_type_changed()
+
+    def on_participant_type_changed(self, _value=None):
+        options = self._filtered_event_options()
         self.event_var.set(options[0] if options else "")
         self.event_menu.configure(values=options or ["No events"], state="normal" if options else "disabled")
         self.refresh_participants()
@@ -2278,6 +2300,7 @@ class EventResultsWindow(WorkspaceWindow):
             return
         kind, event_id, sport_type = option
         show_chest = kind == "STUDENT" and str(sport_type).casefold() == "athletics"
+        team_mode = False
         visible_columns = (("chest",) if show_chest else ()) + ("pin", "name", "college", "position", "points")
         self.participant_table.configure(columns=visible_columns)
         for key in visible_columns:
@@ -2289,6 +2312,12 @@ class EventResultsWindow(WorkspaceWindow):
                 level_id = connection.execute(
                     "SELECT id FROM competition_levels WHERE code=?",
                     (self.level_var.get().upper(),)).fetchone()["id"]
+                if kind == "STUDENT" and str(sport_type).casefold() == "games":
+                    limit = connection.execute(
+                        "SELECT max_on_field FROM event_participation_limits WHERE event_id=?",
+                        (event_id,),
+                    ).fetchone()
+                    team_mode = bool(limit and int(limit["max_on_field"]) > 1)
                 if kind == "STAFF":
                     rows = connection.execute(
                         """SELECT a.id, s.staff_code AS pin_number,
@@ -2317,22 +2346,39 @@ class EventResultsWindow(WorkspaceWindow):
                            ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                         (event_id, level_id, college_id, college_id)).fetchall()
             self.participant_table.delete(*self.participant_table.get_children())
-            if not rows:
-                self.participant_count_label.configure(
-                    text="0 participants loaded · No assignments match the selected event, level and college."
-                )
-            for row in rows:
-                position = self._position_label(dict(row))
-                values = (
-                    row["chest_number"] or "—", row["pin_number"] or "—", row["participant_name"],
-                    f'{row["college_code"]} · {row["college_name"]}', position,
-                    row["points"] if row["points"] is not None else "—") if show_chest else (
-                    row["pin_number"] or "—", row["participant_name"],
-                    f'{row["college_code"]} · {row["college_name"]}', position,
-                    row["points"] if row["points"] is not None else "—")
-                self.participant_table.insert("", "end", iid=str(row["id"]), values=values)
+            self.team_assignment_map = {}
+            if team_mode:
+                grouped = {}
+                for row in rows:
+                    grouped.setdefault(int(row["college_id"]), []).append(dict(row))
+                for college_id_value, members in grouped.items():
+                    first = members[0]
+                    places = {self._position_label(member) for member in members}
+                    point_values = {member["points"] for member in members}
+                    position = next(iter(places)) if len(places) == 1 else ("Mixed" if places else "—")
+                    points = next(iter(point_values)) if len(point_values) == 1 else (max((p for p in point_values if p is not None), default=None))
+                    iid = f"TEAM_{college_id_value}"
+                    self.team_assignment_map[iid] = [int(member["id"]) for member in members]
+                    self.participant_table.insert("", "end", iid=iid, values=(
+                        "—", f"TEAM · {len(members)} players", 
+                        f'{first["college_code"]} · {first["college_name"]}',
+                        position, points if points is not None else "—",
+                    ))
+            else:
+                for row in rows:
+                    position = self._position_label(dict(row))
+                    values = (
+                        row["chest_number"] or "—", row["pin_number"] or "—", row["participant_name"],
+                        f'{row["college_code"]} · {row["college_name"]}', position,
+                        row["points"] if row["points"] is not None else "—") if show_chest else (
+                        row["pin_number"] or "—", row["participant_name"],
+                        f'{row["college_code"]} · {row["college_name"]}', position,
+                        row["points"] if row["points"] is not None else "—")
+                    self.participant_table.insert("", "end", iid=str(row["id"]), values=values)
+            display_count = len(grouped) if team_mode else len(rows)
             self.participant_count_label.configure(
-                text=f"{len(rows)} participant(s) loaded · {self.level_var.get()} · {self.participant_type_var.get()}"
+                text=f"{display_count} {'college team(s)' if team_mode else 'participant(s)'} loaded · {self.level_var.get()} · {self.category_var.get()}"
+                + (" · Select one college team to award its result to all assigned players." if team_mode else "")
             )
         except Exception as exc:
             if hasattr(self, "participant_count_label"):
@@ -2349,13 +2395,19 @@ class EventResultsWindow(WorkspaceWindow):
         if option is None:
             return
         kind, _event_id, sport_type = option
+        selected_ids = []
+        for value in selected:
+            if value in getattr(self, "team_assignment_map", {}):
+                selected_ids.extend(self.team_assignment_map[value])
+            else:
+                selected_ids.append(int(value))
         choice = self.position_var.get()
         tied = choice == "Tie"
         place = 1 if tied and sport_type == "games" else 4 if tied else {"1st": 1, "2nd": 2, "3rd": 3}[choice]
         try:
             with get_connection() as connection:
                 service = EventPointsService(connection)
-                ids = [int(value) for value in selected]
+                ids = selected_ids
                 if kind == "STAFF":
                     service.record_staff_placement(
                         assignment_ids=ids, place=min(place, 3), tied=tied)
