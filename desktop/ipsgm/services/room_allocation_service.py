@@ -181,7 +181,8 @@ class RoomAllocationService:
             )
 
         allocation_ids = []
-        allocated_students = allocated_staff = 0
+        existing_total = allocated_now_total = 0
+        allocated_now_students = allocated_now_staff = 0
         remaining_students = remaining_staff = 0
         groups = [("MIXED", student_count + staff_count)] if mode == "MIXED" else [
             ("STUDENT", student_count), ("STAFF", staff_count)
@@ -199,6 +200,7 @@ class RoomAllocationService:
                          AND r.room_type=?""",
                     (participant_college_id, level, room_type),
                 ).fetchone()[0])
+                existing_total += existing
                 remaining = max(0, required - existing)
                 rooms = self.connection.execute(
                     """SELECT r.id, r.capacity,
@@ -226,35 +228,37 @@ class RoomAllocationService:
                     ))
                     allocated_now += amount
                     remaining -= amount
+                allocated_now_total += allocated_now
                 if room_type == "STUDENT":
-                    allocated_students = existing + allocated_now
+                    allocated_now_students = allocated_now
                     remaining_students = remaining
                 elif room_type == "STAFF":
-                    allocated_staff = existing + allocated_now
+                    allocated_now_staff = allocated_now
                     remaining_staff = remaining
                 else:
-                    total_allocated = existing + allocated_now
-                    remaining_total = remaining
-                    # Mixed rooms hold both groups together; report counts separately
-                    # in the outcome while preserving the single shared bed pool.
-                    allocated_students = min(student_count, total_allocated)
-                    allocated_staff = min(staff_count, max(0, total_allocated - student_count))
-                    remaining_students = max(0, student_count - allocated_students)
-                    remaining_staff = max(0, staff_count - allocated_staff)
+                    # Mixed allocations share a bed pool; the exact split between
+                    # people is not stored in the current college-level allocation schema.
+                    remaining_students = remaining
             self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
         except Exception:
             self.connection.execute("ROLLBACK TO SAVEPOINT allocate_college_rooms")
             self.connection.execute("RELEASE SAVEPOINT allocate_college_rooms")
             raise
 
-        total_allocated = allocated_students + allocated_staff
-        total_remaining = remaining_students + remaining_staff
+        if mode == "MIXED":
+            allocated_students = allocated_now_total
+            allocated_staff = 0
+            total_remaining = remaining_students
+        else:
+            allocated_students = allocated_now_students
+            allocated_staff = allocated_now_staff
+            total_remaining = remaining_students + remaining_staff
         return {
             "allocation_ids": allocation_ids,
             "allocation_mode": mode,
             "allocated_students": allocated_students,
             "allocated_staff": allocated_staff,
-            "total_allocated_students": total_allocated,
+            "total_allocated_students": existing_total + allocated_now_total,
             "remaining_students": total_remaining,
             "remaining_staff": remaining_staff,
             "required_participants": student_count + staff_count,
