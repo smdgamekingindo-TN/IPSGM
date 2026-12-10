@@ -319,13 +319,29 @@ class RoomAllocationService:
                                     "UPDATE accommodation_rooms SET capacity=? WHERE id=?",
                                     (required_capacity, previous_room_id),
                                 )
-                            allocation_ids.append(self.allocate_room(
-                                room_id=previous_room_id,
-                                participant_college_id=participant_college_id,
-                                competition_level=competition_level,
-                                allocated_students=remaining,
-                                notes=f"{room_type} allocation · expanded final room (<15 remainder)",
-                            ))
+                            existing_allocation = self.connection.execute(
+                                """SELECT id FROM room_allocations
+                                   WHERE room_id=? AND participant_college_id=?
+                                     AND competition_level_id=?""",
+                                (previous_room_id, participant_college_id, level),
+                            ).fetchone()
+                            if existing_allocation is not None:
+                                self.connection.execute(
+                                    """UPDATE room_allocations
+                                       SET allocated_beds=allocated_beds+?,
+                                           notes=COALESCE(notes, '') || ' · expanded final room (<15 remainder)'
+                                       WHERE id=?""",
+                                    (remaining, int(existing_allocation["id"])),
+                                )
+                                allocation_ids.append(int(existing_allocation["id"]))
+                            else:
+                                allocation_ids.append(self.allocate_room(
+                                    room_id=previous_room_id,
+                                    participant_college_id=participant_college_id,
+                                    competition_level=competition_level,
+                                    allocated_students=remaining,
+                                    notes=f"{room_type} allocation · expanded final room (<15 remainder)",
+                                ))
                             last_used_room_id = previous_room_id
                             allocated_now += remaining
                             remaining = 0
@@ -368,13 +384,29 @@ class RoomAllocationService:
                                     "UPDATE accommodation_rooms SET capacity=? WHERE id=?",
                                     (required_capacity, last_used_room_id),
                                 )
-                            allocation_ids.append(self.allocate_room(
-                                room_id=last_used_room_id,
-                                participant_college_id=participant_college_id,
-                                competition_level=competition_level,
-                                allocated_students=remaining,
-                                notes=f"{room_type} allocation · expanded final room (<15 remainder)",
-                            ))
+                            existing_allocation = self.connection.execute(
+                                """SELECT id FROM room_allocations
+                                   WHERE room_id=? AND participant_college_id=?
+                                     AND competition_level_id=?""",
+                                (last_used_room_id, participant_college_id, level),
+                            ).fetchone()
+                            if existing_allocation is not None:
+                                self.connection.execute(
+                                    """UPDATE room_allocations
+                                       SET allocated_beds=allocated_beds+?,
+                                           notes=COALESCE(notes, '') || ' · expanded final room (<15 remainder)'
+                                       WHERE id=?""",
+                                    (remaining, int(existing_allocation["id"])),
+                                )
+                                allocation_ids.append(int(existing_allocation["id"]))
+                            else:
+                                allocation_ids.append(self.allocate_room(
+                                    room_id=last_used_room_id,
+                                    participant_college_id=participant_college_id,
+                                    competition_level=competition_level,
+                                    allocated_students=remaining,
+                                    notes=f"{room_type} allocation · expanded final room (<15 remainder)",
+                                ))
                             allocated_now += remaining
                             remaining = 0
                 allocated_now_total += allocated_now
