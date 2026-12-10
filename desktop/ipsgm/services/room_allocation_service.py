@@ -3,6 +3,36 @@ from __future__ import annotations
 import sqlite3
 
 
+DEFAULT_HOST_COLLEGE_CODE = "010"
+DEFAULT_HOST_COLLEGE_NAME = "Andhra Polytechnic, Kakinada"
+
+
+def ensure_default_host_college(connection: sqlite3.Connection) -> int:
+    """Return the built-in Andhra Polytechnic host record, creating it if absent."""
+    row = connection.execute(
+        """SELECT id FROM colleges
+           WHERE upper(trim(college_code))=? OR (
+               lower(name) LIKE '%andhra%'
+               AND lower(name) LIKE '%polytechnic%'
+               AND lower(name) LIKE '%kakinada%'
+           )
+           ORDER BY CASE WHEN upper(trim(college_code))=? THEN 0 ELSE 1 END, id
+           LIMIT 1""",
+        (DEFAULT_HOST_COLLEGE_CODE, DEFAULT_HOST_COLLEGE_CODE),
+    ).fetchone()
+    if row is not None:
+        host_id = int(row["id"])
+        connection.execute("UPDATE colleges SET is_active=1 WHERE id=?", (host_id,))
+        return host_id
+
+    cursor = connection.execute(
+        """INSERT INTO colleges (college_code, name, district, is_active)
+           VALUES (?, ?, 'Kakinada', 1)""",
+        (DEFAULT_HOST_COLLEGE_CODE, DEFAULT_HOST_COLLEGE_NAME),
+    )
+    return int(cursor.lastrowid)
+
+
 class RoomAllocationService:
     """Manage mixed student and staff accommodation using participant capacity."""
 
