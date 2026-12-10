@@ -14,7 +14,7 @@ from ipsgm.config import get_data_dir
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.staff_service import StaffService
-from ipsgm.services.room_allocation_service import RoomAllocationService
+from ipsgm.services.room_allocation_service import RoomAllocationService, ensure_default_host_college
 from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.ui.all_in_one_import import AllInOneWorkbookWindow
 
@@ -335,43 +335,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
         host_ids = set()
         with get_connection() as connection:
             service = RoomAllocationService(connection)
-            # The local database may store the host under variants such as
-            # "Andhra Polytechnic College Kakinada" or "Andhra Polytechnic".
-            # Resolve the configured host by normalized institution name rather
-            # than requiring one exact display-name spelling.
-            host_rows = connection.execute(
-                """SELECT id, name FROM colleges
-                   WHERE is_active=1
-                     AND lower(name) LIKE '%andhra%'
-                     AND lower(name) LIKE '%polytechnic%'
-                   ORDER BY
-                     CASE WHEN lower(name) LIKE '%kakinada%' THEN 0 ELSE 1 END,
-                     length(name), id"""
-            ).fetchall()
-            if not host_rows:
-                raise ValueError(
-                    "Andhra Polytechnic, Kakinada was not found as an active college "
-                    "in this database. Open College Management and make sure the host "
-                    "college record is active; its name may be 'Andhra Polytechnic College Kakinada'."
-                )
-            kakinada_rows = [
-                row for row in host_rows if "kakinada" in str(row["name"]).casefold()
-            ]
-            candidates = kakinada_rows or host_rows
-            if len(candidates) > 1:
-                exact = [
-                    row for row in candidates
-                    if " ".join(str(row["name"]).casefold().replace(",", " ").split())
-                    in {"andhra polytechnic kakinada", "andhra polytechnic college kakinada"}
-                ]
-                if len(exact) == 1:
-                    candidates = exact
-                else:
-                    raise ValueError(
-                        "More than one active Andhra Polytechnic host college was found. "
-                        "Keep only one active Andhra Polytechnic Kakinada host record."
-                    )
-            host_id = int(candidates[0]["id"])
+            host_id = ensure_default_host_college(connection)
             for row_number, row in enumerate(records, start=2):
                 number = _value(row, "room number", "room")
                 capacity = _value(row, "room limit", "capacity", "room capacity")
