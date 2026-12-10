@@ -259,7 +259,12 @@ class StudentManagementWindow(WorkspaceWindow):
                          AND match_status IN ('MATCHED','ASSIGNED')""",
                     (student_id,),
                 ).fetchall()
+                assignments = connection.execute(
+                    """SELECT DISTINCT event_id FROM event_assignments
+                       WHERE student_id=? AND is_active=1""", (student_id,)
+                ).fetchall()
                 selected_ids = {int(row["event_id"]) for row in preferences}
+                selected_ids.update(int(row["event_id"]) for row in assignments)
             if not events:
                 messagebox.showinfo("No events", "No active sports or games are configured for this student's gender.", parent=self)
                 return
@@ -303,7 +308,7 @@ class StudentManagementWindow(WorkspaceWindow):
                         if valid_batch is None:
                             raise ValueError("The student's original import batch is unavailable. Re-import the student workbook first.")
                         existing_rows = connection.execute(
-                            "SELECT id, event_id, source_event_name FROM participant_event_preferences WHERE student_id=?",
+                            "SELECT id, event_id FROM participant_event_preferences WHERE student_id=?",
                             (student_id,),
                         ).fetchall()
                         event_by_id = {int(event["id"]): event for event in events}
@@ -311,10 +316,28 @@ class StudentManagementWindow(WorkspaceWindow):
                             if old["event_id"] is not None and int(old["event_id"]) in chosen:
                                 continue
                             connection.execute("DELETE FROM participant_event_preferences WHERE id=?", (int(old["id"]),))
+                        removed_assignments = connection.execute(
+                            """SELECT id, event_id FROM event_assignments
+                               WHERE student_id=? AND is_active=1""", (student_id,)
+                        ).fetchall()
+                        for assignment in removed_assignments:
+                            if int(assignment["event_id"]) not in chosen:
+                                connection.execute(
+                                    "DELETE FROM event_chest_numbers WHERE assignment_id=?",
+                                    (int(assignment["id"]),),
+                                )
+                                connection.execute(
+                                    "DELETE FROM event_assignments WHERE id=?",
+                                    (int(assignment["id"]),),
+                                )
                         retained = {
                             int(row["event_id"]) for row in existing_rows
                             if row["event_id"] is not None and int(row["event_id"]) in chosen
                         }
+                        retained.update(
+                            int(row["event_id"]) for row in removed_assignments
+                            if int(row["event_id"]) in chosen
+                        )
                         for event_id in chosen - retained:
                             event = event_by_id[event_id]
                             connection.execute(
