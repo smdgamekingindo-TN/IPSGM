@@ -95,6 +95,56 @@ class RoomAllocationServiceTests(unittest.TestCase):
         self.assertEqual(outcome["total_allocated_students"], 4)
         self.assertEqual(outcome["remaining_students"], 1)
 
+    def test_small_remainder_expands_last_room_instead_of_using_another_room(self):
+        self.add_students(154)
+        room_ids = [
+            self.service.create_room(
+                host_college_id=self.college_id,
+                room_number=f"R-{index}",
+                student_capacity=30,
+            )
+            for index in range(1, 7)
+        ]
+        outcome = self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        allocations = self.service.list_allocations(competition_level="Regional")
+        by_room = {
+            row["room_number"]: int(row["allocated_students"])
+            for row in allocations
+        }
+        self.assertEqual(by_room, {"R-1": 30, "R-2": 30, "R-3": 30, "R-4": 30, "R-5": 34})
+        self.assertNotIn("R-6", by_room)
+        rooms = {row["room_number"]: int(row["student_capacity"]) for row in self.service.list_rooms()}
+        self.assertEqual(rooms["R-5"], 34)
+        self.assertEqual(rooms["R-6"], 30)
+        self.assertEqual(outcome["remaining_students"], 0)
+        self.assertEqual(outcome["total_allocated_students"], 154)
+
+    def test_remainder_of_fifteen_uses_another_room_without_expansion(self):
+        self.add_students(165)
+        room_ids = [
+            self.service.create_room(
+                host_college_id=self.college_id,
+                room_number=f"F-{index}",
+                student_capacity=30,
+            )
+            for index in range(1, 7)
+        ]
+        self.service.allocate_college(
+            host_college_id=self.college_id,
+            participant_college_id=self.other_college_id,
+            competition_level="Regional",
+        )
+        allocations = self.service.list_allocations(competition_level="Regional")
+        by_room = {row["room_number"]: int(row["allocated_students"]) for row in allocations}
+        self.assertEqual(by_room, {f"F-{index}": 30 for index in range(1, 6)} | {"F-6": 15})
+        capacities = {row["room_number"]: int(row["student_capacity"]) for row in self.service.list_rooms()}
+        self.assertEqual(capacities["F-5"], 30)
+        self.assertEqual(capacities["F-6"], 30)
+
     def test_separate_mode_allocates_students_and_staff_to_different_room_types(self):
         self.add_students(3)
         for index in range(2):
