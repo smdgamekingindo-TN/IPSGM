@@ -26,7 +26,9 @@ REQUIRED_FIELDS = {
     "colleges": {"college_code", "name"},
     "students": {"pin_number", "participant_name"},
     "staff": {"full_name"},
-    "rooms": {"college_code", "room_number", "capacity"},
+    # Room imports always use the configured host college (Andhra Polytechnic, Kakinada).
+    # The workbook only needs to provide room number and capacity.
+    "rooms": {"room_number", "capacity"},
     "points": {"college_code", "pin_number", "event_name", "score"},
 }
 IMPORT_ORDER = {"colleges": 0, "students": 1, "staff": 2, "rooms": 3, "points": 4}
@@ -530,7 +532,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 records = self._mapped_records(item)
                 mapped_fields = set(item_field for record in records for item_field in record)
                 required = set(REQUIRED_FIELDS.get(kind, set()))
-                if kind in {"students", "staff", "rooms", "points"}:
+                # Student, staff and points rows must identify their owning
+                # college. Room rows are different: _import_rooms always uses
+                # Andhra Polytechnic, Kakinada as the host college.
+                if kind in {"students", "staff", "points"}:
                     required.discard("college_code")
                     if not ({"college_code", "college_name"} & mapped_fields) and not self._selected_default_college_code() and len(getattr(self, "workbook_college_codes", [])) != 1:
                         raise ValueError(
@@ -552,7 +557,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                         competition_level=self.competition_level_var.get(),
                     )
                 elif kind == "rooms":
-                    records = self._apply_default_college(records)
+                    # Host college is resolved inside _import_rooms; no
+                    # college columns are required in the room workbook.
                     result = self.handlers._import_rooms(records)
                 elif kind == "points":
                     records = self._apply_default_college(records)
