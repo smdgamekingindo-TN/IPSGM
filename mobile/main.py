@@ -35,7 +35,13 @@ from ipsgm.services.participant_mapping_service import ParticipantMappingService
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
 from ipsgm.services.participant_import_service import ParticipantImportService
 from mobile.backup import create_backup, restore_backup
-from mobile.file_transfer import export_backup_to_document, import_backup_from_document, import_workbook_from_document
+from mobile.file_transfer import (
+    export_backup_to_document,
+    export_text_to_document,
+    import_backup_from_document,
+    import_workbook_from_document,
+)
+from mobile.startup_diagnostics import get_diagnostic_log_path
 
 
 class IPSGMMobileApp(App):
@@ -67,7 +73,7 @@ class IPSGMMobileApp(App):
                                 do_scroll_x=True, bar_width=dp(2))
         self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
         tabs = [
-            ("Home", self.show_dashboard), ("Backup", self.show_backup), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
+            ("Home", self.show_dashboard), ("Diagnostics", self.show_diagnostics), ("Backup", self.show_backup), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
             ("Students", self.show_students), ("Events", self.show_events),
             ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
             ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff), ("AI Server", self.show_ai_server), ("AI Chat", self.show_ai_chat),
@@ -151,6 +157,64 @@ class IPSGMMobileApp(App):
 
     def report_error(self, status, exc):
         status.text = str(exc)[:240]
+
+
+    def show_diagnostics(self, *_):
+        """Show startup log details and export them without ADB or root access."""
+        import logging
+
+        path = get_diagnostic_log_path() or (Path(self.user_data_dir) / "logs" / "startup.log")
+        status = self.line("Choose Export Log and save the file in Downloads.", 58)
+        preview = TextInput(
+            text="",
+            readonly=True,
+            multiline=True,
+            size_hint_y=None,
+            height=dp(300),
+            font_size="11sp",
+        )
+
+        def refresh_preview():
+            try:
+                if path.is_file():
+                    preview.text = path.read_text(encoding="utf-8", errors="replace")[-16000:]
+                    status.text = f"Log found • {path.stat().st_size} bytes"
+                else:
+                    preview.text = "No startup log has been created yet."
+                    status.text = "No log file found. This build may not have reached Python startup."
+            except OSError as exc:
+                preview.text = f"Could not read diagnostic log: {exc}"
+                status.text = "Could not read the log."
+
+        def export_log(*_):
+            try:
+                for handler in logging.getLogger().handlers:
+                    try:
+                        handler.flush()
+                    except Exception:
+                        pass
+                if not path.is_file():
+                    raise FileNotFoundError("No diagnostic log exists on this installation.")
+                status.text = "Choose Downloads in the Android save dialog, then tap Save."
+                def completed(saved_uri, error):
+                    if error:
+                        status.text = f"Export failed: {error}"
+                    else:
+                        status.text = "Diagnostic log exported successfully. Find IPSGM-startup-log.txt in Downloads."
+                export_text_to_document(path, completed)
+            except Exception as exc:
+                status.text = f"Could not export log: {exc}"
+
+        refresh_preview()
+        widgets = [
+            self.line("Startup diagnostics", 48, 18),
+            self.line("This page reads the app-private startup log and exports a copy through Android's Save As screen. No ADB or root is needed.", 86),
+            self.action("REFRESH LOG", lambda *_: refresh_preview()),
+            self.action("EXPORT LOG TO DOWNLOADS", export_log),
+            preview,
+            status,
+        ]
+        self.set_screen("Diagnostics", widgets)
 
     def show_dashboard(self, *_):
         with get_connection() as db:
