@@ -8,6 +8,7 @@ from typing import Callable
 REQUEST_EXPORT_BACKUP = 7411
 REQUEST_IMPORT_BACKUP = 7412
 REQUEST_IMPORT_WORKBOOK = 7413
+REQUEST_EXPORT_DIAGNOSTICS = 7414
 
 
 def _android_classes():
@@ -108,6 +109,63 @@ def export_backup_to_document(
         activity.unbind(on_activity_result=on_result)
         raise
 
+
+
+def export_text_to_document(
+    source_path: str | Path,
+    on_complete: Callable[[str | None, str | None], None],
+    suggested_name: str = "IPSGM-startup-log.txt",
+) -> None:
+    """Export a plain-text diagnostic report using Android's Save As picker."""
+    source = Path(source_path)
+    if not source.is_file():
+        on_complete(None, "The diagnostic log does not exist yet.")
+        return
+
+    PythonActivity, Intent, activity, _autoclass = _android_classes()
+
+    def on_result(request_code, result_code, data):
+        if request_code != REQUEST_EXPORT_DIAGNOSTICS:
+            return
+        activity.unbind(on_activity_result=on_result)
+        if result_code != -1 or data is None or data.getData() is None:
+            on_complete(None, "Diagnostic export was cancelled.")
+            return
+
+        descriptor = None
+        try:
+            resolver = PythonActivity.mActivity.getContentResolver()
+            descriptor = resolver.openFileDescriptor(data.getData(), "w")
+            if descriptor is None:
+                raise OSError("Android could not open the selected destination.")
+            fd = descriptor.detachFd()
+            descriptor = None
+            with os.fdopen(fd, "wb") as destination, source.open("rb") as origin:
+                copied = _copy_stream(origin, destination)
+                try:
+                    os.fsync(destination.fileno())
+                except OSError:
+                    pass
+            if copied == 0:
+                raise OSError("The diagnostic log is empty.")
+        except Exception as exc:
+            _close_descriptor(descriptor)
+            on_complete(None, str(exc))
+            return
+        _close_descriptor(descriptor)
+        on_complete(str(data.getData()), None)
+
+    activity.bind(on_activity_result=on_result)
+    try:
+        _choose_document(
+            REQUEST_EXPORT_DIAGNOSTICS,
+            Intent.ACTION_CREATE_DOCUMENT,
+            "text/plain",
+            suggested_name,
+        )
+    except Exception:
+        activity.unbind(on_activity_result=on_result)
+        raise
 
 def _copy_selected_document(
     *,
