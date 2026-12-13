@@ -26,6 +26,7 @@ from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.ui.qt_import_dialog import QtImportDialog
 from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
+from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 
 
 class _WorkerSignals(QObject):
@@ -127,6 +128,7 @@ class IPSGMQtApplication(QMainWindow):
         self.import_dialogs = []
         self.chest_allocator_dialogs = []
         self.money_calculator_dialogs = []
+        self.room_allocation_dialogs = []
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
@@ -142,7 +144,7 @@ class IPSGMQtApplication(QMainWindow):
                 else "Allocate unique random chest numbers to approved, paid athletics participants." if label == "Chest Number Allocator"
                 else "This workflow is being migrated from the legacy desktop UI."
             )
-            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator"})
+            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator", "Room Allocation"})
             if label == "Import Data":
                 button.clicked.connect(self.open_import_center)
             elif label == "Student Management":
@@ -153,6 +155,8 @@ class IPSGMQtApplication(QMainWindow):
                 button.clicked.connect(self.open_chest_allocator)
             elif label == "Money Calculator":
                 button.clicked.connect(self.open_money_calculator)
+            elif label == "Room Allocation":
+                button.clicked.connect(self.open_room_allocation)
             side_layout.addWidget(button)
         side_layout.addStretch(1)
         offline = QLabel("OFFLINE DESKTOP\nSQLite · Local data")
@@ -350,6 +354,16 @@ class IPSGMQtApplication(QMainWindow):
         dialog.finished.connect(
             lambda _result, d=dialog: self.money_calculator_dialogs.remove(d)
             if d in self.money_calculator_dialogs else None
+        )
+
+    def open_room_allocation(self) -> None:
+        dialog = QtRoomAllocationDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.room_allocation_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self.room_allocation_dialogs.remove(d)
+            if d in self.room_allocation_dialogs else None
         )
 
     def open_student_management(self) -> None:
