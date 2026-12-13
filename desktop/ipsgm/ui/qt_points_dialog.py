@@ -1,0 +1,407 @@
+"""PySide6 points-entry workspace for student and staff event results."""
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
+    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
+)
+
+from ipsgm.database.connection import get_connection
+from ipsgm.services.college_service import CollegeService
+from ipsgm.services.event_service import EventService
+from ipsgm.services.staff_service import StaffService
+from ipsgm.services.event_points_service import EventPointsService
+
+
+class QtPointsEntryDialog(QDialog):
+    """Enter official placements for individual, college-team and staff events."""
+
+    PARTICIPANT_HEADERS = ("Chest No.", "PIN / CFMS ID", "Participant / Team", "College", "Position", "Points")
+    RESULT_HEADERS = ("Position", "Participant / Team", "College", "Event", "Points")
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Points Entry · IPSGM")
+        self.resize(1500, 940)
+        self.setMinimumSize(1050, 700)
+        self.colleges = CollegeService().list_colleges()
+        self.college_ids = {"All Colleges": None}
+        self.college_ids.update({
+            f'{row["college_code"]} · {row["name"]}': int(row["id"])
+            for row in self.colleges
+        })
+        with get_connection() as connection:
+            self.student_events = [dict(row) for row in EventService(connection).list_events()]
+            self.staff_events = [dict(row) for row in StaffService(connection).list_staff_events()]
+        self._build()
+        self.on_category_changed()
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.setInterval(5000)
+        self._refresh_timer.timeout.connect(lambda: self.refresh_results(silent=True))
+        self._refresh_timer.start()
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        title = QLabel("Points Entry")
+        title.setObjectName("sectionTitle")
+        root.addWidget(title)
+        root.addWidget(QLabel(
+            "Select an event, choose the participant or college team, then record the official finishing position. "
+            "Points are calculated by the existing IPSGM scoring rules."
+        ))
+
+        filters = QHBoxLayout()
+        self.level = QComboBox()
+        self.level.addItems(["Regional", "State"])
+        self.category = QComboBox()
+        self.category.addItems(["Sports", "Games"])
+        self.college = QComboBox()
+        self.college.addItems(list(self.college_ids))
+        self.participant_type = QComboBox()
+        self.participant_type.addItems(["Students", "Staff"])
+        self.event = QComboBox()
+        self.mode = QComboBox()
+        self.mode.addItems(["Individual", "Team"])
+        for label, widget in (
+            ("Level", self.level), ("Category", self.category),
+            ("College", self.college), ("Participant", self.participant_type),
+            ("Event", self.event), ("Scoring mode", self.mode),
+        ):
+            column = QVBoxLayout()
+            column.addWidget(QLabel(label))
+            column.addWidget(widget)
+            filters.addLayout(column, 2 if widget in (self.college, self.event) else 1)
+        root.addLayout(filters)
+        self.level.currentIndexChanged.connect(self.refresh_all)
+        self.category.currentIndexChanged.connect(self.on_category_changed)
+        self.college.currentIndexChanged.connect(self.refresh_all)
+        self.participant_type.currentIndexChanged.connect(self.on_participant_type_changed)
+        self.event.currentIndexChanged.connect(self.refresh_all)
+        self.mode.currentIndexChanged.connect(self.refresh_all)
+
+        root.addWidget(QLabel("Eligible event participants"))
+        self.participant_count = QLabel("Loading participants…")
+        self.participant_count.setObjectName("muted")
+        root.addWidget(self.participant_count)
+        self.participant_table = QTableWidget(0, len(self.PARTICIPANT_HEADERS))
+        self.participant_table.setHorizontalHeaderLabels(self.PARTICIPANT_HEADERS)
+        self._configure_table(self.participant_table)
+        self.participant_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        root.addWidget(self.participant_table, 3)
+
+        actions = QHBoxLayout()
+        self.position = QComboBox()
+        self.position.addItems(["1st", "2nd", "3rd", "Tie"])
+        actions.addWidget(QLabel("Finishing position"))
+        actions.addWidget(self.position)
+        actions.addWidget(QLabel("Sports: 5 / 3 / 2; tie: 1. Games: 10 / 5 / 3; tie: 0."))
+        actions.addStretch(1)
+        members = QPushButton("View Team Members")
+        members.clicked.connect(self.view_team_members)
+        actions.addWidget(members)
+        save = QPushButton("Save Position & Points")
+        save.setObjectName("primaryButton")
+        save.clicked.connect(self.save_positions)
+        actions.addWidget(save)
+        root.addLayout(actions)
+
+        root.addWidget(QLabel("Recorded results"))
+        self.results_count = QLabel("0 recorded results")
+        self.results_count.setObjectName("muted")
+        root.addWidget(self.results_count)
+        self.results_table = QTableWidget(0, len(self.RESULT_HEADERS))
+        self.results_table.setHorizontalHeaderLabels(self.RESULT_HEADERS)
+        self._configure_table(self.results_table)
+        self.results_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        root.addWidget(self.results_table, 2)
+
+    @staticmethod
+    def _configure_table(table: QTableWidget) -> None:
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setAlternatingRowColors(True)
+        table.verticalHeader().setVisible(False)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setStretchLastSection(True)
+
+    def _event_options(self) -> list[dict[str, Any]]:
+        if self.participant_type.currentText() == "Staff":
+            return self.staff_events
+        wanted = "athletics" if self.category.currentText() == "Sports" else "games"
+        return [row for row in self.student_events if str(row.get("sport_type", "")).casefold() == wanted]
+
+    def on_category_changed(self, *_args) -> None:
+        is_sports = self.category.currentText() == "Sports"
+        self.participant_type.clear()
+        self.participant_type.addItems(["Students"] if is_sports else ["Students", "Staff"])
+        self.mode.setEnabled(not is_sports)
+        if is_sports:
+            self.mode.setCurrentText("Individual")
+        self.on_participant_type_changed()
+
+    def on_participant_type_changed(self, *_args) -> None:
+        is_staff = self.participant_type.currentText() == "Staff"
+        if is_staff:
+            self.mode.setCurrentText("Individual")
+            self.mode.setEnabled(False)
+        elif self.category.currentText() == "Games":
+            self.mode.setEnabled(True)
+        options = self._event_options()
+        self.event.blockSignals(True)
+        self.event.clear()
+        for row in options:
+            label = f'{row.get("event_name", "Event")} · {row.get("gender_category", "")}'
+            self.event.addItem(label, (int(row["id"]), "STAFF" if is_staff else "STUDENT"))
+        self.event.blockSignals(False)
+        self.refresh_all()
+
+    def _selected_event(self):
+        data = self.event.currentData()
+        if not data:
+            return None
+        event_id, kind = data
+        return kind, int(event_id)
+
+    @staticmethod
+    def _position_label(row: dict[str, Any]) -> str:
+        if row.get("tied"):
+            return "4th (Tie)" if int(row.get("place") or 0) == 4 else "Tie"
+        return {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(row.get("place"), "—")
+
+    def refresh_all(self, *_args) -> None:
+        self.refresh_participants()
+        self.refresh_results()
+
+    def refresh_participants(self) -> None:
+        selected = self._selected_event()
+        self.participant_table.setRowCount(0)
+        self.team_assignment_map: dict[str, list[int]] = {}
+        self.team_members_map: dict[str, list[dict[str, Any]]] = {}
+        if selected is None:
+            self.participant_count.setText("No matching events available.")
+            return
+        kind, event_id = selected
+        college_id = self.college_ids.get(self.college.currentText())
+        team_mode = kind == "STUDENT" and self.category.currentText() == "Games" and self.mode.currentText() == "Team"
+        show_chest = kind == "STUDENT" and self.category.currentText() == "Sports"
+        try:
+            with get_connection() as connection:
+                level_row = connection.execute(
+                    "SELECT id FROM competition_levels WHERE code=?",
+                    (self.level.currentText().upper(),),
+                ).fetchone()
+                if level_row is None:
+                    raise ValueError("Selected competition level is not configured.")
+                level_id = int(level_row["id"])
+                if kind == "STUDENT":
+                    EventPointsService(connection).sync_approved_event_preferences(
+                        competition_level=self.level.currentText()
+                    )
+                    rows = [dict(row) for row in connection.execute(
+                        """SELECT a.id, COALESCE(cn.chest_number, s.chest_number) AS chest_number,
+                                  s.pin_number, s.participant_name, c.id AS college_id,
+                                  c.college_code, c.name AS college_name, rr.points, rr.place, rr.tied
+                           FROM event_assignments a
+                           JOIN students s ON s.id=a.student_id
+                           JOIN colleges c ON c.id=s.college_id
+                           LEFT JOIN event_chest_numbers cn ON cn.assignment_id=a.id
+                           LEFT JOIN event_result_entries rr ON rr.assignment_id=a.id
+                           WHERE a.event_id=? AND a.competition_level_id=?
+                             AND (? IS NULL OR s.college_id=?)
+                             AND a.is_active=1 AND s.is_active=1
+                             AND s.approval_status='APPROVED'
+                           ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
+                        (event_id, level_id, college_id, college_id),
+                    ).fetchall()]
+                else:
+                    rows = [dict(row) for row in connection.execute(
+                        """SELECT a.id, s.staff_code AS pin_number,
+                                  s.full_name AS participant_name, c.id AS college_id,
+                                  c.college_code, c.name AS college_name, rr.points, rr.place, rr.tied
+                           FROM staff_event_assignments a
+                           JOIN staff_members s ON s.id=a.staff_id
+                           JOIN colleges c ON c.id=s.college_id
+                           LEFT JOIN staff_event_result_entries rr ON rr.assignment_id=a.id
+                           WHERE a.staff_event_id=? AND a.competition_level_id=?
+                             AND (? IS NULL OR s.college_id=?)
+                             AND s.is_active=1 AND s.approval_status='APPROVED'
+                           ORDER BY c.college_code, s.full_name COLLATE NOCASE""",
+                        (event_id, level_id, college_id, college_id),
+                    ).fetchall()]
+            if team_mode:
+                grouped: dict[int, list[dict[str, Any]]] = {}
+                for record in rows:
+                    grouped.setdefault(int(record["college_id"]), []).append(record)
+                for college_key, members in grouped.items():
+                    first = members[0]
+                    places = {self._position_label(member) for member in members}
+                    scores = {member["points"] for member in members}
+                    position = next(iter(places)) if len(places) == 1 else "Mixed" if places else "—"
+                    points = next(iter(scores)) if len(scores) == 1 else max(
+                        (int(score) for score in scores if score is not None), default=None
+                    )
+                    iid = f"TEAM_{college_key}"
+                    self.team_assignment_map[iid] = [int(member["id"]) for member in members]
+                    self.team_members_map[iid] = members
+                    values = ("—", "—", f'TEAM · {len(members)} players',
+                              f'{first["college_code"]} · {first["college_name"]}',
+                              position, points if points is not None else "—")
+                    self._append_participant(values, iid)
+            else:
+                for record in rows:
+                    values = (
+                        record.get("chest_number") or "—" if show_chest else "—",
+                        record.get("pin_number") or "—", record["participant_name"],
+                        f'{record["college_code"]} · {record["college_name"]}',
+                        self._position_label(record),
+                        record["points"] if record["points"] is not None else "—",
+                    )
+                    self._append_participant(values, str(record["id"]))
+            self.participant_count.setText(
+                f'{len(grouped) if team_mode else len(rows)} '
+                f'{"college team(s)" if team_mode else "participant(s)"} loaded · {self.level.currentText()}'
+            )
+            if not rows:
+                self.participant_count.setText("No approved event assignments found for this event and level.")
+        except Exception as exc:
+            self.participant_count.setText("Could not load participants.")
+            QMessageBox.critical(self, "Participant list failed", str(exc))
+
+    def _append_participant(self, values: tuple[Any, ...], identity: str) -> None:
+        row = self.participant_table.rowCount()
+        self.participant_table.insertRow(row)
+        for column, value in enumerate(values):
+            item = QTableWidgetItem(str(value))
+            if column in (0, 4, 5):
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            if column == 0:
+                item.setData(Qt.ItemDataRole.UserRole, identity)
+            self.participant_table.setItem(row, column, item)
+
+    def save_positions(self) -> None:
+        selected_rows = self.participant_table.selectionModel().selectedRows()
+        if not selected_rows:
+            QMessageBox.warning(
+                self, "Select participants",
+                "Select one participant for an individual event, or select the college team for a team event.",
+            )
+            return
+        event = self._selected_event()
+        if event is None:
+            return
+        kind, _event_id = event
+        ids: list[int] = []
+        for index in selected_rows:
+            identity = str(self.participant_table.item(index.row(), 0).data(Qt.ItemDataRole.UserRole))
+            ids.extend(self.team_assignment_map.get(identity, [int(identity)] if identity.isdigit() else []))
+        if not ids:
+            QMessageBox.warning(self, "No assignments", "No active participant assignments were selected.")
+            return
+        choice = self.position.currentText()
+        tied = choice == "Tie"
+        is_games = kind == "STAFF" or self.category.currentText() == "Games"
+        place = (1 if is_games else 4) if tied else {"1st": 1, "2nd": 2, "3rd": 3}[choice]
+        answer = QMessageBox.question(
+            self, "Confirm result",
+            f"Save {choice} for {len(ids)} assignment(s)? Points will be calculated automatically.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                service = EventPointsService(connection)
+                if kind == "STAFF":
+                    service.record_staff_placement(
+                        assignment_ids=ids, place=min(place, 3), tied=tied
+                    )
+                else:
+                    service.record_placements(assignment_ids=ids, place=place, tied=tied)
+            QMessageBox.information(
+                self, "Results saved",
+                f"Saved {choice} for {len(ids)} participant assignment(s).",
+            )
+            self.refresh_all()
+        except Exception as exc:
+            QMessageBox.critical(self, "Position not saved", str(exc))
+
+    def view_team_members(self) -> None:
+        selected = self.participant_table.selectionModel().selectedRows()
+        if selected:
+            identity = str(self.participant_table.item(selected[0].row(), 0).data(Qt.ItemDataRole.UserRole))
+            members = self.team_members_map.get(identity)
+        else:
+            members = None
+        if not members:
+            QMessageBox.information(self, "Select a team", "Select a TEAM row to view its members.")
+            return
+        lines = "\n".join(
+            f'{member.get("pin_number") or "—"} · {member.get("participant_name") or "—"}'
+            for member in members
+        )
+        QMessageBox.information(self, "Team Members", lines)
+
+    def refresh_results(self, silent: bool = False) -> None:
+        selected = self._selected_event()
+        self.results_table.setRowCount(0)
+        if selected is None:
+            self.results_count.setText("0 recorded results")
+            return
+        kind, event_id = selected
+        college_id = self.college_ids.get(self.college.currentText())
+        try:
+            with get_connection() as connection:
+                service = EventPointsService(connection)
+                rows = (
+                    service.list_staff_event_results(
+                        competition_level=self.level.currentText(), event_id=event_id,
+                        college_id=college_id,
+                    ) if kind == "STAFF" else service.list_event_results(
+                        competition_level=self.level.currentText(), event_id=event_id,
+                        college_id=college_id,
+                    )
+                )
+            team_view = kind == "STUDENT" and self.category.currentText() == "Games" and self.mode.currentText() == "Team"
+            if team_view:
+                grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+                for record in rows:
+                    key = (record["college_id"], record["place"], record["tied"], record["points"])
+                    grouped.setdefault(key, []).append(record)
+                display = []
+                for members in grouped.values():
+                    first = members[0]
+                    display.append((
+                        self._position_label(first), f'TEAM · {len(members)} players',
+                        f'{first["college_code"]} · {first["college_name"]}',
+                        first["event_name"], max(int(member["points"] or 0) for member in members),
+                    ))
+            else:
+                display = [
+                    (self._position_label(record), record["participant_name"],
+                     f'{record["college_code"]} · {record["college_name"]}',
+                     record["event_name"], record["points"])
+                    for record in rows
+                ]
+            for values in display:
+                row = self.results_table.rowCount()
+                self.results_table.insertRow(row)
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(str(value if value is not None else "—"))
+                    if column in (0, 4):
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    self.results_table.setItem(row, column, item)
+            self.results_count.setText(
+                f'{len(display)} {"team result(s)" if team_view else "recorded result(s)"}'
+            )
+        except Exception as exc:
+            self.results_count.setText("Could not refresh results.")
+            if not silent:
+                QMessageBox.critical(self, "Results refresh failed", str(exc))
+
+    def closeEvent(self, event) -> None:
+        self._refresh_timer.stop()
+        super().closeEvent(event)
