@@ -19,6 +19,9 @@ jobs:
   windows:
     name: Windows desktop
     runs-on: windows-latest
+    env:
+      WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+      WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
     defaults:
       run:
         working-directory: desktop
@@ -51,6 +54,32 @@ jobs:
 
       - name: Build standalone executable
         run: pyinstaller --clean --noconfirm IPSGM.spec
+
+      - name: Sign Windows executable when a trusted certificate is configured
+        if: ${{ env.WINDOWS_SIGNING_PFX_BASE64 != '' && env.WINDOWS_SIGNING_PFX_PASSWORD != '' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Join-Path $PWD "dist/IPSGM.exe"
+          $pfx = Join-Path $env:RUNNER_TEMP "ipsgm-signing.pfx"
+          [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw "Windows SDK SignTool was not found." }
+            & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:WINDOWS_SIGNING_PFX_PASSWORD $exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed with exit code $LASTEXITCODE." }
+            & $signtool.FullName verify /pa /v $exe
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed." }
+          }
+          finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Report unsigned build when no certificate is configured
+        if: ${{ env.WINDOWS_SIGNING_PFX_BASE64 == '' || env.WINDOWS_SIGNING_PFX_PASSWORD == '' }}
+        shell: pwsh
+        run: Write-Warning "No Windows signing certificate secrets are configured. This artifact will remain unsigned."
 
       - name: Smoke-test packaged Windows executable
         shell: pwsh
