@@ -93,22 +93,23 @@ class StaffServiceTests(unittest.TestCase):
         doubles = self.service.find_staff_event("Badminton Doubles", "Male")
 
         self.service.update_staff_event_settings(
-            staff_event_id=int(singles["id"]), max_on_field=1, max_substitutes=0
+            staff_event_id=int(singles["id"]), event_format="INDIVIDUAL", max_on_field=3, max_substitutes=0
         )
         self.service.update_staff_event_settings(
-            staff_event_id=int(doubles["id"]), max_on_field=2, max_substitutes=1
+            staff_event_id=int(doubles["id"]), event_format="TEAM", max_on_field=2, max_substitutes=1
         )
 
         settings = {
-            int(row["id"]): (int(row["max_on_field"]), int(row["max_substitutes"]))
+            int(row["id"]): (row["event_format"], int(row["max_on_field"]), int(row["max_substitutes"]))
             for row in self.service.list_staff_event_settings()
         }
-        self.assertEqual(settings[int(singles["id"])], (1, 0))
-        self.assertEqual(settings[int(doubles["id"])], (2, 1))
+        self.assertEqual(settings[int(singles["id"])], ("INDIVIDUAL", 3, 0))
+        self.assertEqual(settings[int(doubles["id"])], ("TEAM", 2, 1))
 
         with self.assertRaisesRegex(ValueError, "at least"):
             self.service.update_staff_event_settings(
-                staff_event_id=int(doubles["id"]), max_on_field=1, max_substitutes=0
+                staff_event_id=int(doubles["id"]), event_format="TEAM",
+                max_on_field=1, max_substitutes=0
             )
 
     def test_approved_staff_can_be_rejected(self):
