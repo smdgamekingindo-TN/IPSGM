@@ -4,11 +4,11 @@ Offline-first management application for the Inter Polytechnic Sports and Games 
 
 ## Platforms
 
-- **Windows:** responsive CustomTkinter desktop interface; CI packages a single-file `IPSGM.exe`.
-- **Linux:** responsive CustomTkinter desktop interface; CI packages a single-file `IPSGM` executable.
-- **Android:** touch-first Kivy interface; CI builds an installable APK.
+- **Windows:** PySide6 desktop application; CI packages a standalone `IPSGM.exe`.
+- **Linux:** PySide6 desktop application; CI packages a standalone `IPSGM` executable.
+- **Android:** touch-first Kivy application; CI builds an installable APK.
 
-All platforms use the same Python domain logic and SQLite schema where supported. The database is stored in each platform's app-specific writable data directory. No Python installation or database server is required by the packaged artifacts.
+The desktop uses SQLite in the operating system's application-data directory. The application does not require a remote database server. The Android app shares the Python domain logic and SQLite schema where supported.
 
 ## Desktop
 
@@ -19,6 +19,8 @@ source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 python -m pip install -r requirements.txt
 python main.py
 ```
+
+The production desktop launcher is PySide6. The previous CustomTkinter launcher is retained in `desktop/legacy_main.py` for rollback/reference.
 
 Run tests from `desktop/`:
 
@@ -39,21 +41,24 @@ The first Android build downloads the SDK/NDK and Python-for-Android toolchain.
 
 ## CI artifacts
 
-The GitHub Actions workflow at `.github/workflows/build.yml` runs desktop tests and creates:
-- `IPSGM-windows` — standalone Windows executable
-- `IPSGM-linux` — standalone Linux executable
-- `IPSGM-android-debug` — Android APK
+GitHub Actions workflows:
 
-Artifacts are attached to successful workflow runs for 14 days. The workflow runs on pushes to `main` and `feature/**`, pull requests targeting `main`, tags beginning with `v`, and manual dispatch.
+- `.github/workflows/desktop-windows.yml` — Windows tests, PyInstaller build and startup smoke test.
+- `.github/workflows/desktop-linux.yml` — Linux tests and PyInstaller build.
+- `.github/workflows/qt-migration.yml` — dedicated PySide6 workspace import, unit tests, Windows/Linux packaging and packaged-startup smoke tests.
+- `.github/workflows/android.yml` — Android APK build.
+
+The desktop artifacts are standalone executables; the Android artifact is an installable APK. Successful workflow runs retain artifacts for 14 days.
 
 ## Mobile feature status
 
-The Android foundation includes the responsive dashboard, searchable college and participant lists, event catalogue, and participant-level Add Points flow. It shares the desktop database and scoring service. Excel import, participant editing, event assignment, staff, fees, and accommodation screens still require dedicated mobile workflows; the desktop app remains the complete operator console during this implementation phase.
+The Android foundation includes the responsive dashboard, searchable college and participant lists, event catalogue, and participant-level Add Points flow. Excel import, participant editing, event assignment, staff, fees and accommodation still require dedicated mobile workflows; the desktop app remains the complete operator console.
 
 ## Project structure
 
 - `desktop/ipsgm/services` — shared business rules and workflows
 - `desktop/ipsgm/database` and `desktop/migrations` — SQLite persistence and immutable migrations
-- `desktop/ipsgm/ui` — Windows/Linux desktop interface
+- `desktop/ipsgm/ui` — PySide6 desktop interface and retained legacy UI
+- `desktop/qt_main.py` — PySide6 application entry point
 - `mobile` — Android presentation layer
-- `.github/workflows/build.yml` — multi-platform build and test pipeline
+- `.github/workflows` — Windows, Linux, Qt migration and Android CI
