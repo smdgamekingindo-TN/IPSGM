@@ -29,6 +29,8 @@ from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
 from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog
 from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
+from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
+from ipsgm.ui.qt_event_preferences_dialog import QtEventPreferenceReviewDialog
 
 
 class _WorkerSignals(QObject):
@@ -134,10 +136,12 @@ class IPSGMQtApplication(QMainWindow):
         self.room_allocation_dialogs = []
         self.points_entry_dialogs = []
         self.database_backup_dialogs = []
+        self.payment_management_dialogs = []
+        self.event_preference_dialogs = []
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
-            "Points Entry", "Database Backup & Restore",
+            "Points Entry", "Fee Collection & Receipts", "Imported Event Choices", "Database Backup & Restore",
         ):
             button = QPushButton(label)
             button.setObjectName("navButton")
@@ -149,7 +153,7 @@ class IPSGMQtApplication(QMainWindow):
                 else "Allocate unique random chest numbers to approved, paid athletics participants." if label == "Chest Number Allocator"
                 else "This workflow is being migrated from the legacy desktop UI."
             )
-            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator", "Room Allocation", "Points Entry", "Database Backup & Restore"})
+            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator", "Room Allocation", "Points Entry", "Fee Collection & Receipts", "Imported Event Choices", "Database Backup & Restore"})
             if label == "Import Data":
                 button.clicked.connect(self.open_import_center)
             elif label == "Student Management":
@@ -164,6 +168,10 @@ class IPSGMQtApplication(QMainWindow):
                 button.clicked.connect(self.open_room_allocation)
             elif label == "Points Entry":
                 button.clicked.connect(self.open_points_entry)
+            elif label == "Fee Collection & Receipts":
+                button.clicked.connect(self.open_payment_management)
+            elif label == "Imported Event Choices":
+                button.clicked.connect(self.open_event_preferences)
             elif label == "Database Backup & Restore":
                 button.clicked.connect(self.open_database_backup)
             side_layout.addWidget(button)
@@ -383,6 +391,26 @@ class IPSGMQtApplication(QMainWindow):
         dialog.finished.connect(
             lambda _result, d=dialog: self.points_entry_dialogs.remove(d)
             if d in self.points_entry_dialogs else None
+        )
+
+    def open_payment_management(self) -> None:
+        dialog = QtPaymentManagementDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.payment_management_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self.payment_management_dialogs.remove(d)
+            if d in self.payment_management_dialogs else None
+        )
+
+    def open_event_preferences(self) -> None:
+        dialog = QtEventPreferenceReviewDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.event_preference_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self.event_preference_dialogs.remove(d)
+            if d in self.event_preference_dialogs else None
         )
 
     def open_database_backup(self) -> None:
