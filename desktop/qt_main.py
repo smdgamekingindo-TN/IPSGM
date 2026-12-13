@@ -1,4 +1,4 @@
-"""Launch the in-progress PySide6 desktop shell without replacing main.py."""
+"""Launch the production PySide6 desktop application."""
 from __future__ import annotations
 
 import sys
