@@ -4,7 +4,9 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
+from openpyxl import Workbook
 from PySide6.QtWidgets import (
+    QFileDialog,
     QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
 )
@@ -99,6 +101,9 @@ class QtPointsEntryDialog(QDialog):
         actions.addWidget(self.position)
         actions.addWidget(QLabel("Sports: 5 / 3 / 2; tie: 1. Games: 10 / 5 / 3; tie: 0."))
         actions.addStretch(1)
+        winnings = QPushButton("Winnings & Export")
+        winnings.clicked.connect(self.open_winnings)
+        actions.addWidget(winnings)
         members = QPushButton("View Team Members")
         members.clicked.connect(self.view_team_members)
         actions.addWidget(members)
@@ -328,6 +333,12 @@ class QtPointsEntryDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Position not saved", str(exc))
 
+    def open_winnings(self) -> None:
+        dialog = QtWinningsDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self._winnings_dialog = dialog
+
     def view_team_members(self) -> None:
         selected = self.participant_table.selectionModel().selectedRows()
         if selected:
@@ -403,4 +414,211 @@ class QtPointsEntryDialog(QDialog):
 
     def closeEvent(self, event) -> None:
         self._refresh_timer.stop()
+        super().closeEvent(event)
+
+
+class QtWinningsDialog(QDialog):
+    """Live winnings report for student and staff events, with Excel export."""
+
+    HEADERS = ("Position", "Participant / Team Members", "College", "Event", "Points")
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Winnings · Live Results")
+        self.resize(1350, 820)
+        self.setMinimumSize(950, 620)
+        colleges = CollegeService().list_colleges()
+        self.college_ids = {"All Colleges": None}
+        self.college_ids.update({
+            f'{row["college_code"]} · {row["name"]}': int(row["id"])
+            for row in colleges
+        })
+        with get_connection() as connection:
+            self.student_events = [dict(row) for row in EventService(connection).list_events()]
+            self.staff_events = [dict(row) for row in StaffService(connection).list_staff_events()]
+        self.event_options: dict[str, tuple[str, int] | None] = {"All Events": None}
+        for row in self.student_events:
+            self.event_options[f'{row["event_name"]} · {row["gender_category"]}'] = ("STUDENT", int(row["id"]))
+        for row in self.staff_events:
+            self.event_options[f'STAFF · {row["event_name"]} · {row["gender_category"]}'] = ("STAFF", int(row["id"]))
+        self._build()
+        self.refresh_results()
+        self._timer = QTimer(self)
+        self._timer.setInterval(5000)
+        self._timer.timeout.connect(lambda: self.refresh_results(silent=True))
+        self._timer.start()
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        title = QLabel("Winnings · Live Results")
+        title.setObjectName("sectionTitle")
+        root.addWidget(title)
+        filters = QHBoxLayout()
+        self.level = QComboBox()
+        self.level.addItems(["Regional", "State"])
+        self.college = QComboBox()
+        self.college.addItems(list(self.college_ids))
+        self.event = QComboBox()
+        self.event.addItems(list(self.event_options))
+        for label, widget in (("Competition level", self.level), ("College", self.college), ("Event", self.event)):
+            column = QVBoxLayout()
+            column.addWidget(QLabel(label))
+            column.addWidget(widget)
+            filters.addLayout(column, 2 if widget is self.event or widget is self.college else 1)
+        export = QPushButton("Export Winnings to Excel")
+        export.clicked.connect(self.export_winnings)
+        filters.addWidget(export, alignment=Qt.AlignmentFlag.AlignBottom)
+        root.addLayout(filters)
+        self.count = QLabel("0 recorded results")
+        self.count.setObjectName("muted")
+        root.addWidget(self.count)
+        self.table = QTableWidget(0, len(self.HEADERS))
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        QtPointsEntryDialog._configure_table(self.table)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        root.addWidget(self.table, 1)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        root.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+        self.level.currentIndexChanged.connect(self.refresh_results)
+        self.college.currentIndexChanged.connect(self.refresh_results)
+        self.event.currentIndexChanged.connect(self.refresh_results)
+
+    @staticmethod
+    def _position(row: dict[str, Any]) -> str:
+        if row.get("tied"):
+            return "4th (Tie)" if int(row.get("place") or 0) == 4 else "Tie"
+        return {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}.get(row.get("place"), "—")
+
+    def _load_rows(self) -> list[dict[str, Any]]:
+        college_id = self.college_ids.get(self.college.currentText())
+        selected = self.event_options.get(self.event.currentText())
+        with get_connection() as connection:
+            service = EventPointsService(connection)
+            if selected is None:
+                student_rows = service.list_event_results(
+                    competition_level=self.level.currentText(), college_id=college_id
+                )
+                staff_rows = service.list_staff_event_results(
+                    competition_level=self.level.currentText(), college_id=college_id
+                )
+            elif selected[0] == "STAFF":
+                student_rows = []
+                staff_rows = service.list_staff_event_results(
+                    competition_level=self.level.currentText(), event_id=selected[1],
+                    college_id=college_id,
+                )
+            else:
+                staff_rows = []
+                student_rows = service.list_event_results(
+                    competition_level=self.level.currentText(), event_id=selected[1],
+                    college_id=college_id,
+                )
+            limits = {
+                ("STUDENT", int(row["event_id"])): int(row["max_on_field"])
+                for row in connection.execute(
+                    "SELECT event_id, max_on_field FROM event_participation_limits"
+                ).fetchall()
+            }
+            limits.update({
+                ("STAFF", int(row["staff_event_id"])): int(row["max_on_field"])
+                for row in connection.execute(
+                    "SELECT staff_event_id, max_on_field FROM staff_event_participation_limits"
+                ).fetchall()
+            })
+        combined = [("STUDENT", row) for row in student_rows] + [("STAFF", row) for row in staff_rows]
+        grouped: dict[tuple[Any, ...], list[tuple[str, dict[str, Any]]]] = {}
+        output: list[dict[str, Any]] = []
+        for kind, row in combined:
+            if limits.get((kind, int(row["event_id"])), 1) > 2:
+                key = (kind, int(row["college_id"]), row.get("place"), row.get("tied"),
+                       int(row["event_id"]), row.get("points"))
+                grouped.setdefault(key, []).append((kind, row))
+            else:
+                item = dict(row)
+                item["participant_name"] = row.get("participant_name") or ""
+                item["pin_number"] = row.get("pin_number") or ""
+                item["kind"] = kind
+                output.append(item)
+        for members in grouped.values():
+            first = dict(members[0][1])
+            first["participant_name"] = ", ".join(sorted(
+                {str(row.get("participant_name") or "") for _, row in members if row.get("participant_name")},
+                key=str.casefold,
+            ))
+            first["pin_number"] = ", ".join(
+                str(row.get("pin_number")) for _, row in members if row.get("pin_number")
+            )
+            first["kind"] = members[0][0]
+            output.append(first)
+        output.sort(key=lambda row: (
+            str(row.get("event_name") or "").casefold(),
+            -int(row.get("points") or 0),
+            str(row.get("college_code") or ""),
+            str(row.get("participant_name") or "").casefold(),
+        ))
+        return output
+
+    def refresh_results(self, *_args, silent: bool = False) -> None:
+        try:
+            self.rows = self._load_rows()
+            self.table.setRowCount(0)
+            for record in self.rows:
+                row_index = self.table.rowCount()
+                self.table.insertRow(row_index)
+                values = (
+                    self._position(record), record.get("participant_name") or "—",
+                    f'{record.get("college_code", "")} · {record.get("college_name", "")}',
+                    record.get("event_name") or "—", record.get("points", "—"),
+                )
+                for column, value in enumerate(values):
+                    self.table.setItem(row_index, column, QTableWidgetItem(str(value)))
+            self.count.setText(f"{len(self.rows)} recorded result(s)")
+        except Exception as exc:
+            self.count.setText("Could not refresh winnings.")
+            if not silent:
+                QMessageBox.critical(self, "Winnings refresh failed", str(exc))
+
+    def export_winnings(self) -> None:
+        try:
+            rows = self._load_rows()
+            if not rows:
+                QMessageBox.information(self, "Nothing to export", "No recorded results for these filters.")
+                return
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export IPSGM Winnings", "IPSGM_Winnings.xlsx",
+                "Excel workbook (*.xlsx)",
+            )
+            if not path:
+                return
+            if not path.casefold().endswith(".xlsx"):
+                path += ".xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Winnings"
+            sheet.append([
+                "Competition Level", "Event", "Position", "Participant / Team",
+                "PIN / CFMS ID", "College Code", "College", "Points",
+            ])
+            for row in rows:
+                sheet.append([
+                    self.level.currentText(), row.get("event_name", ""),
+                    self._position(row), row.get("participant_name", ""),
+                    row.get("pin_number", ""), row.get("college_code", ""),
+                    row.get("college_name", ""), row.get("points", 0),
+                ])
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for column in sheet.columns:
+                letter = column[0].column_letter
+                sheet.column_dimensions[letter].width = min(
+                    42, max(12, max(len(str(cell.value or "")) for cell in column) + 2)
+                )
+            workbook.save(path)
+            QMessageBox.information(self, "Export complete", f"Winnings exported to:\n{path}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Export failed", str(exc))
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
         super().closeEvent(event)
