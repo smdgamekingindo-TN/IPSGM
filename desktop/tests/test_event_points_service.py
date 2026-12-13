@@ -251,6 +251,41 @@ class EventPointsServiceTests(unittest.TestCase):
         row = self.service.list_staff_event_results()[0]
         self.assertEqual((row["place"], row["tied"], row["points"]), (1, 1, 0))
 
+    def test_staff_team_placement_awards_one_result_to_each_team_member(self):
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE event_code='staff-men-cricket'"
+        ).fetchone()["id"]
+        staff_ids = [
+            self.connection.execute(
+                """INSERT INTO staff_members
+                   (college_id, staff_code, full_name, staff_category)
+                   VALUES (?, ?, ?, 'PARTICIPATING_FACULTY')""",
+                (self.college_id, f"TEAM{index}", f"Team Staff {index}"),
+            ).lastrowid
+            for index in (1, 2, 3)
+        ]
+        assignment_ids = [
+            self.connection.execute(
+                """INSERT INTO staff_event_assignments
+                   (staff_id, staff_event_id, competition_level_id)
+                   VALUES (?, ?, ?)""",
+                (staff_id, staff_event_id, self.level_id),
+            ).lastrowid
+            for staff_id in staff_ids
+        ]
+
+        result_ids = self.service.record_staff_placement(
+            assignment_ids=assignment_ids, place=1
+        )
+        rows = self.service.list_staff_event_results(
+            competition_level="Regional", event_id=staff_event_id,
+            college_id=self.college_id,
+        )
+        self.assertEqual(len(result_ids), 3)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({row["points"] for row in rows}, {10})
+        self.assertEqual({row["college_id"] for row in rows}, {self.college_id})
+
     def test_staff_score_rejects_negative_points(self):
         staff_event_id = self.connection.execute(
             "SELECT id FROM staff_events WHERE is_active=1 ORDER BY id LIMIT 1"
