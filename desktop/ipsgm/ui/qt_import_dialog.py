@@ -140,7 +140,7 @@ class QtImportDialog(QDialog):
 
     def _dataset_changed(self, _value):
         kind = DATASETS[self.dataset.currentText()][0]
-        self.level.setEnabled(kind == "staff")
+        self.level.setEnabled(kind in {"staff", "rooms"})
         self.room_mode.setEnabled(kind == "rooms")
         self.import_button.setEnabled(False)
         if self.inspection:
@@ -528,6 +528,8 @@ class QtImportDialog(QDialog):
             records = self._mapped_records(sheet)
             mapped_fields = {field for row in records for field in row}
             missing = REQUIRED[kind] - mapped_fields
+            if kind == "points":
+                missing.discard("college_code")
             if kind in {"students", "staff", "points"}:
                 has_college = bool({"college_code", "college_name"} & mapped_fields) or self._default_college_id() is not None
                 if not has_college:
