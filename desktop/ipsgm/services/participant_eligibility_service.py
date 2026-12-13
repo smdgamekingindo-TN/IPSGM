@@ -5,10 +5,12 @@ from datetime import date, datetime
 import re
 from typing import Any, Iterable
 
+from ipsgm.app_settings import get_current_meet_year
+
 
 @dataclass(frozen=True)
 class EligibilityRules:
-    current_ipsm_year: int = 2026
+    current_ipsm_year: int = field(default_factory=get_current_meet_year)
     athletics_limits: dict[str, dict[str, int]] = field(default_factory=lambda: {
         "Male": {"track": 3, "field": 2},
         "Female": {"track": 2, "field": 2},
