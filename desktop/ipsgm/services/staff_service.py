@@ -77,7 +77,12 @@ class StaffService:
                 "UPDATE staff_events SET is_active=1 WHERE event_code=?",
                 (event_code,),
             )
-            max_on_field, max_substitutes = (11, 4) if event_name == "Cricket" else (3, 0)
+            if event_name == "Cricket":
+                max_on_field, max_substitutes = 11, 4
+            elif "doubles" in event_code:
+                max_on_field, max_substitutes = 2, 0
+            else:
+                max_on_field, max_substitutes = 1, 0
             self.connection.execute(
                 """INSERT INTO staff_event_participation_limits
                    (staff_event_id,max_on_field,max_substitutes,source_page)
@@ -142,6 +147,44 @@ class StaffService:
         return self.connection.execute(
             "SELECT * FROM staff_events WHERE is_active=1 ORDER BY gender_category, event_name"
         ).fetchall()
+
+    def list_staff_event_settings(self):
+        """Return each active staff event with its configured individual/team capacity."""
+        return self.connection.execute(
+            """SELECT e.id, e.event_code, e.event_name, e.gender_category,
+                      COALESCE(l.max_on_field, 1) AS max_on_field,
+                      COALESCE(l.max_substitutes, 0) AS max_substitutes
+               FROM staff_events e
+               LEFT JOIN staff_event_participation_limits l ON l.staff_event_id=e.id
+               WHERE e.is_active=1
+               ORDER BY e.gender_category, e.event_name"""
+        ).fetchall()
+
+    def update_staff_event_settings(
+        self, *, staff_event_id: int, max_on_field: int, max_substitutes: int = 0
+    ) -> None:
+        """Configure whether a staff event is individual or team and its roster size."""
+        event = self.connection.execute(
+            "SELECT id FROM staff_events WHERE id=? AND is_active=1",
+            (int(staff_event_id),),
+        ).fetchone()
+        if event is None:
+            raise ValueError("Active staff event not found.")
+        players = int(max_on_field)
+        substitutes = int(max_substitutes)
+        if not 1 <= players <= 30:
+            raise ValueError("Players per event must be between 1 and 30.")
+        if not 0 <= substitutes <= 30:
+            raise ValueError("Substitutes must be between 0 and 30.")
+        self.connection.execute(
+            """INSERT INTO staff_event_participation_limits
+                   (staff_event_id, max_on_field, max_substitutes, source_page)
+               VALUES (?, ?, ?, 8)
+               ON CONFLICT(staff_event_id) DO UPDATE SET
+                   max_on_field=excluded.max_on_field,
+                   max_substitutes=excluded.max_substitutes""",
+            (int(staff_event_id), players, substitutes),
+        )
 
     @staticmethod
     def _normalize_gender(value: str | None) -> str:
