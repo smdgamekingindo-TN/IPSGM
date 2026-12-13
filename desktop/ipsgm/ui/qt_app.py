@@ -131,7 +131,6 @@ class IPSGMQtApplication(QMainWindow):
         self.meet_year_label = QLabel()
         self.meet_year_label.setObjectName("sidebarFoot")
         side_layout.addWidget(self.meet_year_label)
-        self._update_meet_year_labels()
         side_layout.addSpacing(18)
         self.student_management_dialogs = []
         self.staff_management_dialogs = []
