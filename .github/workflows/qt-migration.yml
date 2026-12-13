@@ -1,0 +1,60 @@
+name: IPSGM Qt Migration Checks
+
+on:
+  push:
+    branches: ["feature/desktop-pyside6-migration"]
+  pull_request:
+    branches: ["feature/desktop-pyside6-migration"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipsgm-qt-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qt-smoke:
+    name: PySide6 smoke test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: desktop/requirements.txt
+
+      - name: Install Linux Qt runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0
+
+      - name: Install desktop dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Compile migrated desktop sources
+        run: python -m compileall -q ipsgm qt_main.py
+
+      - name: Import Qt application and migrated workspaces
+        run: |
+          python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); from ipsgm.ui.qt_app import IPSGMQtApplication, StudentManagementDialog, StaffManagementDialog, ChestNumberAllocatorDialog; from ipsgm.ui.qt_import_dialog import QtImportDialog; from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog; print('PySide6 dashboard and migrated workspace imports passed')"
+
+      - name: Run desktop unit tests
+        run: python -m unittest discover -s tests -v
