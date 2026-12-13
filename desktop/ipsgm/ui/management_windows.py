@@ -628,6 +628,61 @@ class StudentManagementWindow(WorkspaceWindow):
             messagebox.showerror("Eligibility check failed", str(exc), parent=self)
 
 
+class StaffTeamSettingsWindow(ctk.CTkToplevel):
+    """Configure staff events as individual competitions or college teams."""
+    def __init__(self, master):
+        super().__init__(master)
+        self.title("Staff Team Settings")
+        self.geometry("760x620")
+        self.minsize(620, 460)
+        self.transient(master)
+        self.rows = {}
+        with get_connection() as connection:
+            self.events = StaffService(connection).list_staff_event_settings()
+        ctk.CTkLabel(self, text="Staff Event Settings", font=ctk.CTkFont(size=23, weight="bold")).pack(anchor="w", padx=20, pady=(18, 4))
+        ctk.CTkLabel(self, text="Choose whether each staff game is individual or a college team. Team size and substitutes control the permitted roster.", wraplength=700, justify="left", text_color=("gray40", "gray70")).pack(anchor="w", padx=20, pady=(0, 12))
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.pack(fill="x", padx=20, pady=(0, 4))
+        for label, width in (("Event", 330), ("Format", 130), ("Players", 90), ("Subs", 80)):
+            ctk.CTkLabel(header, text=label, width=width, anchor="w").pack(side="left", padx=4)
+        body = ctk.CTkScrollableFrame(self, height=390)
+        body.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+        for event in self.events:
+            event_id = int(event["id"])
+            max_players = int(event["max_on_field"])
+            mode = tk.StringVar(value="Team" if max_players > 1 else "Individual")
+            row = ctk.CTkFrame(body)
+            row.pack(fill="x", pady=3)
+            ctk.CTkLabel(row, text=f'{event["event_name"]} · {event["gender_category"]}', width=330, anchor="w").pack(side="left", padx=6, pady=7)
+            ctk.CTkOptionMenu(row, values=["Individual", "Team"], variable=mode, width=125).pack(side="left", padx=4)
+            players = ctk.CTkEntry(row, width=82)
+            players.pack(side="left", padx=4)
+            players.insert(0, str(max_players))
+            substitutes = ctk.CTkEntry(row, width=72)
+            substitutes.pack(side="left", padx=4)
+            substitutes.insert(0, str(int(event["max_substitutes"])))
+            self.rows[event_id] = (mode, players, substitutes)
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(fill="x", padx=20, pady=(0, 16))
+        ctk.CTkButton(footer, text="Save Settings", width=145, command=self.save_settings).pack(side="right")
+        ctk.CTkButton(footer, text="Cancel", width=100, fg_color="gray", command=self.destroy).pack(side="right", padx=8)
+    def save_settings(self):
+        try:
+            with get_connection() as connection:
+                service = StaffService(connection)
+                for event_id, (mode, players_entry, substitutes_entry) in self.rows.items():
+                    players = int(players_entry.get().strip())
+                    substitutes = int(substitutes_entry.get().strip())
+                    if mode.get() == "Individual":
+                        players, substitutes = 1, 0
+                    elif players < 2:
+                        raise ValueError("Team events must have at least two players.")
+                    service.update_staff_event_settings(staff_event_id=event_id, max_on_field=players, max_substitutes=substitutes)
+            messagebox.showinfo("Settings saved", "Staff event team settings were saved.", parent=self)
+            self.destroy()
+        except Exception as exc:
+            messagebox.showerror("Settings not saved", str(exc), parent=self)
+
 class StaffManagementWindow(WorkspaceWindow):
     """Manage college-supplied faculty and officiating staff."""
 
@@ -677,6 +732,7 @@ class StaffManagementWindow(WorkspaceWindow):
         ctk.CTkButton(toolbar, text="Approve Selected", command=self.approve_selected_staff, fg_color="#237A4B", width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Reject Selected", command=self.reject_selected_staff, fg_color="#A66A22", width=165).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Edit Games", command=self.edit_staff_games, width=120).pack(side="left", padx=4)
+        ctk.CTkButton(toolbar, text="Team Settings", command=self.open_team_settings, width=130).pack(side="left", padx=4)
         self.count_label = ctk.CTkLabel(toolbar, text="0 staff")
         self.count_label.pack(side="right")
 
@@ -701,6 +757,9 @@ class StaffManagementWindow(WorkspaceWindow):
         _add_horizontal_scrollbar(self.table, frame)
         self.table.bind("<<TreeviewSelect>>", self.on_staff_selected)
         ctk.CTkButton(toolbar, text="Delete Selected", command=self.delete_selected_staff, fg_color="#A33B3B", width=145).pack(side="left", padx=6)
+
+    def open_team_settings(self):
+        StaffTeamSettingsWindow(self)
 
     def select_all_staff(self):
         self.table.selection_set(self.table.get_children())
