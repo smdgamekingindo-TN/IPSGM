@@ -55,6 +55,7 @@ jobs:
       - name: Smoke-test packaged Windows executable
         shell: pwsh
         run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
           $exe = Join-Path $PWD "dist/IPSGM.exe"
           if (-not (Test-Path $exe)) {
             throw "Packaged executable was not found: $exe"
