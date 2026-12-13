@@ -54,7 +54,7 @@ jobs:
 
       - name: Import Qt application and migrated workspaces
         run: |
-          python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); from ipsgm.ui.qt_app import IPSGMQtApplication, StudentManagementDialog, StaffManagementDialog, ChestNumberAllocatorDialog; from ipsgm.ui.qt_import_dialog import QtImportDialog; from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog; from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog, QtCollegeRoomOverviewDialog; print('PySide6 dashboard and migrated workspace imports passed')"
+          python -c "from PySide6.QtWidgets import QApplication; app = QApplication([]); from ipsgm.ui.qt_app import IPSGMQtApplication, StudentManagementDialog, StaffManagementDialog, ChestNumberAllocatorDialog; from ipsgm.ui.qt_import_dialog import QtImportDialog; from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog; from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog, QtCollegeRoomOverviewDialog; from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog; print('PySide6 dashboard and migrated workspace imports passed')"
 
       - name: Run desktop unit tests
         run: python -m unittest discover -s tests -v
