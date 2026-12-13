@@ -77,17 +77,6 @@ class QtMoneyCalculatorDialog(QDialog):
             stats.addWidget(label)
         root.addLayout(stats)
 
-        actions = QHBoxLayout()
-        select_all = QPushButton("Select All")
-        select_all.clicked.connect(self.table.selectAll)
-        actions.addWidget(select_all)
-        actions.addStretch(1)
-        mark_paid = QPushButton("Mark Selected as Paid")
-        mark_paid.setObjectName("primaryButton")
-        mark_paid.clicked.connect(self.mark_selected_paid)
-        actions.addWidget(mark_paid)
-        root.addLayout(actions)
-
         self.table = QTableWidget(0, len(self.HEADERS))
         self.table.setHorizontalHeaderLabels(self.HEADERS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -99,6 +88,17 @@ class QtMoneyCalculatorDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table, 1)
+
+        actions = QHBoxLayout()
+        select_all = QPushButton("Select All")
+        select_all.clicked.connect(self.table.selectAll)
+        actions.addWidget(select_all)
+        actions.addStretch(1)
+        mark_paid = QPushButton("Mark Selected as Paid")
+        mark_paid.setObjectName("primaryButton")
+        mark_paid.clicked.connect(self.mark_selected_paid)
+        actions.addWidget(mark_paid)
+        root.addLayout(actions)
 
     @staticmethod
     def _money(paise: int) -> str:
