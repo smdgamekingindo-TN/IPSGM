@@ -650,7 +650,7 @@ class StaffTeamSettingsWindow(ctk.CTkToplevel):
         for event in self.events:
             event_id = int(event["id"])
             max_players = int(event["max_on_field"])
-            mode = tk.StringVar(value="Team" if max_players > 1 else "Individual")
+            mode = tk.StringVar(value="Team" if event["event_format"] == "TEAM" else "Individual")
             row = ctk.CTkFrame(body)
             row.pack(fill="x", pady=3)
             ctk.CTkLabel(row, text=f'{event["event_name"]} · {event["gender_category"]}', width=330, anchor="w").pack(side="left", padx=6, pady=7)
@@ -673,11 +673,13 @@ class StaffTeamSettingsWindow(ctk.CTkToplevel):
                 for event_id, (mode, players_entry, substitutes_entry) in self.rows.items():
                     players = int(players_entry.get().strip())
                     substitutes = int(substitutes_entry.get().strip())
-                    if mode.get() == "Individual":
-                        players, substitutes = 1, 0
-                    elif players < 2:
-                        raise ValueError("Team events must have at least two players.")
-                    service.update_staff_event_settings(staff_event_id=event_id, max_on_field=players, max_substitutes=substitutes)
+                    event_format = "TEAM" if mode.get() == "Team" else "INDIVIDUAL"
+                    if event_format == "Individual":
+                        substitutes = 0
+                    service.update_staff_event_settings(
+                        staff_event_id=event_id, event_format=event_format,
+                        max_on_field=players, max_substitutes=substitutes,
+                    )
             messagebox.showinfo("Settings saved", "Staff event team settings were saved.", parent=self)
             self.destroy()
         except Exception as exc:
@@ -2668,10 +2670,10 @@ class EventResultsWindow(WorkspaceWindow):
     def _staff_event_is_team(self, event_id):
         with get_connection() as connection:
             row = connection.execute(
-                "SELECT max_on_field FROM staff_event_participation_limits WHERE staff_event_id=?",
+                "SELECT event_format FROM staff_event_participation_limits WHERE staff_event_id=?",
                 (int(event_id),),
             ).fetchone()
-        return bool(row and int(row["max_on_field"]) > 1)
+        return bool(row and str(row["event_format"]).upper() == "TEAM")
 
     def on_event_changed(self, _value=None):
         option = self.event_options.get(self.event_var.get())
