@@ -1,73 +1,97 @@
-"""Application-wide light and dark themes for every Qt window."""
+"""Qt palette matching the original IPSGM CustomTkinter light/dark appearance."""
 from __future__ import annotations
+
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
+
 from ipsgm.app_settings import load_app_settings
 
-LIGHT = """
-QWidget { background: #f3f5f9; color: #17243a; font-size: 13px; }
-QDialog, QMainWindow { background: #f3f5f9; }
-QFrame#sidebar { background: #17243a; color: #e8eef7; }
-QLabel#brand { color: #ffffff; font-size: 28px; font-weight: 800; }
-QLabel#sidebarFoot { color: #aab7ca; }
-QPushButton#navButton { text-align: left; color: #dce5f2; background: transparent; border: 0; padding: 10px 8px; }
-QPushButton#navButton:disabled { color: #8290a5; }
-QLabel#pageTitle { font-size: 25px; font-weight: 750; }
-QLabel#sectionTitle { font-size: 17px; font-weight: 700; }
-QLabel#muted { color: #68778d; }
-QFrame#statCard, QFrame#panel, QFrame#importCard { background: #ffffff; border: 1px solid #e1e7ef; border-radius: 10px; }
-QLabel#statNumber { font-size: 25px; font-weight: 750; color: #17243a; }
-QLineEdit, QComboBox, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit { background: #ffffff; color: #17243a; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px; min-height: 20px; }
-QComboBox QAbstractItemView { background: #ffffff; color: #17243a; selection-background-color: #dbeafe; }
-QTableWidget, QTreeWidget, QListWidget { background: #ffffff; alternate-background-color: #f7f9fc; color: #17243a; border: 1px solid #e1e7ef; gridline-color: #edf0f5; }
-QHeaderView::section { background: #e9eef5; color: #17243a; padding: 8px; border: 0; font-weight: 650; }
-QPushButton { background: #e8edf5; color: #17243a; border: 1px solid #d8e0eb; border-radius: 6px; padding: 8px 13px; font-weight: 600; }
-QPushButton:hover { background: #dce5f1; }
-QPushButton:disabled { color: #9aa5b5; background: #edf0f4; }
-QPushButton#primaryButton { background: #245db5; color: #ffffff; border: 0; }
-QPushButton#primaryButton:hover { background: #1d4f9c; }
-QPushButton#dangerButton { background: #8f1d2c; color: #ffffff; border: 0; }
-QPushButton#dangerButton:hover { background: #6f1521; }
-QCheckBox { spacing: 7px; }
-QScrollArea { border: 0; }
-QStatusBar { background: #e9eef5; color: #526176; }
-QToolTip { background: #17243a; color: #ffffff; border: 1px solid #334155; padding: 5px; }
-"""
-
-DARK = """
-QWidget { background: #111827; color: #e5e7eb; font-size: 13px; }
-QDialog, QMainWindow { background: #111827; }
-QFrame#sidebar { background: #080f1d; color: #e5e7eb; }
-QLabel#brand { color: #ffffff; font-size: 28px; font-weight: 800; }
-QLabel#sidebarFoot { color: #94a3b8; }
-QPushButton#navButton { text-align: left; color: #dbeafe; background: transparent; border: 0; padding: 10px 8px; }
-QPushButton#navButton:disabled { color: #64748b; }
-QLabel#pageTitle { font-size: 25px; font-weight: 750; }
-QLabel#sectionTitle { font-size: 17px; font-weight: 700; }
-QLabel#muted { color: #9ca3af; }
-QFrame#statCard, QFrame#panel, QFrame#importCard { background: #1f2937; border: 1px solid #374151; border-radius: 10px; }
-QLabel#statNumber { font-size: 25px; font-weight: 750; color: #f9fafb; }
-QLineEdit, QComboBox, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit { background: #0f172a; color: #e5e7eb; border: 1px solid #475569; border-radius: 6px; padding: 7px; min-height: 20px; }
-QComboBox QAbstractItemView { background: #1f2937; color: #e5e7eb; selection-background-color: #334155; }
-QTableWidget, QTreeWidget, QListWidget { background: #1f2937; alternate-background-color: #263244; color: #e5e7eb; border: 1px solid #374151; gridline-color: #374151; }
-QHeaderView::section { background: #273449; color: #e5e7eb; padding: 8px; border: 0; font-weight: 650; }
-QPushButton { background: #334155; color: #e5e7eb; border: 1px solid #475569; border-radius: 6px; padding: 8px 13px; font-weight: 600; }
-QPushButton:hover { background: #475569; }
-QPushButton:disabled { color: #64748b; background: #1e293b; }
-QPushButton#primaryButton { background: #2563eb; color: #ffffff; border: 0; }
-QPushButton#primaryButton:hover { background: #1d4ed8; }
-QPushButton#dangerButton { background: #991b1b; color: #ffffff; border: 0; }
-QPushButton#dangerButton:hover { background: #7f1d1d; }
-QCheckBox { spacing: 7px; }
-QScrollArea { border: 0; }
-QStatusBar { background: #0f172a; color: #cbd5e1; }
-QToolTip { background: #0f172a; color: #ffffff; border: 1px solid #475569; padding: 5px; }
-"""
 
 def apply_theme(theme: str | None = None) -> str:
     selected = (theme or load_app_settings()["theme"]).lower()
     if selected not in {"light", "dark"}:
         selected = "light"
+
     app = QApplication.instance()
-    if app is not None:
-        app.setStyleSheet(DARK if selected == "dark" else LIGHT)
+    if app is None:
+        return selected
+
+    app.setStyle("Fusion")
+    palette = QPalette()
+    if selected == "dark":
+        window, surface, alternate = "#111827", "#1F2937", "#263244"
+        text, muted, border = "#F3F4F6", "#AAB7CA", "#374151"
+        field, selection = "#101827", "#2A3B57"
+        button, button_text = "#25344C", "#FFFFFF"
+        disabled_text, disabled_bg = "#6B7280", "#1F2937"
+        sidebar = "#101827"
+    else:
+        window, surface, alternate = "#F4F6FA", "#FFFFFF", "#F7F9FC"
+        text, muted, border = "#17243A", "#68778D", "#D9E0EA"
+        field, selection = "#FFFFFF", "#DCEBFF"
+        button, button_text = "#3B8ED0", "#FFFFFF"
+        disabled_text, disabled_bg = "#9CA3AF", "#E5E7EB"
+        sidebar = "#17243A"
+
+    roles = {
+        QPalette.ColorRole.Window: window,
+        QPalette.ColorRole.WindowText: text,
+        QPalette.ColorRole.Base: field,
+        QPalette.ColorRole.AlternateBase: alternate,
+        QPalette.ColorRole.ToolTipBase: "#17243A" if selected == "light" else "#0B1220",
+        QPalette.ColorRole.ToolTipText: "#FFFFFF",
+        QPalette.ColorRole.Text: text,
+        QPalette.ColorRole.Button: button,
+        QPalette.ColorRole.ButtonText: button_text,
+        QPalette.ColorRole.Highlight: selection,
+        QPalette.ColorRole.HighlightedText: text,
+        QPalette.ColorRole.PlaceholderText: muted,
+        QPalette.ColorRole.Mid: border,
+        QPalette.ColorRole.Dark: border,
+        QPalette.ColorRole.Shadow: "#000000",
+    }
+    for role, color in roles.items():
+        palette.setColor(role, QColor(color))
+    for role in (QPalette.ColorGroup.Disabled,):
+        palette.setColor(role, QPalette.ColorRole.Text, QColor(disabled_text))
+        palette.setColor(role, QPalette.ColorRole.ButtonText, QColor(disabled_text))
+        palette.setColor(role, QPalette.ColorRole.Button, QColor(disabled_bg))
+        palette.setColor(role, QPalette.ColorRole.WindowText, QColor(disabled_text))
+    app.setPalette(palette)
+
+    # Avoid a blanket QWidget background rule: it paints every child control
+    # with the window colour and was the source of the mismatched Qt colours.
+    app.setStyleSheet(f"""
+        QMainWindow, QDialog {{ background: {window}; color: {text}; }}
+        QFrame#sidebar {{ background: {sidebar}; border: none; }}
+        QLabel#brand {{ color: #FFFFFF; }}
+        QLabel#sidebarFoot {{ color: {muted}; }}
+        QPushButton#navButton {{
+            color: #E8EEF7; background: transparent; border: none;
+            text-align: left; padding: 9px 8px; border-radius: 8px;
+        }}
+        QPushButton#navButton:hover {{ background: {'#25344C' if selected == 'dark' else '#2A3B57'}; }}
+        QFrame#statCard, QFrame#panel, QFrame#importCard {{
+            background: {surface}; border: 1px solid {border}; border-radius: 8px;
+        }}
+        QLineEdit, QComboBox, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit {{
+            background: {field}; color: {text}; border: 1px solid {border};
+            border-radius: 6px; padding: 6px;
+        }}
+        QTableWidget, QTreeWidget, QListWidget {{
+            background: {surface}; alternate-background-color: {alternate};
+            color: {text}; border: 1px solid {border}; gridline-color: {border};
+        }}
+        QHeaderView::section {{
+            background: {alternate}; color: {text}; border: none;
+            padding: 7px; font-weight: 600;
+        }}
+        QPushButton {{
+            color: {button_text}; background: {button}; border: none;
+            border-radius: 8px; padding: 7px 12px;
+        }}
+        QPushButton#primaryButton {{ background: #3B8ED0; color: #FFFFFF; }}
+        QPushButton#dangerButton {{ background: #8F1D2C; color: #FFFFFF; }}
+        QToolTip {{ background: #17243A; color: #FFFFFF; border: 1px solid #405775; }}
+    """)
     return selected
