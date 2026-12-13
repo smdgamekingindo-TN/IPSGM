@@ -2553,7 +2553,7 @@ class EventResultsWindow(WorkspaceWindow):
         self.participant_menu.grid(row=1, column=3, padx=8, pady=(0, 10), sticky="w")
         self.event_menu = ctk.CTkOptionMenu(selectors, values=student_events or ["No events"],
             variable=self.event_var,
-            command=lambda _v: (self.refresh_participants(), self.refresh_results()), width=270)
+            command=self.on_event_changed, width=270)
         self.event_menu.grid(row=1, column=4, padx=8, pady=(0, 10), sticky="w")
         self.entry_mode_menu = ctk.CTkOptionMenu(
             selectors, values=["Individual", "Team"], variable=self.entry_mode_var,
@@ -2660,14 +2660,28 @@ class EventResultsWindow(WorkspaceWindow):
         self.on_participant_type_changed()
 
     def on_participant_type_changed(self, _value=None):
-        if self.participant_type_var.get() == "Staff":
-            self.entry_mode_var.set("Individual")
-            self.entry_mode_menu.configure(state="disabled")
-        elif self.category_var.get() == "Games":
-            self.entry_mode_menu.configure(state="normal")
         options = self._filtered_event_options()
         self.event_var.set(options[0] if options else "")
         self.event_menu.configure(values=options or ["No events"], state="normal" if options else "disabled")
+        self.on_event_changed()
+
+    def _staff_event_is_team(self, event_id):
+        with get_connection() as connection:
+            row = connection.execute(
+                "SELECT max_on_field FROM staff_event_participation_limits WHERE staff_event_id=?",
+                (int(event_id),),
+            ).fetchone()
+        return bool(row and int(row["max_on_field"]) > 1)
+
+    def on_event_changed(self, _value=None):
+        option = self.event_options.get(self.event_var.get())
+        if self.participant_type_var.get() == "Staff":
+            is_team_event = bool(option and option[0] == "STAFF" and self._staff_event_is_team(option[1]))
+            if not is_team_event:
+                self.entry_mode_var.set("Individual")
+            self.entry_mode_menu.configure(state="normal" if is_team_event else "disabled")
+        elif self.category_var.get() == "Games":
+            self.entry_mode_menu.configure(state="normal")
         self.refresh_participants()
         self.refresh_results()
 
@@ -2687,8 +2701,11 @@ class EventResultsWindow(WorkspaceWindow):
         kind, event_id, sport_type = option
         show_chest = kind == "STUDENT" and str(sport_type).casefold() == "athletics"
         team_mode = (
-            kind == "STUDENT" and str(sport_type).casefold() == "games"
-            and self.entry_mode_var.get() == "Team"
+            self.entry_mode_var.get() == "Team"
+            and (
+                (kind == "STUDENT" and str(sport_type).casefold() == "games")
+                or (kind == "STAFF" and self._staff_event_is_team(event_id))
+            )
         )
         visible_columns = (("chest",) if show_chest else ()) + ("pin", "name", "college", "position", "points")
         self.participant_table.configure(columns=visible_columns)
@@ -2706,7 +2723,7 @@ class EventResultsWindow(WorkspaceWindow):
                     (self.level_var.get().upper(),)).fetchone()["id"]
                 if kind == "STAFF":
                     rows = connection.execute(
-                        """SELECT a.id, s.staff_code AS pin_number,
+                        """SELECT a.id, s.college_id, s.staff_code AS pin_number,
                                   s.full_name AS participant_name, c.college_code,
                                   c.name AS college_name, rr.points, rr.place, rr.tied
                            FROM staff_event_assignments a
@@ -2895,8 +2912,11 @@ class EventResultsWindow(WorkspaceWindow):
             self.results_table.delete(*self.results_table.get_children())
             self.result_team_members_map = {}
             team_view = (
-                kind == "STUDENT" and str(_sport_type).casefold() == "games"
-                and self.entry_mode_var.get() == "Team"
+                self.entry_mode_var.get() == "Team"
+                and (
+                    (kind == "STUDENT" and str(_sport_type).casefold() == "games")
+                    or (kind == "STAFF" and self._staff_event_is_team(event_id))
+                )
             )
             if team_view:
                 grouped = {}
