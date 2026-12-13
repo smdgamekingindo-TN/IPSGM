@@ -68,8 +68,9 @@ class _DashboardLoadWorker(QRunnable):
                     "SELECT COUNT(*) FROM staff_members WHERE is_active=1"
                 ).fetchone()[0]
                 chest_numbers = connection.execute(
-                    """SELECT COUNT(*) FROM event_chest_numbers
-                       WHERE chest_number IS NOT NULL AND TRIM(chest_number) != ''"""
+                    """SELECT COUNT(*) FROM students
+                       WHERE is_active=1 AND chest_number IS NOT NULL
+                         AND TRIM(CAST(chest_number AS TEXT)) != ''"""
                 ).fetchone()[0]
 
             room_names: dict[int, list[str]] = {}
