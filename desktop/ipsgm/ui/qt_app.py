@@ -23,7 +23,10 @@ from ipsgm.services.student_service import StudentService
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
-from ipsgm.ui.qt_import_dialog import QtImportDialog
+from ipsgm.ui.qt_import_center import QtImportCenterDialog
+from ipsgm.ui.qt_settings_dialog import QtSettingsDialog
+from ipsgm.ui.qt_theme import apply_theme
+from ipsgm.app_settings import load_app_settings
 from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
 from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog
@@ -125,7 +128,10 @@ class IPSGMQtApplication(QMainWindow):
         brand = QLabel("IPSGM")
         brand.setObjectName("brand")
         side_layout.addWidget(brand)
-        side_layout.addWidget(QLabel("MEET MANAGEMENT · 2026–27"))
+        self.meet_year_label = QLabel()
+        self.meet_year_label.setObjectName("sidebarFoot")
+        side_layout.addWidget(self.meet_year_label)
+        self._update_meet_year_labels()
         side_layout.addSpacing(18)
         self.student_management_dialogs = []
         self.staff_management_dialogs = []
@@ -190,12 +196,16 @@ class IPSGMQtApplication(QMainWindow):
         titles = QVBoxLayout()
         title = QLabel("Meet Control Centre")
         title.setObjectName("pageTitle")
-        subtitle = QLabel("29th Inter Polytechnic Sports & Games Meet")
-        subtitle.setObjectName("muted")
+        self.meet_subtitle = QLabel()
+        self.meet_subtitle.setObjectName("muted")
+        self._update_meet_year_labels()
         titles.addWidget(title)
-        titles.addWidget(subtitle)
+        titles.addWidget(self.meet_subtitle)
         top.addLayout(titles)
         top.addStretch(1)
+        settings_button = QPushButton("Settings")
+        settings_button.clicked.connect(self.open_settings)
+        top.addWidget(settings_button)
         refresh_button = QPushButton("Refresh")
         refresh_button.clicked.connect(self.refresh_dashboard)
         top.addWidget(refresh_button)
@@ -306,42 +316,29 @@ class IPSGMQtApplication(QMainWindow):
         self.setCentralWidget(root)
         self.statusBar().showMessage("Ready")
 
-        self.setStyleSheet("""
-            QMainWindow, QWidget { background: #f3f5f9; color: #17243a; font-size: 13px; }
-            QFrame#sidebar { background: #17243a; color: #e8eef7; }
-            QLabel#brand { color: white; font-size: 28px; font-weight: 800; }
-            QLabel#sidebarFoot { color: #aab7ca; }
-            QPushButton#navButton { text-align: left; color: #dce5f2; background: transparent;
-                border: 0; padding: 10px 8px; }
-            QPushButton#navButton:disabled { color: #aab7ca; }
-            QLabel#pageTitle { font-size: 25px; font-weight: 750; }
-            QLabel#sectionTitle { font-size: 17px; font-weight: 700; }
-            QLabel#muted { color: #68778d; }
-            QFrame#statCard, QFrame#panel { background: white; border: 1px solid #e1e7ef;
-                border-radius: 10px; }
-            QLabel#statNumber { font-size: 25px; font-weight: 750; color: #17243a; }
-            QLineEdit { background: white; border: 1px solid #cbd5e1; border-radius: 6px;
-                padding: 8px; min-height: 20px; }
-            QTableWidget { background: white; alternate-background-color: #f7f9fc;
-                border: 1px solid #e1e7ef; gridline-color: #edf0f5; }
-            QHeaderView::section { background: #e9eef5; padding: 8px; border: 0;
-                font-weight: 650; }
-            QPushButton { background: #e8edf5; border: 0; border-radius: 6px;
-                padding: 9px 13px; font-weight: 600; }
-            QPushButton:hover { background: #dce5f1; }
-            QPushButton#primaryButton { background: #245db5; color: white; }
-            QPushButton#primaryButton:hover { background: #1d4f9c; }
-            QPushButton#dangerButton { background: #8f1d2c; color: white; }
-            QPushButton#dangerButton:hover { background: #6f1521; }
-        """)
-
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(250)
         self._refresh_timer.timeout.connect(self.refresh_dashboard)
 
+    def _update_meet_year_labels(self) -> None:
+        year = int(load_app_settings()["meet_year"])
+        self.meet_year_label.setText(f"MEET MANAGEMENT · {year}–{str(year + 1)[-2:]}")
+        self.meet_subtitle.setText(f"Inter Polytechnic Sports & Games Meet · {year}–{str(year + 1)[-2:]}")
+
+    def open_settings(self) -> None:
+        dialog = QtSettingsDialog(self)
+        dialog.settings_saved.connect(self._settings_updated)
+        dialog.exec()
+
+    def _settings_updated(self, settings: dict[str, Any]) -> None:
+        apply_theme(str(settings.get("theme", "light")))
+        self._update_meet_year_labels()
+        self.statusBar().showMessage("Settings saved", 4000)
+        self.refresh_dashboard()
+
     def open_import_center(self) -> None:
-        dialog = QtImportDialog(self)
+        dialog = QtImportCenterDialog(self)
         dialog.setModal(False)
         dialog.show()
         self.import_dialogs.append(dialog)
@@ -1706,6 +1703,7 @@ def create_application() -> QApplication:
     app = QApplication.instance() or QApplication([])
     app.setApplicationName("IPSGM Management")
     app.setOrganizationName("IPSGM")
+    apply_theme()
     return app
 
 
