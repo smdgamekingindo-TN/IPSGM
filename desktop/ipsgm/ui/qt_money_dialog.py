@@ -87,7 +87,6 @@ class QtMoneyCalculatorDialog(QDialog):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        root.addWidget(self.table, 1)
 
         actions = QHBoxLayout()
         select_all = QPushButton("Select All")
@@ -99,6 +98,7 @@ class QtMoneyCalculatorDialog(QDialog):
         mark_paid.clicked.connect(self.mark_selected_paid)
         actions.addWidget(mark_paid)
         root.addLayout(actions)
+        root.addWidget(self.table, 1)
 
     @staticmethod
     def _money(paise: int) -> str:
