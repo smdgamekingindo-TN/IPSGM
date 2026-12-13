@@ -82,7 +82,7 @@ class StaffService:
             elif "doubles" in event_code:
                 max_on_field, max_substitutes = 2, 0
             else:
-                max_on_field, max_substitutes = 1, 0
+                max_on_field, max_substitutes = 3, 0
             self.connection.execute(
                 """INSERT INTO staff_event_participation_limits
                    (staff_event_id,max_on_field,max_substitutes,source_page)
@@ -152,7 +152,8 @@ class StaffService:
         """Return each active staff event with its configured individual/team capacity."""
         return self.connection.execute(
             """SELECT e.id, e.event_code, e.event_name, e.gender_category,
-                      COALESCE(l.max_on_field, 1) AS max_on_field,
+                      COALESCE(l.event_format, 'INDIVIDUAL') AS event_format,
+                      COALESCE(l.max_on_field, 3) AS max_on_field,
                       COALESCE(l.max_substitutes, 0) AS max_substitutes
                FROM staff_events e
                LEFT JOIN staff_event_participation_limits l ON l.staff_event_id=e.id
@@ -176,14 +177,16 @@ class StaffService:
             raise ValueError("Players per event must be between 1 and 30.")
         if not 0 <= substitutes <= 30:
             raise ValueError("Substitutes must be between 0 and 30.")
+        event_format = "TEAM" if players > 1 else "INDIVIDUAL"
         self.connection.execute(
             """INSERT INTO staff_event_participation_limits
-                   (staff_event_id, max_on_field, max_substitutes, source_page)
-               VALUES (?, ?, ?, 8)
+                   (staff_event_id, event_format, max_on_field, max_substitutes, source_page)
+               VALUES (?, ?, ?, ?, 8)
                ON CONFLICT(staff_event_id) DO UPDATE SET
+                   event_format=excluded.event_format,
                    max_on_field=excluded.max_on_field,
                    max_substitutes=excluded.max_substitutes""",
-            (int(staff_event_id), players, substitutes),
+            (int(staff_event_id), event_format, players, substitutes),
         )
 
     @staticmethod
