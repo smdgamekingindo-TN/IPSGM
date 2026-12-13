@@ -22,6 +22,7 @@ from ipsgm.services.college_service import CollegeService
 from ipsgm.services.student_service import StudentService
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
+from ipsgm.ui.qt_import_dialog import QtImportDialog
 
 
 class _WorkerSignals(QObject):
@@ -120,6 +121,7 @@ class IPSGMQtApplication(QMainWindow):
         side_layout.addSpacing(18)
         self.student_management_dialogs = []
         self.staff_management_dialogs = []
+        self.import_dialogs = []
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
@@ -129,12 +131,15 @@ class IPSGMQtApplication(QMainWindow):
             button.setObjectName("navButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setToolTip(
-                "Open the migrated Qt student workflow." if label == "Student Management"
+                "Import and validate Excel workbooks using editable column mapping." if label == "Import Data"
+                else "Open the migrated Qt student workflow." if label == "Student Management"
                 else "Open the migrated Qt staff workflow." if label == "Staff Management"
                 else "This workflow is being migrated from the legacy desktop UI."
             )
-            button.setEnabled(label in {"Student Management", "Staff Management"})
-            if label == "Student Management":
+            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management"})
+            if label == "Import Data":
+                button.clicked.connect(self.open_import_center)
+            elif label == "Student Management":
                 button.clicked.connect(self.open_student_management)
             elif label == "Staff Management":
                 button.clicked.connect(self.open_staff_management)
@@ -302,6 +307,18 @@ class IPSGMQtApplication(QMainWindow):
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(250)
         self._refresh_timer.timeout.connect(self.refresh_dashboard)
+
+    def open_import_center(self) -> None:
+        dialog = QtImportDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.import_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: (
+                self.import_dialogs.remove(d) if d in self.import_dialogs else None,
+                self.refresh_dashboard(),
+            )
+        )
 
     def open_student_management(self) -> None:
         dialog = StudentManagementDialog(self)
