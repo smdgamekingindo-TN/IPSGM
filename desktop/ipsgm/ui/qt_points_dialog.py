@@ -212,7 +212,6 @@ class QtPointsEntryDialog(QDialog):
                            WHERE a.event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?)
                              AND a.is_active=1 AND s.is_active=1
-                             AND s.approval_status='APPROVED'
                            ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                         (event_id, level_id, college_id, college_id),
                     ).fetchall()]
@@ -227,7 +226,7 @@ class QtPointsEntryDialog(QDialog):
                            LEFT JOIN staff_event_result_entries rr ON rr.assignment_id=a.id
                            WHERE a.staff_event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?)
-                             AND s.is_active=1 AND s.approval_status='APPROVED'
+                             AND s.is_active=1
                            ORDER BY c.college_code, s.full_name COLLATE NOCASE""",
                         (event_id, level_id, college_id, college_id),
                     ).fetchall()]
