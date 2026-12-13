@@ -193,7 +193,7 @@ class StaffService:
                    event_format=excluded.event_format,
                    max_on_field=excluded.max_on_field,
                    max_substitutes=excluded.max_substitutes""",
-            (int(staff_event_id), event_format, players, substitutes),
+            (int(staff_event_id), normalized_format, players, substitutes),
         )
 
     @staticmethod
