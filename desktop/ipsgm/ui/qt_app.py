@@ -10,7 +10,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QDialog, QFileDialog, QFormLayout,
+    QApplication, QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
     QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
+from ipsgm.services.student_service import StudentService
+from ipsgm.repositories.student_repository import StudentRepository
 
 
 class _WorkerSignals(QObject):
@@ -114,6 +116,7 @@ class IPSGMQtApplication(QMainWindow):
         side_layout.addWidget(brand)
         side_layout.addWidget(QLabel("MEET MANAGEMENT · 2026–27"))
         side_layout.addSpacing(18)
+        self.student_management_dialogs = []
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
@@ -122,8 +125,11 @@ class IPSGMQtApplication(QMainWindow):
             button = QPushButton(label)
             button.setObjectName("navButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setToolTip("This workflow is being migrated from the legacy desktop UI.")
-            button.setEnabled(False)
+            button.setToolTip("Open the migrated Qt student workflow." if label == "Student Management"
+                              else "This workflow is being migrated from the legacy desktop UI.")
+            button.setEnabled(label == "Student Management")
+            if label == "Student Management":
+                button.clicked.connect(self.open_student_management)
             side_layout.addWidget(button)
         side_layout.addStretch(1)
         offline = QLabel("OFFLINE DESKTOP\nSQLite · Local data")
@@ -288,6 +294,16 @@ class IPSGMQtApplication(QMainWindow):
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(250)
         self._refresh_timer.timeout.connect(self.refresh_dashboard)
+
+    def open_student_management(self) -> None:
+        dialog = StudentManagementDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.student_management_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self.student_management_dialogs.remove(d)
+            if d in self.student_management_dialogs else None
+        )
 
     def _schedule_refresh(self, _text: str) -> None:
         self._refresh_timer.start()
@@ -640,6 +656,458 @@ class CollegeParticipantsDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Excel export failed", str(exc))
 
+
+
+class StudentManagementDialog(QDialog):
+    """Qt participant management backed by the existing student services and schema."""
+
+    HEADERS = ("PIN", "Participant", "College", "Gender", "DOB", "Year / Branch",
+               "Mobile", "Sports", "Games", "Approval")
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Student Management · IPSGM")
+        self.resize(1500, 850)
+        self.setMinimumSize(980, 620)
+        self.selected_student_id: int | None = None
+        self.college_rows = CollegeService().list_colleges()
+        self.college_ids = {f'{row["college_code"]} · {row["name"]}': int(row["id"])
+                            for row in self.college_rows}
+        self._build()
+        self.refresh_students()
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        heading = QLabel("Student Management")
+        heading.setObjectName("sectionTitle")
+        root.addWidget(heading)
+        root.addWidget(QLabel("Review registrations, manage sports and games, and check eligibility."))
+
+        form = QHBoxLayout()
+        self.pin = QLineEdit()
+        self.pin.setPlaceholderText("PIN number")
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Participant name")
+        self.dob = QLineEdit()
+        self.dob.setPlaceholderText("DOB (YYYY-MM-DD)")
+        self.branch = QLineEdit()
+        self.branch.setPlaceholderText("Year / Branch")
+        self.mobile = QLineEdit()
+        self.mobile.setPlaceholderText("Mobile")
+        self.gender = QComboBox()
+        self.gender.addItems(["Male", "Female", "Other"])
+        self.college = QComboBox()
+        self.college.addItems(list(self.college_ids))
+        for widget in (self.pin, self.name, self.dob, self.branch, self.mobile,
+                       self.gender, self.college):
+            form.addWidget(widget, 1)
+        root.addLayout(form)
+
+        actions = QHBoxLayout()
+        self.save_button = QPushButton("Add Student")
+        self.save_button.setObjectName("primaryButton")
+        self.save_button.clicked.connect(self.save_student)
+        actions.addWidget(self.save_button)
+        for label, handler in (
+            ("Approve Selected", self.approve_selected),
+            ("Reject Selected", self.reject_selected),
+            ("Select All", self.select_all),
+            ("Edit Sports / Games", self.edit_events),
+            ("Delete Selected", self.delete_selected),
+            ("Clear Form", self.clear_form),
+        ):
+            button = QPushButton(label)
+            if label == "Delete Selected":
+                button.setObjectName("dangerButton")
+            button.clicked.connect(handler)
+            actions.addWidget(button)
+        root.addLayout(actions)
+
+        filters = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search PIN or participant name…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.refresh_students)
+        filters.addWidget(self.search, 2)
+        self.college_filter = QComboBox()
+        self.college_filter.addItem("All Colleges")
+        self.college_filter.addItems(list(self.college_ids))
+        self.college_filter.currentIndexChanged.connect(self.refresh_students)
+        filters.addWidget(self.college_filter, 2)
+        self.level = QComboBox()
+        self.level.addItems(["Regional", "State"])
+        self.level.currentIndexChanged.connect(self.refresh_students)
+        filters.addWidget(self.level)
+        self.count_label = QLabel("0 participants")
+        filters.addWidget(self.count_label)
+        root.addLayout(filters)
+
+        self.table = QTableWidget(0, len(self.HEADERS))
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.cellClicked.connect(self._load_selected_form)
+        self.table.cellDoubleClicked.connect(self.show_eligibility)
+        root.addWidget(self.table, 1)
+
+    def refresh_students(self, *_args: Any) -> None:
+        try:
+            college_id = self.college_ids.get(self.college_filter.currentText())
+            with get_connection() as connection:
+                rows = StudentRepository(connection).list(
+                    college_id=college_id, search=self.search.text().strip()
+                )
+                assignments = connection.execute(
+                    """SELECT a.student_id, e.event_name, e.sport_type
+                       FROM event_assignments a JOIN events e ON e.id=a.event_id
+                       WHERE a.is_active=1 ORDER BY e.event_name"""
+                ).fetchall()
+                preferences = connection.execute(
+                    """SELECT p.student_id, p.source_event_name, p.match_status,
+                              e.event_name, e.sport_type
+                       FROM participant_event_preferences p
+                       LEFT JOIN events e ON e.id=p.event_id
+                       ORDER BY p.source_event_name"""
+                ).fetchall()
+            labels: dict[int, dict[str, list[str]]] = {}
+            for row in assignments:
+                bucket = "sports" if str(row["sport_type"]).casefold() == "athletics" else "games"
+                target = labels.setdefault(int(row["student_id"]), {"sports": [], "games": []})[bucket]
+                if row["event_name"] not in target:
+                    target.append(row["event_name"])
+            for row in preferences:
+                sid = int(row["student_id"])
+                source = str(row["source_event_name"] or "")
+                bucket = ("sports" if source.casefold().startswith("sports:") else
+                          "games" if source.casefold().startswith("games:") else
+                          "sports" if str(row["sport_type"] or "").casefold() == "athletics" else "games")
+                label = str(row["event_name"] or source.split(":", 1)[-1].strip())
+                target = labels.setdefault(sid, {"sports": [], "games": []})[bucket]
+                if label and label not in target:
+                    target.append(label)
+            self.table.setUpdatesEnabled(False)
+            self.table.setRowCount(len(rows))
+            for row_index, row in enumerate(rows):
+                sid = int(row["id"])
+                status = str(row["approval_status"] or "PENDING").upper()
+                values = (
+                    row["pin_number"], row["participant_name"], row["college_name"],
+                    row["gender"] or "", row["date_of_birth"] or "",
+                    row["year_or_branch"] or "", row["mobile"] or "",
+                    ", ".join(labels.get(sid, {}).get("sports", [])) or "—",
+                    ", ".join(labels.get(sid, {}).get("games", [])) or "—", status,
+                )
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(str(value))
+                    if column == 0:
+                        item.setData(Qt.ItemDataRole.UserRole, sid)
+                    if column == 9:
+                        colors = {"APPROVED": ("#dcfce7", "#166534"),
+                                  "PENDING": ("#fef3c7", "#92400e"),
+                                  "REJECTED": ("#fee2e2", "#991b1b")}
+                        bg, fg = colors.get(status, colors["PENDING"])
+                        item.setBackground(__import__("PySide6.QtGui", fromlist=["QColor"]).QColor(bg))
+                        item.setForeground(__import__("PySide6.QtGui", fromlist=["QColor"]).QColor(fg))
+                    self.table.setItem(row_index, column, item)
+            self.table.setUpdatesEnabled(True)
+            self.count_label.setText(f"{len(rows)} participants")
+        except Exception as exc:
+            QMessageBox.critical(self, "Student list failed", str(exc))
+
+    def _selected_ids(self) -> list[int]:
+        result = []
+        for index in self.table.selectionModel().selectedRows():
+            item = self.table.item(index.row(), 0)
+            if item is not None:
+                value = item.data(Qt.ItemDataRole.UserRole)
+                if value is not None:
+                    result.append(int(value))
+        return list(dict.fromkeys(result))
+
+    def _load_selected_form(self, row_index: int, _column: int) -> None:
+        item = self.table.item(row_index, 0)
+        if item is None:
+            return
+        student_id = int(item.data(Qt.ItemDataRole.UserRole))
+        try:
+            with get_connection() as connection:
+                row = StudentRepository(connection).get(student_id)
+            if row is None or not row["is_active"]:
+                return
+            self.selected_student_id = student_id
+            self.pin.setText(str(row["pin_number"]))
+            self.pin.setEnabled(False)
+            self.name.setText(str(row["participant_name"] or ""))
+            self.dob.setText(str(row["date_of_birth"] or ""))
+            self.branch.setText(str(row["year_or_branch"] or ""))
+            self.mobile.setText(str(row["mobile"] or ""))
+            self.gender.setCurrentText(str(row["gender"] or "Male"))
+            self.college.setCurrentText(next(
+                (label for label, cid in self.college_ids.items() if cid == int(row["college_id"])), ""
+            ))
+            self.save_button.setText("Update Student")
+        except Exception as exc:
+            QMessageBox.critical(self, "Student load failed", str(exc))
+
+    def save_student(self) -> None:
+        try:
+            payload = {
+                "participant_name": self.name.text().strip(),
+                "gender": self.gender.currentText(),
+                "date_of_birth": self.dob.text().strip(),
+                "year_or_branch": self.branch.text().strip(),
+                "mobile": self.mobile.text().strip(),
+            }
+            with get_connection() as connection:
+                service = StudentService(connection)
+                if self.selected_student_id is None:
+                    college_id = self.college_ids.get(self.college.currentText())
+                    if college_id is None:
+                        raise ValueError("Select a college before adding a student.")
+                    payload.update({"college_id": college_id, "pin_number": self.pin.text().strip()})
+                    service.create_student(payload)
+                    message = "Student record created."
+                else:
+                    service.update_student(self.selected_student_id, payload)
+                    message = "Student record updated."
+            QMessageBox.information(self, "Student saved", message)
+            self.clear_form()
+            self.refresh_students()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Validation error", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self, "Student save failed", str(exc))
+
+    def clear_form(self) -> None:
+        self.selected_student_id = None
+        self.pin.setEnabled(True)
+        for field in (self.pin, self.name, self.dob, self.branch, self.mobile):
+            field.clear()
+        self.gender.setCurrentIndex(0)
+        self.save_button.setText("Add Student")
+        self.table.clearSelection()
+
+    def select_all(self) -> None:
+        self.table.selectAll()
+
+    def approve_selected(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.warning(self, "Select students", "Select one or more students first.")
+            return
+        if QMessageBox.question(
+            self, "Confirm approval", f"Approve {len(ids)} selected student(s)?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        approved, blocked = 0, []
+        try:
+            with get_connection() as connection:
+                service = StudentService(connection)
+                for student_id in ids:
+                    try:
+                        service.approve_student(student_id, self.level.currentText())
+                        approved += 1
+                    except ValueError as exc:
+                        row = StudentRepository(connection).get(student_id)
+                        pin = row["pin_number"] if row else str(student_id)
+                        blocked.append(f"{pin}: {exc}")
+            self.refresh_students()
+            summary = f"Approved {approved} student(s)."
+            if blocked:
+                summary += "\n\nNot approved:\n" + "\n".join(blocked[:12])
+                if len(blocked) > 12:
+                    summary += f"\n…and {len(blocked) - 12} more."
+            QMessageBox.information(self, "Approval result", summary)
+        except Exception as exc:
+            QMessageBox.critical(self, "Approval failed", str(exc))
+
+    def reject_selected(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.warning(self, "Select students", "Select one or more students first.")
+            return
+        if QMessageBox.question(
+            self, "Confirm rejection",
+            f"Reject {len(ids)} selected student(s), including approved records?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                service = StudentService(connection)
+                rejected = sum(1 for student_id in ids if service.reject_student(student_id))
+            self.refresh_students()
+            QMessageBox.information(self, "Rejection complete", f"Rejected {rejected} student(s).")
+        except Exception as exc:
+            QMessageBox.critical(self, "Rejection failed", str(exc))
+
+    def delete_selected(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.warning(self, "Select students", "Select one or more students first.")
+            return
+        if QMessageBox.warning(
+            self, "Permanently delete students",
+            f"Permanently delete {len(ids)} selected student record(s) and linked event choices, "
+            "assignments and eligibility history? This cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                service = StudentService(connection)
+                deleted = sum(1 for student_id in ids if service.delete_student(student_id))
+            self.clear_form()
+            self.refresh_students()
+            QMessageBox.information(self, "Students deleted", f"Deleted {deleted} student record(s).")
+        except Exception as exc:
+            QMessageBox.critical(self, "Student deletion failed", str(exc))
+
+    def show_eligibility(self, row_index: int, _column: int) -> None:
+        item = self.table.item(row_index, 0)
+        if item is None:
+            return
+        student_id = int(item.data(Qt.ItemDataRole.UserRole))
+        try:
+            with get_connection() as connection:
+                result = StudentService(connection).evaluate_eligibility(
+                    student_id, self.level.currentText()
+                )
+            status = result.get("status", "UNKNOWN")
+            details = result.get("errors", []) + result.get("reviews", [])
+            if not details:
+                details = result.get("passed", []) or ["No eligibility issues were returned."]
+            QMessageBox.information(
+                self, f"{self.level.currentText()} eligibility · {status}",
+                "\n".join(f"• {value}" for value in details),
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Eligibility check failed", str(exc))
+
+    def edit_events(self) -> None:
+        ids = self._selected_ids()
+        if len(ids) != 1:
+            QMessageBox.warning(self, "Select one student", "Select exactly one student to edit sports and games.")
+            return
+        student_id = ids[0]
+        try:
+            with get_connection() as connection:
+                student = StudentRepository(connection).get(student_id)
+                if student is None or not student["is_active"]:
+                    raise ValueError("Active student record not found.")
+                events = connection.execute(
+                    """SELECT id, event_name, sport_type, gender_category
+                       FROM events WHERE is_active=1
+                         AND (gender_category='Mixed' OR gender_category=? OR gender_category='Open')
+                       ORDER BY sport_type, event_name""", (student["gender"],)
+                ).fetchall()
+                preferences = connection.execute(
+                    """SELECT DISTINCT event_id FROM participant_event_preferences
+                       WHERE student_id=? AND event_id IS NOT NULL
+                         AND match_status IN ('MATCHED','ASSIGNED')""", (student_id,)
+                ).fetchall()
+                assignments = connection.execute(
+                    "SELECT DISTINCT event_id FROM event_assignments WHERE student_id=? AND is_active=1",
+                    (student_id,),
+                ).fetchall()
+                selected_ids = {int(row["event_id"]) for row in preferences}
+                selected_ids.update(int(row["event_id"]) for row in assignments)
+                batch = connection.execute(
+                    """SELECT import_batch_id FROM participant_event_preferences
+                       WHERE student_id=? ORDER BY id LIMIT 1""", (student_id,)
+                ).fetchone()
+                if batch is None:
+                    batch = connection.execute(
+                        "SELECT source_import_batch AS import_batch_id FROM students WHERE id=?",
+                        (student_id,),
+                    ).fetchone()
+                batch_id = batch["import_batch_id"] if batch else None
+            if not events:
+                QMessageBox.information(self, "No events", "No active events are configured for this student's gender.")
+                return
+            dialog = QDialog(self)
+            dialog.setWindowTitle(f'Sports / Games · {student["participant_name"]}')
+            dialog.resize(540, 650)
+            layout = QVBoxLayout(dialog)
+            layout.addWidget(QLabel(f'{student["participant_name"]} · {student["pin_number"]}'))
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            body = QWidget()
+            body_layout = QVBoxLayout(body)
+            checks: dict[int, QCheckBox] = {}
+            for event in events:
+                event_id = int(event["id"])
+                kind = "Sport" if str(event["sport_type"]).casefold() == "athletics" else "Game"
+                check = QCheckBox(f'{kind} · {event["event_name"]}')
+                check.setChecked(event_id in selected_ids)
+                checks[event_id] = check
+                body_layout.addWidget(check)
+            body_layout.addStretch(1)
+            scroll.setWidget(body)
+            layout.addWidget(scroll, 1)
+            save = QPushButton("Save Choices")
+            cancel = QPushButton("Cancel")
+            buttons = QHBoxLayout()
+            buttons.addWidget(save)
+            buttons.addWidget(cancel)
+            layout.addLayout(buttons)
+            cancel.clicked.connect(dialog.reject)
+
+            def save_choices() -> None:
+                chosen = {event_id for event_id, check in checks.items() if check.isChecked()}
+                try:
+                    with get_connection() as connection:
+                        if chosen and not batch_id:
+                            raise ValueError("This student has no import batch linked. Re-import the student workbook before editing event choices.")
+                        if batch_id and connection.execute(
+                            "SELECT id FROM import_batches WHERE id=?", (batch_id,)
+                        ).fetchone() is None:
+                            raise ValueError("The student's original import batch is unavailable. Re-import the student workbook first.")
+                        old_preferences = connection.execute(
+                            "SELECT id, event_id FROM participant_event_preferences WHERE student_id=?",
+                            (student_id,),
+                        ).fetchall()
+                        for old in old_preferences:
+                            if old["event_id"] is None or int(old["event_id"]) not in chosen:
+                                connection.execute("DELETE FROM participant_event_preferences WHERE id=?", (int(old["id"]),))
+                        old_assignments = connection.execute(
+                            "SELECT id, event_id FROM event_assignments WHERE student_id=? AND is_active=1",
+                            (student_id,),
+                        ).fetchall()
+                        for old in old_assignments:
+                            if int(old["event_id"]) not in chosen:
+                                connection.execute("DELETE FROM event_chest_numbers WHERE assignment_id=?", (int(old["id"]),))
+                                connection.execute("DELETE FROM event_assignments WHERE id=?", (int(old["id"]),))
+                        retained = {int(row["event_id"]) for row in old_preferences
+                                    if row["event_id"] is not None and int(row["event_id"]) in chosen}
+                        retained.update(int(row["event_id"]) for row in old_assignments
+                                        if int(row["event_id"]) in chosen)
+                        event_by_id = {int(event["id"]): event for event in events}
+                        for event_id in chosen - retained:
+                            connection.execute(
+                                """INSERT INTO participant_event_preferences
+                                   (student_id, import_batch_id, source_event_name, event_id, match_status)
+                                   VALUES (?, ?, ?, ?, 'MATCHED')""",
+                                (student_id, batch_id, event_by_id[event_id]["event_name"], event_id),
+                            )
+                    dialog.accept()
+                    self.refresh_students()
+                except Exception as exc:
+                    QMessageBox.critical(dialog, "Event update failed", str(exc))
+
+            save.clicked.connect(save_choices)
+            dialog.exec()
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not edit events", str(exc))
 
 def create_application() -> QApplication:
     app = QApplication.instance() or QApplication([])
