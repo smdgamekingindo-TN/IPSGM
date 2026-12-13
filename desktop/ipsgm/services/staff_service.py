@@ -83,15 +83,16 @@ class StaffService:
                 max_on_field, max_substitutes = 2, 0
             else:
                 max_on_field, max_substitutes = 3, 0
+            event_format = "TEAM" if event_name == "Cricket" or "doubles" in event_code else "INDIVIDUAL"
             self.connection.execute(
                 """INSERT INTO staff_event_participation_limits
-                   (staff_event_id,max_on_field,max_substitutes,source_page)
-                   SELECT id,?,?,8 FROM staff_events
+                   (staff_event_id,event_format,max_on_field,max_substitutes,source_page)
+                   SELECT id,?,?,?,8 FROM staff_events
                    WHERE event_code=? AND NOT EXISTS (
                        SELECT 1 FROM staff_event_participation_limits l
                        WHERE l.staff_event_id=staff_events.id
                    )""",
-                (max_on_field, max_substitutes, event_code),
+                (event_format, max_on_field, max_substitutes, event_code),
             )
 
 
@@ -162,7 +163,7 @@ class StaffService:
         ).fetchall()
 
     def update_staff_event_settings(
-        self, *, staff_event_id: int, max_on_field: int, max_substitutes: int = 0
+        self, *, staff_event_id: int, event_format: str, max_on_field: int, max_substitutes: int = 0
     ) -> None:
         """Configure whether a staff event is individual or team and its roster size."""
         event = self.connection.execute(
@@ -171,13 +172,19 @@ class StaffService:
         ).fetchone()
         if event is None:
             raise ValueError("Active staff event not found.")
+        normalized_format = str(event_format or "").strip().upper()
+        if normalized_format not in {"INDIVIDUAL", "TEAM"}:
+            raise ValueError("Event format must be Individual or Team.")
         players = int(max_on_field)
         substitutes = int(max_substitutes)
         if not 1 <= players <= 30:
-            raise ValueError("Players per event must be between 1 and 30.")
+            raise ValueError("College event limit must be between 1 and 30.")
+        if normalized_format == "TEAM" and players < 2:
+            raise ValueError("Team events must have at least two players.")
+        if normalized_format == "INDIVIDUAL" and substitutes:
+            raise ValueError("Individual events cannot have substitutes.")
         if not 0 <= substitutes <= 30:
             raise ValueError("Substitutes must be between 0 and 30.")
-        event_format = "TEAM" if players > 1 else "INDIVIDUAL"
         self.connection.execute(
             """INSERT INTO staff_event_participation_limits
                    (staff_event_id, event_format, max_on_field, max_substitutes, source_page)
