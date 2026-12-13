@@ -1,6 +1,8 @@
 """PySide6 fee collection and receipt-history workspace."""
 from __future__ import annotations
 
+import csv
+
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
