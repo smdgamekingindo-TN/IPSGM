@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
     QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
@@ -20,6 +21,7 @@ from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.student_service import StudentService
 from ipsgm.repositories.student_repository import StudentRepository
+from ipsgm.services.staff_service import StaffService
 
 
 class _WorkerSignals(QObject):
@@ -117,6 +119,7 @@ class IPSGMQtApplication(QMainWindow):
         side_layout.addWidget(QLabel("MEET MANAGEMENT · 2026–27"))
         side_layout.addSpacing(18)
         self.student_management_dialogs = []
+        self.staff_management_dialogs = []
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
@@ -125,11 +128,16 @@ class IPSGMQtApplication(QMainWindow):
             button = QPushButton(label)
             button.setObjectName("navButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setToolTip("Open the migrated Qt student workflow." if label == "Student Management"
-                              else "This workflow is being migrated from the legacy desktop UI.")
-            button.setEnabled(label == "Student Management")
+            button.setToolTip(
+                "Open the migrated Qt student workflow." if label == "Student Management"
+                else "Open the migrated Qt staff workflow." if label == "Staff Management"
+                else "This workflow is being migrated from the legacy desktop UI."
+            )
+            button.setEnabled(label in {"Student Management", "Staff Management"})
             if label == "Student Management":
                 button.clicked.connect(self.open_student_management)
+            elif label == "Staff Management":
+                button.clicked.connect(self.open_staff_management)
             side_layout.addWidget(button)
         side_layout.addStretch(1)
         offline = QLabel("OFFLINE DESKTOP\nSQLite · Local data")
@@ -303,6 +311,16 @@ class IPSGMQtApplication(QMainWindow):
         dialog.finished.connect(
             lambda _result, d=dialog: self.student_management_dialogs.remove(d)
             if d in self.student_management_dialogs else None
+        )
+
+    def open_staff_management(self) -> None:
+        dialog = StaffManagementDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.staff_management_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self.staff_management_dialogs.remove(d)
+            if d in self.staff_management_dialogs else None
         )
 
     def _schedule_refresh(self, _text: str) -> None:
@@ -658,6 +676,414 @@ class CollegeParticipantsDialog(QDialog):
 
 
 
+
+class StaffManagementDialog(QDialog):
+    """Qt staff management using StaffService and existing staff-event assignments."""
+
+    HEADERS = ("Staff Name", "College", "Gender", "Category", "Designation",
+               "Mobile", "Games", "Approval")
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Staff Management · IPSGM")
+        self.resize(1420, 820)
+        self.setMinimumSize(980, 620)
+        self.selected_staff_id: int | None = None
+        colleges = CollegeService().list_colleges()
+        self.college_ids = {f'{row["college_code"]} · {row["name"]}': int(row["id"])
+                            for row in colleges}
+        self._build()
+        self.refresh_staff()
+
+    def _build(self) -> None:
+        root = QVBoxLayout(self)
+        heading = QLabel("Faculty & Staff Management")
+        heading.setObjectName("sectionTitle")
+        root.addWidget(heading)
+        root.addWidget(QLabel("Manage participating faculty and officiating staff supplied by each college."))
+
+        form = QHBoxLayout()
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Staff full name")
+        self.code = QLineEdit()
+        self.code.setPlaceholderText("Staff code / CFMS ID")
+        self.designation = QLineEdit()
+        self.designation.setPlaceholderText("Designation")
+        self.mobile = QLineEdit()
+        self.mobile.setPlaceholderText("Mobile")
+        self.gender = QComboBox()
+        self.gender.addItems(["Male", "Female", "Other"])
+        self.category = QComboBox()
+        self.category.addItems(["Participating Faculty", "Officiating"])
+        self.college = QComboBox()
+        self.college.addItems(list(self.college_ids))
+        for widget in (self.name, self.code, self.designation, self.mobile,
+                       self.gender, self.category, self.college):
+            form.addWidget(widget, 1)
+        root.addLayout(form)
+
+        actions = QHBoxLayout()
+        self.save_button = QPushButton("Add Staff")
+        self.save_button.setObjectName("primaryButton")
+        self.save_button.clicked.connect(self.save_staff)
+        actions.addWidget(self.save_button)
+        for label, handler in (
+            ("Approve Selected", self.approve_selected),
+            ("Reject Selected", self.reject_selected),
+            ("Select All", self.select_all),
+            ("Edit Games", self.edit_games),
+            ("Delete Selected", self.delete_selected),
+            ("Clear Form", self.clear_form),
+        ):
+            button = QPushButton(label)
+            if label == "Delete Selected":
+                button.setObjectName("dangerButton")
+            button.clicked.connect(handler)
+            actions.addWidget(button)
+        root.addLayout(actions)
+
+        filters = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search staff name, CFMS ID or mobile…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.refresh_staff)
+        filters.addWidget(self.search, 2)
+        self.college_filter = QComboBox()
+        self.college_filter.addItem("All Colleges")
+        self.college_filter.addItems(list(self.college_ids))
+        self.college_filter.currentIndexChanged.connect(self.refresh_staff)
+        filters.addWidget(self.college_filter, 2)
+        self.count_label = QLabel("0 staff")
+        filters.addWidget(self.count_label)
+        root.addLayout(filters)
+
+        self.table = QTableWidget(0, len(self.HEADERS))
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.cellClicked.connect(self._load_selected_form)
+        root.addWidget(self.table, 1)
+
+    def refresh_staff(self, *_args: Any) -> None:
+        try:
+            college_id = self.college_ids.get(self.college_filter.currentText())
+            with get_connection() as connection:
+                service = StaffService(connection)
+                rows = service.list_staff(college_id=college_id, search=self.search.text().strip())
+                assignments = connection.execute(
+                    """SELECT DISTINCT a.staff_id, e.event_name
+                       FROM staff_event_assignments a
+                       JOIN staff_events e ON e.id=a.staff_event_id
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE e.is_active=1
+                       ORDER BY e.event_name"""
+                ).fetchall()
+            game_labels: dict[int, list[str]] = {}
+            for assignment in assignments:
+                sid = int(assignment["staff_id"])
+                label = str(assignment["event_name"])
+                target = game_labels.setdefault(sid, [])
+                if label not in target:
+                    target.append(label)
+            self.table.setUpdatesEnabled(False)
+            self.table.setRowCount(len(rows))
+            for row_index, row in enumerate(rows):
+                sid = int(row["id"])
+                status = str(row["approval_status"] or "PENDING").upper()
+                category = str(row["staff_category"] or "").replace("_", " ").title()
+                values = (
+                    row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
+                    row["gender"] or "", category, row["designation"] or "",
+                    row["mobile"] or "", ", ".join(game_labels.get(sid, [])) or "—", status,
+                )
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(str(value))
+                    if column == 0:
+                        item.setData(Qt.ItemDataRole.UserRole, sid)
+                    if column == 7:
+                        colors = {"APPROVED": ("#dcfce7", "#166534"),
+                                  "PENDING": ("#fef3c7", "#92400e"),
+                                  "REJECTED": ("#fee2e2", "#991b1b")}
+                        bg, fg = colors.get(status, colors["PENDING"])
+                        item.setBackground(QColor(bg))
+                        item.setForeground(QColor(fg))
+                    self.table.setItem(row_index, column, item)
+            self.table.setUpdatesEnabled(True)
+            self.count_label.setText(f"{len(rows)} staff")
+        except Exception as exc:
+            QMessageBox.critical(self, "Staff list failed", str(exc))
+
+    def _selected_ids(self) -> list[int]:
+        ids = []
+        for index in self.table.selectionModel().selectedRows():
+            item = self.table.item(index.row(), 0)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) is not None:
+                ids.append(int(item.data(Qt.ItemDataRole.UserRole)))
+        return list(dict.fromkeys(ids))
+
+    def _load_selected_form(self, row_index: int, _column: int) -> None:
+        item = self.table.item(row_index, 0)
+        if item is None:
+            return
+        staff_id = int(item.data(Qt.ItemDataRole.UserRole))
+        try:
+            with get_connection() as connection:
+                row = connection.execute(
+                    "SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)
+                ).fetchone()
+            if row is None:
+                return
+            self.selected_staff_id = staff_id
+            self.name.setText(str(row["full_name"] or ""))
+            self.code.setText(str(row["staff_code"] or ""))
+            self.designation.setText(str(row["designation"] or ""))
+            self.mobile.setText(str(row["mobile"] or ""))
+            self.gender.setCurrentText(str(row["gender"] or "Male"))
+            self.category.setCurrentText(
+                "Participating Faculty" if row["staff_category"] == "PARTICIPATING_FACULTY"
+                else "Officiating"
+            )
+            self.college.setCurrentText(next(
+                (label for label, cid in self.college_ids.items() if cid == int(row["college_id"])), ""
+            ))
+            self.save_button.setText("Update Staff")
+        except Exception as exc:
+            QMessageBox.critical(self, "Staff load failed", str(exc))
+
+    def save_staff(self) -> None:
+        college_id = self.college_ids.get(self.college.currentText())
+        if college_id is None:
+            QMessageBox.warning(self, "Select college", "Choose a college before saving staff.")
+            return
+        category = ("PARTICIPATING_FACULTY" if self.category.currentText() == "Participating Faculty"
+                    else "OFFICIATING")
+        try:
+            with get_connection() as connection:
+                service = StaffService(connection)
+                values = {
+                    "college_id": college_id,
+                    "full_name": self.name.text().strip(),
+                    "staff_code": self.code.text().strip() or None,
+                    "designation": self.designation.text().strip() or None,
+                    "mobile": self.mobile.text().strip() or None,
+                    "gender": self.gender.currentText(),
+                    "staff_category": category,
+                }
+                if self.selected_staff_id is None:
+                    service.create_staff(**values)
+                    message = "Staff record created."
+                else:
+                    service.update_staff(self.selected_staff_id, **values)
+                    message = "Staff record updated."
+            self.clear_form()
+            self.refresh_staff()
+            QMessageBox.information(self, "Staff saved", message)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Validation error", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self, "Staff save failed", str(exc))
+
+    def clear_form(self) -> None:
+        self.selected_staff_id = None
+        for field in (self.name, self.code, self.designation, self.mobile):
+            field.clear()
+        self.gender.setCurrentIndex(0)
+        self.category.setCurrentIndex(0)
+        self.college.setCurrentIndex(0)
+        self.save_button.setText("Add Staff")
+        self.table.clearSelection()
+
+    def select_all(self) -> None:
+        self.table.selectAll()
+
+    def approve_selected(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.warning(self, "Select staff", "Select one or more staff records first.")
+            return
+        with get_connection() as connection:
+            pending = []
+            for staff_id in ids:
+                row = connection.execute(
+                    "SELECT id FROM staff_members WHERE id=? AND is_active=1 AND approval_status='PENDING'",
+                    (staff_id,),
+                ).fetchone()
+                if row:
+                    pending.append(staff_id)
+            if not pending:
+                QMessageBox.information(self, "Nothing to approve", "No selected staff are pending approval.")
+                return
+            if QMessageBox.question(
+                self, "Confirm staff approval", f"Approve {len(pending)} pending staff member(s)?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            service = StaffService(connection)
+            approved = sum(1 for sid in pending if service.approve_staff(sid))
+        self.refresh_staff()
+        QMessageBox.information(self, "Approval complete", f"Approved {approved} staff member(s).")
+
+    def reject_selected(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.warning(self, "Select staff", "Select one or more staff records first.")
+            return
+        if QMessageBox.question(
+            self, "Confirm rejection",
+            f"Reject {len(ids)} selected staff member(s), including already-approved staff?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                service = StaffService(connection)
+                rejected = sum(1 for sid in ids if service.reject_staff(sid))
+            self.refresh_staff()
+            QMessageBox.information(self, "Rejection complete", f"Rejected {rejected} staff member(s).")
+        except Exception as exc:
+            QMessageBox.critical(self, "Staff rejection failed", str(exc))
+
+    def delete_selected(self) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.warning(self, "Select staff", "Select one or more staff records first.")
+            return
+        if QMessageBox.warning(
+            self, "Permanently delete staff",
+            f"Permanently delete {len(ids)} selected staff record(s) and linked event assignments? "
+            "This cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                service = StaffService(connection)
+                deleted = sum(1 for sid in ids if service.delete_staff(sid))
+            self.clear_form()
+            self.refresh_staff()
+            QMessageBox.information(self, "Staff deleted", f"Deleted {deleted} staff record(s).")
+        except Exception as exc:
+            QMessageBox.critical(self, "Staff deletion failed", str(exc))
+
+    def edit_games(self) -> None:
+        ids = self._selected_ids()
+        if len(ids) != 1:
+            QMessageBox.warning(self, "Select one staff member", "Select exactly one staff member to edit games.")
+            return
+        staff_id = ids[0]
+        try:
+            with get_connection() as connection:
+                staff = connection.execute(
+                    "SELECT * FROM staff_members WHERE id=? AND is_active=1", (staff_id,)
+                ).fetchone()
+                if staff is None:
+                    raise ValueError("Active staff record not found.")
+                if staff["staff_category"] != "PARTICIPATING_FACULTY":
+                    raise ValueError(
+                        "Only Participating Faculty can be assigned staff games. "
+                        "Officiating staff do not have game entries."
+                    )
+                service = StaffService(connection)
+                events = service.list_staff_events(staff["gender"])
+                current_rows = connection.execute(
+                    """SELECT a.id, a.staff_event_id, cl.code AS level_code
+                       FROM staff_event_assignments a
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.staff_id=?""", (staff_id,)
+                ).fetchall()
+                levels = [str(row["code"]).upper() for row in connection.execute(
+                    "SELECT code FROM competition_levels ORDER BY id"
+                ).fetchall()]
+            if not events:
+                QMessageBox.information(self, "No games", "No active staff games are configured for this gender.")
+                return
+            current = {(str(row["level_code"]).upper(), int(row["staff_event_id"])): int(row["id"])
+                       for row in current_rows}
+            selected = {event_id for (_level, event_id) in current}
+            dialog = QDialog(self)
+            dialog.setWindowTitle(f'Staff games · {staff["full_name"]}')
+            dialog.resize(520, 620)
+            layout = QVBoxLayout(dialog)
+            layout.addWidget(QLabel(f'{staff["full_name"]} · {staff["staff_code"] or "No CFMS ID"}'))
+            layout.addWidget(QLabel("Choose games once; the selection applies to both Regional and State."))
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            body = QWidget()
+            body_layout = QVBoxLayout(body)
+            checks: dict[int, QCheckBox] = {}
+            for event in events:
+                event_id = int(event["id"])
+                check = QCheckBox(str(event["event_name"]))
+                check.setChecked(event_id in selected)
+                checks[event_id] = check
+                body_layout.addWidget(check)
+            body_layout.addStretch(1)
+            scroll.setWidget(body)
+            layout.addWidget(scroll, 1)
+            buttons = QHBoxLayout()
+            save = QPushButton("Save Games")
+            cancel = QPushButton("Cancel")
+            buttons.addWidget(save)
+            buttons.addWidget(cancel)
+            layout.addLayout(buttons)
+            cancel.clicked.connect(dialog.reject)
+
+            def save_games() -> None:
+                chosen = {event_id for event_id, check in checks.items() if check.isChecked()}
+                try:
+                    with get_connection() as connection:
+                        service = StaffService(connection)
+                        current_rows = connection.execute(
+                            """SELECT a.id, a.staff_event_id, cl.code AS level_code
+                               FROM staff_event_assignments a
+                               JOIN competition_levels cl ON cl.id=a.competition_level_id
+                               WHERE a.staff_id=?""", (staff_id,)
+                        ).fetchall()
+                        existing = {(str(row["level_code"]).upper(), int(row["staff_event_id"])):
+                                    int(row["id"]) for row in current_rows}
+                        connection.execute("SAVEPOINT edit_staff_games")
+                        try:
+                            for level_code in levels:
+                                for event_id in checks:
+                                    key = (level_code, event_id)
+                                    if key in existing and event_id not in chosen:
+                                        assignment_id = existing[key]
+                                        connection.execute(
+                                            "DELETE FROM staff_event_chest_numbers WHERE assignment_id=?",
+                                            (assignment_id,),
+                                        )
+                                        connection.execute(
+                                            "DELETE FROM staff_event_assignments WHERE id=?", (assignment_id,)
+                                        )
+                                    elif key not in existing and event_id in chosen:
+                                        service.assign_event(
+                                            staff_id=staff_id, staff_event_id=event_id,
+                                            competition_level=level_code,
+                                        )
+                            connection.execute("RELEASE SAVEPOINT edit_staff_games")
+                        except Exception:
+                            connection.execute("ROLLBACK TO SAVEPOINT edit_staff_games")
+                            connection.execute("RELEASE SAVEPOINT edit_staff_games")
+                            raise
+                    dialog.accept()
+                    self.refresh_staff()
+                except Exception as exc:
+                    QMessageBox.critical(dialog, "Game update failed", str(exc))
+
+            save.clicked.connect(save_games)
+            cancel.clicked.connect(dialog.reject)
+            dialog.exec()
+        except Exception as exc:
+            QMessageBox.critical(self, "Could not edit staff games", str(exc))
+
 class StudentManagementDialog(QDialog):
     """Qt participant management backed by the existing student services and schema."""
 
@@ -811,8 +1237,8 @@ class StudentManagementDialog(QDialog):
                                   "PENDING": ("#fef3c7", "#92400e"),
                                   "REJECTED": ("#fee2e2", "#991b1b")}
                         bg, fg = colors.get(status, colors["PENDING"])
-                        item.setBackground(__import__("PySide6.QtGui", fromlist=["QColor"]).QColor(bg))
-                        item.setForeground(__import__("PySide6.QtGui", fromlist=["QColor"]).QColor(fg))
+                        item.setBackground(QColor(bg))
+                        item.setForeground(QColor(fg))
                     self.table.setItem(row_index, column, item)
             self.table.setUpdatesEnabled(True)
             self.count_label.setText(f"{len(rows)} participants")
