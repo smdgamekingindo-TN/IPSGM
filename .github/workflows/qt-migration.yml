@@ -59,6 +59,9 @@ jobs:
       - name: Run desktop unit tests
         run: python -m unittest discover -s tests -v
 
+      - name: Construct every Qt workspace against a disposable database
+        run: python qt_workspace_smoke.py
+
       - name: Build standalone PySide6 application
         run: pyinstaller --clean --noconfirm IPSGM.spec
 
