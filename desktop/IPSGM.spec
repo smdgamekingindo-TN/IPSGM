@@ -1,17 +1,22 @@
 # Build from the desktop/ directory:
 #   pyinstaller --clean --noconfirm IPSGM.spec
+# The packaged production application now launches through the PySide6 entry point.
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH)
-ctk_datas, ctk_binaries, ctk_hiddenimports = collect_all("customtkinter")
+qt_datas, qt_binaries, qt_hiddenimports = collect_all("PySide6")
 
 a = Analysis(
-    [str(ROOT / "main.py")],
+    [str(ROOT / "qt_main.py")],
     pathex=[str(ROOT)],
-    binaries=ctk_binaries,
-    datas=ctk_datas + [(str(ROOT / "migrations"), "migrations"), (str(ROOT / "assets" / "ipsgm_icon.png"), "assets"), (str(ROOT / "assets" / "ipsgm_icon.ico"), "assets")],
-    hiddenimports=ctk_hiddenimports,
+    binaries=qt_binaries,
+    datas=qt_datas + [
+        (str(ROOT / "migrations"), "migrations"),
+        (str(ROOT / "assets" / "ipsgm_icon.png"), "assets"),
+        (str(ROOT / "assets" / "ipsgm_icon.ico"), "assets"),
+    ],
+    hiddenimports=qt_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -31,7 +36,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
 )
