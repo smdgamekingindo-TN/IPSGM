@@ -88,6 +88,29 @@ class StaffServiceTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(tuple(limit), (11, 4))
 
+    def test_staff_event_settings_switch_between_individual_and_team(self):
+        singles = self.service.find_staff_event("Badminton Singles", "Male")
+        doubles = self.service.find_staff_event("Badminton Doubles", "Male")
+
+        self.service.update_staff_event_settings(
+            staff_event_id=int(singles["id"]), max_on_field=1, max_substitutes=0
+        )
+        self.service.update_staff_event_settings(
+            staff_event_id=int(doubles["id"]), max_on_field=2, max_substitutes=1
+        )
+
+        settings = {
+            int(row["id"]): (int(row["max_on_field"]), int(row["max_substitutes"]))
+            for row in self.service.list_staff_event_settings()
+        }
+        self.assertEqual(settings[int(singles["id"])], (1, 0))
+        self.assertEqual(settings[int(doubles["id"])], (2, 1))
+
+        with self.assertRaisesRegex(ValueError, "at least"):
+            self.service.update_staff_event_settings(
+                staff_event_id=int(doubles["id"]), max_on_field=1, max_substitutes=0
+            )
+
     def test_approved_staff_can_be_rejected(self):
         staff_id = self.create_staff("Already Approved")
         self.service.approve_staff(staff_id)
