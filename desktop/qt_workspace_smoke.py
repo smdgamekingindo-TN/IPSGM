@@ -25,6 +25,9 @@ def main() -> None:
         from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
         from ipsgm.ui.qt_event_preferences_dialog import QtEventPreferenceReviewDialog
         from ipsgm.ui.qt_import_dialog import QtImportDialog
+        from ipsgm.ui.qt_import_center import QtImportCenterDialog
+        from ipsgm.ui.qt_settings_dialog import QtSettingsDialog
+        from ipsgm.ui.qt_theme import apply_theme
         from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
         from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
         from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog, QtWinningsDialog
@@ -37,6 +40,8 @@ def main() -> None:
             StaffManagementDialog(None),
             ChestNumberAllocatorDialog(None),
             QtImportDialog(None),
+            QtImportCenterDialog(None),
+            QtSettingsDialog(None),
             QtRoomAllocationDialog(None),
             QtMoneyCalculatorDialog(None),
             QtPaymentManagementDialog(None),
@@ -45,6 +50,8 @@ def main() -> None:
             QtWinningsDialog(None),
             QtDatabaseBackupDialog(None),
         ]
+        apply_theme('dark')
+        apply_theme('light')
         for dialog in dialogs:
             dialog.close()
         app.processEvents()
