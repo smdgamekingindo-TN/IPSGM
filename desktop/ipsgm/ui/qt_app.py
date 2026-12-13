@@ -25,6 +25,7 @@ from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.ui.qt_import_dialog import QtImportDialog
+from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
 
 
 class _WorkerSignals(QObject):
@@ -125,6 +126,7 @@ class IPSGMQtApplication(QMainWindow):
         self.staff_management_dialogs = []
         self.import_dialogs = []
         self.chest_allocator_dialogs = []
+        self.money_calculator_dialogs = []
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
@@ -140,7 +142,7 @@ class IPSGMQtApplication(QMainWindow):
                 else "Allocate unique random chest numbers to approved, paid athletics participants." if label == "Chest Number Allocator"
                 else "This workflow is being migrated from the legacy desktop UI."
             )
-            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator"})
+            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator"})
             if label == "Import Data":
                 button.clicked.connect(self.open_import_center)
             elif label == "Student Management":
@@ -149,6 +151,8 @@ class IPSGMQtApplication(QMainWindow):
                 button.clicked.connect(self.open_staff_management)
             elif label == "Chest Number Allocator":
                 button.clicked.connect(self.open_chest_allocator)
+            elif label == "Money Calculator":
+                button.clicked.connect(self.open_money_calculator)
             side_layout.addWidget(button)
         side_layout.addStretch(1)
         offline = QLabel("OFFLINE DESKTOP\nSQLite · Local data")
@@ -336,6 +340,16 @@ class IPSGMQtApplication(QMainWindow):
                 self.chest_allocator_dialogs.remove(d) if d in self.chest_allocator_dialogs else None,
                 self.refresh_dashboard(),
             )
+        )
+
+    def open_money_calculator(self) -> None:
+        dialog = QtMoneyCalculatorDialog(self)
+        dialog.setModal(False)
+        dialog.show()
+        self.money_calculator_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self.money_calculator_dialogs.remove(d)
+            if d in self.money_calculator_dialogs else None
         )
 
     def open_student_management(self) -> None:
