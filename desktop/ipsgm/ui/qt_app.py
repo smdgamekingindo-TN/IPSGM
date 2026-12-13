@@ -1,8 +1,7 @@
-"""PySide6 dashboard for the incremental IPSGM desktop migration.
+"""Production PySide6 dashboard for the IPSGM desktop application.
 
-The legacy Tkinter entry point remains untouched until every operational screen
-has a Qt replacement. This dashboard reuses the existing service and SQLite
-contracts; it does not introduce a second schema or business-rule implementation.
+The Qt presentation layer reuses the established service and SQLite contracts.
+It does not introduce a second schema or duplicate business-rule implementation.
 """
 from __future__ import annotations
 
