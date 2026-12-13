@@ -10,10 +10,10 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QFormLayout, QFrame, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
-    QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem, QVBoxLayout,
-    QWidget,
+    QApplication, QAbstractItemView, QDialog, QFileDialog, QFormLayout,
+    QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
+    QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from ipsgm.database.connection import get_connection
@@ -408,12 +408,237 @@ class IPSGMQtApplication(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "College deletion failed", str(exc))
 
-    def _show_participant_notice(self, _row: int, _column: int) -> None:
-        QMessageBox.information(
-            self, "College participants",
-            "The college dashboard is now on Qt. The participant detail window is still being migrated; "
-            "the existing Tkinter workflow remains available through the legacy entry point.",
+    def _show_participant_notice(self, row: int, _column: int) -> None:
+        item = self.table.item(row, 0)
+        if item is None:
+            return
+        college_id = int(item.data(Qt.ItemDataRole.UserRole))
+        college_name = self.table.item(row, 1).text() if self.table.item(row, 1) else "College"
+        college_code = item.text()
+        dialog = CollegeParticipantsDialog(self, college_id, f"{college_code} · {college_name}")
+        dialog.setModal(False)
+        dialog.show()
+        self._participant_dialogs = getattr(self, "_participant_dialogs", [])
+        self._participant_dialogs.append(dialog)
+        dialog.finished.connect(lambda _result, d=dialog: self._participant_dialogs.remove(d)
+                                if d in self._participant_dialogs else None)
+
+
+
+class _ParticipantLoadWorker(QRunnable):
+    def __init__(self, college_id: int) -> None:
+        super().__init__()
+        self.college_id = college_id
+        self.signals = _WorkerSignals()
+
+    def run(self) -> None:
+        try:
+            with get_connection() as connection:
+                rooms = connection.execute(
+                    """SELECT DISTINCT r.room_number
+                       FROM room_allocations a
+                       JOIN accommodation_rooms r ON r.id=a.room_id
+                       WHERE a.participant_college_id=? AND r.is_active=1
+                       ORDER BY r.room_number""",
+                    (self.college_id,),
+                ).fetchall()
+                room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
+                students = connection.execute(
+                    """SELECT pin_number AS person_code, participant_name AS full_name,
+                              gender, date_of_birth, year_or_branch AS branch, mobile,
+                              id, 'STUDENT' AS kind
+                       FROM students WHERE college_id=? AND is_active=1""",
+                    (self.college_id,),
+                ).fetchall()
+                staff = connection.execute(
+                    """SELECT COALESCE(staff_code,'') AS person_code, full_name,
+                              gender, date_of_birth, '' AS branch, mobile,
+                              id, 'STAFF' AS kind
+                       FROM staff_members
+                       WHERE college_id=? AND is_active=1
+                         AND staff_category='PARTICIPATING_FACULTY'""",
+                    (self.college_id,),
+                ).fetchall()
+                fee_rows = connection.execute(
+                    """SELECT charge_code, amount_paise FROM fee_rules
+                       WHERE charge_code IN ('STUDENT_REGIONAL','STUDENT_STATE','FACULTY_EVENT')"""
+                ).fetchall()
+                fee_rates = {row["charge_code"]: int(row["amount_paise"]) for row in fee_rows}
+                paid_rows = connection.execute(
+                    """SELECT notes, level_code, COALESCE(SUM(amount_paise),0) AS paid_paise
+                       FROM payment_records
+                       WHERE college_id=? AND notes LIKE 'PERSON_PAYMENT|%'
+                       GROUP BY notes, level_code""",
+                    (self.college_id,),
+                ).fetchall()
+                paid_by_marker = {
+                    (row["notes"], row["level_code"]): int(row["paid_paise"])
+                    for row in paid_rows
+                }
+                staff_event_rows = connection.execute(
+                    """SELECT a.staff_id, cl.code AS level_code, COUNT(*) AS event_count
+                       FROM staff_event_assignments a
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       JOIN staff_members sm ON sm.id=a.staff_id
+                       WHERE sm.college_id=? AND sm.is_active=1
+                         AND sm.staff_category='PARTICIPATING_FACULTY'
+                         AND cl.code IN ('REGIONAL','STATE')
+                       GROUP BY a.staff_id, cl.code""",
+                    (self.college_id,),
+                ).fetchall()
+                staff_event_counts = {
+                    (int(row["staff_id"]), row["level_code"]): int(row["event_count"])
+                    for row in staff_event_rows
+                }
+
+            data = []
+            for person in list(students) + list(staff):
+                statuses = {}
+                person_id = int(person["id"])
+                for level in ("REGIONAL", "STATE"):
+                    if person["kind"] == "STUDENT":
+                        charge = f"STUDENT_{level}"
+                        marker = f"PERSON_PAYMENT|STUDENT|{person_id}|{level}"
+                        fee = fee_rates.get(charge, 0)
+                        paid = paid_by_marker.get((marker, level), 0)
+                        statuses[level] = "Paid" if fee > 0 and paid >= fee else "Unpaid"
+                    else:
+                        marker = f"PERSON_PAYMENT|STAFF|{person_id}|{level}"
+                        if staff_event_counts.get((person_id, level), 0) == 0:
+                            statuses[level] = "No Event"
+                        else:
+                            fee = fee_rates.get("FACULTY_EVENT", 0)
+                            paid = paid_by_marker.get((marker, level), 0)
+                            statuses[level] = "Paid" if fee > 0 and paid >= fee else "Unpaid"
+                data.append((
+                    person["person_code"] or "—",
+                    person["full_name"],
+                    person["gender"] or "—",
+                    person["date_of_birth"] or "—",
+                    person["branch"] or "—",
+                    person["mobile"] or "—",
+                    room_text,
+                    statuses["REGIONAL"],
+                    statuses["STATE"],
+                ))
+            self.signals.finished.emit(data)
+        except Exception as exc:
+            self.signals.failed.emit(str(exc))
+
+
+class CollegeParticipantsDialog(QDialog):
+    """Searchable combined student and participating-faculty roster."""
+
+    HEADERS = (
+        "PIN / CFMS ID", "Name", "Gender", "Date of Birth", "Year / Branch",
+        "Mobile", "Room Numbers", "Regional Payment", "State Payment",
+    )
+
+    def __init__(self, parent: QWidget, college_id: int, college_label: str) -> None:
+        super().__init__(parent)
+        self.college_id = college_id
+        self.college_label = college_label
+        self.all_rows: list[tuple[str, ...]] = []
+        self.thread_pool = QThreadPool.globalInstance()
+        self.setWindowTitle(f"Participants · {college_label}")
+        self.resize(1420, 820)
+        self.setMinimumSize(900, 580)
+
+        layout = QVBoxLayout(self)
+        heading = QLabel(college_label)
+        heading.setObjectName("sectionTitle")
+        layout.addWidget(heading)
+        toolbar = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search ID, name, gender, DOB, branch, mobile, room or payment…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._apply_filter)
+        toolbar.addWidget(self.search, 1)
+        self.export_button = QPushButton("Export Excel")
+        self.export_button.clicked.connect(self.export_excel)
+        toolbar.addWidget(self.export_button)
+        self.count_label = QLabel("Loading participants…")
+        toolbar.addWidget(self.count_label)
+        layout.addLayout(toolbar)
+
+        self.table = QTableWidget(0, len(self.HEADERS))
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.table, 1)
+        self.status_label = QLabel("Loading data from the existing IPSGM database…")
+        layout.addWidget(self.status_label)
+
+        worker = _ParticipantLoadWorker(college_id)
+        worker.signals.finished.connect(self._on_loaded)
+        worker.signals.failed.connect(self._on_failed)
+        self._worker = worker
+        self.thread_pool.start(worker)
+
+    def _on_loaded(self, rows: list[tuple[str, ...]]) -> None:
+        self.all_rows = rows
+        self._apply_filter()
+        self.status_label.setText("Participant data loaded.")
+
+    def _on_failed(self, message: str) -> None:
+        self.status_label.setText("Could not load participant data.")
+        QMessageBox.critical(self, "Participant list failed", message)
+
+    def _apply_filter(self, _query: str = "") -> None:
+        query = self.search.text().strip().casefold()
+        visible = [
+            row for row in self.all_rows
+            if not query or query in " ".join(str(value) for value in row).casefold()
+        ]
+        self.table.setUpdatesEnabled(False)
+        self.table.setRowCount(len(visible))
+        for row_index, values in enumerate(visible):
+            for column, value in enumerate(values):
+                self.table.setItem(row_index, column, QTableWidgetItem(str(value)))
+        self.table.setUpdatesEnabled(True)
+        self.count_label.setText(f"{len(visible)} shown · {len(self.all_rows)} total")
+
+    def export_excel(self) -> None:
+        if not self.table.rowCount():
+            QMessageBox.information(self, "Nothing to export", "There are no visible participant rows.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export college participants", "college-participants.xlsx",
+            "Excel workbook (*.xlsx)",
         )
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
+        try:
+            from openpyxl import Workbook
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Participants"
+            sheet.append(list(self.HEADERS))
+            for row_index in range(self.table.rowCount()):
+                sheet.append([
+                    self.table.item(row_index, column).text()
+                    if self.table.item(row_index, column) else ""
+                    for column in range(self.table.columnCount())
+                ])
+            sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
+            for cells in sheet.columns:
+                letter = cells[0].column_letter
+                width = max((len(str(cell.value or "")) for cell in cells), default=10)
+                sheet.column_dimensions[letter].width = min(36, max(12, width + 2))
+            workbook.save(path)
+            QMessageBox.information(
+                self, "Export complete",
+                f"Exported {self.table.rowCount()} visible participant rows.",
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Excel export failed", str(exc))
 
 
 def create_application() -> QApplication:
