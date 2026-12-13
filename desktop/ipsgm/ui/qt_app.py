@@ -141,7 +141,7 @@ class IPSGMQtApplication(QMainWindow):
         for label in (
             "Import Data", "Student Management", "Chest Number Allocator",
             "Staff Management", "Money Calculator", "Room Allocation",
-            "Points Entry", "Fee Collection & Receipts", "Imported Event Choices", "Database Backup & Restore",
+            "Points Entry", "Fee Collection & Receipts", "Imported Event Choices", "Database Backup & Restore", "Clear All Data",
         ):
             button = QPushButton(label)
             button.setObjectName("navButton")
@@ -153,7 +153,7 @@ class IPSGMQtApplication(QMainWindow):
                 else "Allocate unique random chest numbers to approved, paid athletics participants." if label == "Chest Number Allocator"
                 else "This workflow is being migrated from the legacy desktop UI."
             )
-            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator", "Room Allocation", "Points Entry", "Fee Collection & Receipts", "Imported Event Choices", "Database Backup & Restore"})
+            button.setEnabled(label in {"Import Data", "Student Management", "Staff Management", "Chest Number Allocator", "Money Calculator", "Room Allocation", "Points Entry", "Fee Collection & Receipts", "Imported Event Choices", "Database Backup & Restore", "Clear All Data"})
             if label == "Import Data":
                 button.clicked.connect(self.open_import_center)
             elif label == "Student Management":
@@ -174,6 +174,8 @@ class IPSGMQtApplication(QMainWindow):
                 button.clicked.connect(self.open_event_preferences)
             elif label == "Database Backup & Restore":
                 button.clicked.connect(self.open_database_backup)
+            elif label == "Clear All Data":
+                button.clicked.connect(self.clear_all_data)
             side_layout.addWidget(button)
         side_layout.addStretch(1)
         offline = QLabel("OFFLINE DESKTOP\nSQLite · Local data")
@@ -392,6 +394,52 @@ class IPSGMQtApplication(QMainWindow):
             lambda _result, d=dialog: self.points_entry_dialogs.remove(d)
             if d in self.points_entry_dialogs else None
         )
+
+    def clear_all_data(self) -> None:
+        first = QMessageBox.warning(
+            self, "Clear all application data",
+            "This permanently deletes colleges, students, staff, event assignments, chest numbers, "
+            "payments, rooms, and results. The official event catalogue and fee rules remain. "
+            "Create a database backup first if you may need this data. Continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if first != QMessageBox.StandardButton.Yes:
+            return
+        second = QMessageBox.critical(
+            self, "Confirm permanent deletion",
+            "There is no undo. Delete ALL operational records now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if second != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                connection.execute("PRAGMA foreign_keys=OFF")
+                tables = [
+                    row["name"] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                        "AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                ]
+                preserved = {
+                    "schema_migrations", "competition_levels", "events",
+                    "event_participation_limits", "college_category_limits", "fee_rules",
+                }
+                for table in tables:
+                    if table not in preserved:
+                        safe_name = table.replace('"', '""')
+                        connection.execute(f'DELETE FROM "{safe_name}"')
+                connection.execute("PRAGMA foreign_keys=ON")
+            self.refresh_dashboard()
+            QMessageBox.information(
+                self, "Data cleared",
+                "All operational data has been cleared. The event catalogue and fee rules were preserved.",
+                parent=self,
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Clear data failed", str(exc), parent=self)
 
     def open_payment_management(self) -> None:
         dialog = QtPaymentManagementDialog(self)
