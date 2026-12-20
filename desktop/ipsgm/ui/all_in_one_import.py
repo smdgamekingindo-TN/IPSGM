@@ -329,8 +329,17 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
             for sheet in candidates
         }
-        if candidate_names and candidate_names.issubset(official_names):
-            self._show_official_workbook_preview(candidates)
+        # College Details is a key/value metadata sheet, not a participant
+        # table. It is read separately by _read_workbook_college_details and
+        # must not force official workbooks into AI/manual mapping.
+        metadata_names = {"college details", "college detail", "institution details"}
+        participant_sheets = [
+            sheet for sheet in candidates
+            if " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
+            in official_names
+        ]
+        if participant_sheets and candidate_names.issubset(official_names | metadata_names):
+            self._show_official_workbook_preview(participant_sheets)
             return
 
         settings = load_ai_settings()
