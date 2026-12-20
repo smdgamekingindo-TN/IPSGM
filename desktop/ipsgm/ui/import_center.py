@@ -84,11 +84,10 @@ class ImportCenterWindow(ctk.CTkToplevel):
         # gender-specific choices before opening the corresponding importer.
         self.workflow_frame = ctk.CTkFrame(content, fg_color="transparent")
         self.workflow_frame.pack(fill="x", padx=24, pady=(0, 12))
-        self.workflow_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        self.workflow_frame.grid_columnconfigure((0, 1, 2), weight=1)
         workflows = (
             ("Students", "Import student records", self.show_student_choices),
             ("Staff", "Import staff records", self.show_staff_choices),
-            ("Points", "Import event scores", lambda: self.open_dataset_import("points")),
             ("Rooms", "Import room capacity and allocation", lambda: self.open_dataset_import("rooms")),
         )
         for column, (label, description, command) in enumerate(workflows):
