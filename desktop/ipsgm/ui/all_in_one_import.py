@@ -312,13 +312,28 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             }
             self._show_analysis([(selected_sheet, analysis)], [])
             return
-        settings = load_ai_settings()
-        if not settings.get("enabled", True):
-            messagebox.showwarning("AI disabled", "Enable AI-assisted mapping in AI Assistant Settings first.", parent=self)
-            return
         candidates = [sheet for sheet in self.result["sheets"] if sheet.get("source_columns")]
         if not candidates:
             messagebox.showwarning("No data tables", "No worksheets with usable table headers were detected.", parent=self)
+            return
+
+        # Official college workbooks have known sheet names and fixed columns.
+        # They must not be sent through AI or the generic manual-mapping screen.
+        official_names = {
+            "games boys", "games girls", "athletics boys", "athletics girls",
+            "cricket boys", "staff men", "staff women",
+        }
+        candidate_names = {
+            " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
+            for sheet in candidates
+        }
+        if candidate_names and candidate_names.issubset(official_names):
+            self._show_official_workbook_preview(candidates)
+            return
+
+        settings = load_ai_settings()
+        if not settings.get("enabled", True):
+            messagebox.showwarning("AI disabled", "Enable AI-assisted mapping in AI Assistant Settings first.", parent=self)
             return
         self.analyze_button.configure(state="disabled")
         self.import_button.configure(state="disabled")
@@ -347,6 +362,141 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _official_form_mapping(sheet, dataset_type):
+        """Return deterministic mappings for the official IPSGM college templates."""
+        columns = sheet.get("source_columns", [])
+        normalized = {
+            int(column["index"]): " ".join(
+                str(column.get("header") or "").casefold().replace(".", " ").split()
+            )
+            for column in columns
+        }
+        mappings = []
+        if dataset_type == "students":
+            name_index = next((i for i, label in normalized.items()
+                               if "name" in label and ("participant" in label or label == "name")), None)
+            pin_index = next((i for i, label in normalized.items()
+                              if label in {"pin", "pin no", "pin number"}), None)
+            if name_index is None or pin_index is None:
+                return []
+            mappings = [
+                {"index": name_index, "target_field": "participant_name"},
+                {"index": pin_index, "target_field": "pin_number"},
+            ]
+        else:
+            for index, label in normalized.items():
+                if label in {"name", "staff name", "full name"}:
+                    mappings.append({"index": index, "target_field": "full_name"})
+                elif label in {"cfms id", "staff code", "employee id"}:
+                    mappings.append({"index": index, "target_field": "staff_code"})
+                elif label in {"college code", "institution code"}:
+                    mappings.append({"index": index, "target_field": "college_code"})
+                elif label in {"college name", "institution name", "polytechnic name"}:
+                    mappings.append({"index": index, "target_field": "college_name"})
+            required = {"full_name", "staff_code"}
+            if not required.issubset({item["target_field"] for item in mappings}):
+                return []
+        return mappings
+
+    def _show_official_workbook_preview(self, sheets):
+        """Show a real row preview for all known sheets in an official college workbook."""
+        self.sheet_results = []
+        self.include_vars = {}
+        for child in self.review.winfo_children():
+            child.destroy()
+
+        summary = ctk.CTkFrame(self.review, corner_radius=10)
+        summary.pack(fill="x", padx=10, pady=10)
+        ctk.CTkLabel(
+            summary, text="Official IPSGM workbook detected",
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).pack(anchor="w", padx=14, pady=(12, 3))
+        details = self.workbook_default_college or {}
+        college_text = (
+            f"{details.get('code', '')} · {details.get('name', '')}"
+            if details else "College details not detected"
+        )
+        ctk.CTkLabel(
+            summary,
+            text=f"College: {college_text}. Fixed IPSGM columns are used automatically; no mapping or AI is required.",
+            wraplength=1000, justify="left",
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+
+        total_records = 0
+        for sheet in sheets:
+            title = " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
+            dataset_type = "staff" if title.startswith("staff ") else "students"
+            mappings = self._official_form_mapping(sheet, dataset_type)
+            if not mappings:
+                ctk.CTkLabel(
+                    self.review, text=f"{sheet['sheet']}: required fixed columns were not detected; not selected.",
+                    text_color=("#A33B3B", "#FCA5A5"),
+                ).pack(anchor="w", padx=14, pady=4)
+                continue
+            item = {
+                "sheet": sheet, "dataset_type": dataset_type, "mappings": mappings,
+                "confidence": 1.0, "fixed_template": True,
+                "reason": "Official IPSGM form; columns detected from the form headers.",
+            }
+            records = self._mapped_records(item)
+            item["preview_records"] = records
+            if not records:
+                ctk.CTkLabel(
+                    self.review, text=f"{sheet['sheet']}: no valid participant rows found.",
+                    text_color=("#A33B3B", "#FCA5A5"),
+                ).pack(anchor="w", padx=14, pady=4)
+                continue
+            self.sheet_results.append(item)
+            self.include_vars[sheet["sheet"]] = tk.BooleanVar(value=True)
+            total_records += len(records)
+
+            card = ctk.CTkFrame(self.review, corner_radius=10)
+            card.pack(fill="x", padx=10, pady=6)
+            top = ctk.CTkFrame(card, fg_color="transparent")
+            top.pack(fill="x", padx=10, pady=(8, 2))
+            ctk.CTkCheckBox(
+                top, text=f"{sheet['sheet']} · {len(records)} rows",
+                variable=self.include_vars[sheet["sheet"]],
+                command=self._refresh_import_button,
+                font=ctk.CTkFont(size=14, weight="bold"),
+            ).pack(side="left")
+            marked = sum(
+                bool(record.get("sports") or record.get("games"))
+                for record in records
+            )
+            ctk.CTkLabel(
+                top, text=f"{marked} with event selections",
+                text_color=("gray35", "gray70"),
+            ).pack(side="right", padx=8)
+
+            columns = ("identifier", "name", "gender", "events")
+            table = ttk.Treeview(card, columns=columns, show="headings", height=min(7, len(records)))
+            labels = {
+                "identifier": ("CFMS ID" if dataset_type == "staff" else "PIN", 145),
+                "name": ("Name", 210), "gender": ("Gender", 85), "events": ("Selected events", 520),
+            }
+            for key, (label, width) in labels.items():
+                table.heading(key, text=label)
+                table.column(key, width=width, minwidth=70, anchor="w")
+            for record in records[:7]:
+                events = "; ".join(filter(None, (
+                    str(record.get("sports") or ""), str(record.get("games") or "")
+                )))
+                table.insert("", "end", values=(
+                    record.get("staff_code") or record.get("pin_number") or "—",
+                    record.get("full_name") or record.get("participant_name") or "—",
+                    record.get("gender") or "—",
+                    events or ("Cricket roster" if "cricket" in title else "No event marks"),
+                ))
+            table.pack(fill="x", padx=10, pady=(2, 10))
+
+        self.status.configure(
+            text=f"Preview ready: {len(self.sheet_results)} sheets, {total_records} source rows. "
+                 "Repeated student PINs across different event forms are expected; their event choices are merged."
+        )
+        self.import_button.configure(state="normal" if self.sheet_results else "disabled")
 
     def _show_fixed_form_preview(self, sheet):
         """Preview one of the official IPSGM entry forms using its fixed columns."""
@@ -775,7 +925,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 kind = item["dataset_type"]
                 if kind == "unknown":
                     continue
-                if not self.form_profile:
+                if not self.form_profile and not item.get("fixed_template"):
                     mapping_vars = item.get("_mapping_vars", {})
                     allowed_fields = {
                         "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
@@ -835,10 +985,21 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 f"{exc}\n\nCompleted sheets before this error:\n{summary or 'None'}",
                 parent=self)
             return
-        summary = "\n".join(
-            f"{name} [{kind}]: imported {result.get('imported', result.get('inserted', 0))}, "
-            f"skipped {result.get('skipped', result.get('duplicates', 0))}"
-            for name, kind, result in outcomes)
+        summary_lines = []
+        for name, kind, result in outcomes:
+            if kind == "students":
+                summary_lines.append(
+                    f"{name} [students]: {result.get('inserted', 0)} new participants, "
+                    f"{result.get('updated_existing', 0)} existing participants updated with event choices, "
+                    f"{result.get('duplicate_in_sheet', 0)} duplicate rows in this sheet, "
+                    f"{result.get('invalid', 0)} invalid rows"
+                )
+            else:
+                summary_lines.append(
+                    f"{name} [{kind}]: imported {result.get('imported', result.get('inserted', 0))}, "
+                    f"skipped {result.get('skipped', result.get('duplicates', 0))}"
+                )
+        summary = "\n".join(summary_lines)
         messagebox.showinfo("All-in-one import completed", summary or "No records were imported.", parent=self)
         self.import_button.configure(state="disabled")
 
@@ -930,8 +1091,19 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     college_id=college_id, source_file=Path(self.path).name,
                     source_sheet=item["sheet"]["sheet"], records=group,
                     invalid_count=invalid_by_college.get(college_id, 0)))
+        duplicate_rows = [
+            duplicate for result in results for duplicate in result.get("duplicates", [])
+        ]
         return {
             "inserted": sum(result["inserted"] for result in results),
-            "duplicates": sum(len(result["duplicates"]) for result in results),
+            "duplicates": len(duplicate_rows),
+            "updated_existing": sum(
+                1 for duplicate in duplicate_rows
+                if duplicate.get("reason") == "already_registered"
+            ),
+            "duplicate_in_sheet": sum(
+                1 for duplicate in duplicate_rows
+                if duplicate.get("reason") == "duplicate_in_workbook"
+            ),
             "invalid": validation["summary"]["invalid"],
         }
