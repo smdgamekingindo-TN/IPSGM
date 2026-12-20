@@ -49,9 +49,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.sheet_results = []
         self.include_vars = {}
         profile_labels = {
-            "games_boys": "Games · Boys", "games_girls": "Games · Girls",
-            "athletics_boys": "Athletics · Boys", "athletics_girls": "Athletics · Girls",
-            "cricket_boys": "Cricket · Boys", "staff_men": "Staff · Men",
+            "games_boys": "Games + Athletics · Boys", "games_girls": "Games + Athletics · Girls",
+            "staff_men": "Staff · Men",
             "staff_women": "Staff · Women", "college": "Colleges", "room": "Rooms",
         }
         self.form_label = profile_labels.get(form_profile)
@@ -79,7 +78,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         intro = (
             f"Choose the {self.form_label or DATASET_LABELS[expected_dataset]} worksheet. Its official IPSGM columns are detected automatically; review the actual participant rows and event selections before importing."
             if form_profile else
-            "Choose one workbook containing official IPSGM worksheets. Known student and staff forms are detected automatically and shown as participant tables before import."
+            "Choose one workbook containing official IPSGM worksheets. Combined Games + Athletics forms for boys and girls, plus staff sheets, are detected automatically and reviewed together before import."
             if not expected_dataset else
             f"Choose the {DATASET_LABELS[expected_dataset]} worksheet and review the detected records before importing."
         )
@@ -323,8 +322,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         # Official college workbooks have known sheet names and fixed columns.
         # They must not be sent through AI or the generic manual-mapping screen.
         official_names = {
-            "games boys", "games girls", "athletics boys", "athletics girls",
-            "cricket boys", "staff men", "staff women",
+            "games boys", "games girls", "staff men", "staff women",
         }
         candidate_names = {
             " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
@@ -905,10 +903,6 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         form_title = str(item["sheet"].get("form_title") or "").casefold()
         sheet_title = str(item["sheet"].get("sheet") or "").casefold()
         file_title = Path(self.path).stem.casefold() if self.path else ""
-        is_cricket_roster = dataset_type == "students" and any(
-            "cricket" in value for value in (form_title, sheet_title, file_title)
-        )
-
         records = []
         for row in item["sheet"].get("source_rows", []):
             record = {}
@@ -920,9 +914,6 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for index, event_names in event_indexes.items():
                 if index < len(row) and self._is_selected_event_cell(row[index]):
                     selected_events.extend(event_names)
-
-            if is_cricket_roster and record.get("participant_name") and record.get("pin_number"):
-                selected_events.append("Cricket")
 
             if selected_events:
                 selected_events = list(dict.fromkeys(selected_events))
