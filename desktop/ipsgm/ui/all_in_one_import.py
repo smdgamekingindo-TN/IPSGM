@@ -37,11 +37,12 @@ IMPORT_ORDER = {"colleges": 0, "students": 1, "staff": 2, "rooms": 3, "points": 
 class AllInOneWorkbookWindow(ctk.CTkToplevel):
     """AI-assisted multi-sheet workbook classification, mapping, review and import."""
 
-    def __init__(self, master, handlers, expected_dataset=None, form_profile=None):
+    def __init__(self, master, handlers, expected_dataset=None, form_profile=None, gender_profile=None):
         super().__init__(master)
         self.handlers = handlers
         self.expected_dataset = expected_dataset
         self.form_profile = form_profile
+        self.gender_profile = gender_profile
         self.master_app = handlers.master_app
         self.result = None
         self.path = None
@@ -715,6 +716,26 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         for child in self.review.winfo_children():
             child.destroy()
 
+        if self.expected_dataset == "staff" and self.gender_profile:
+            college_card = ctk.CTkFrame(self.review, corner_radius=10)
+            college_card.pack(fill="x", padx=10, pady=(8, 4))
+            ctk.CTkLabel(
+                college_card, text=f"Staff import · {self.gender_profile} · College details",
+                font=ctk.CTkFont(size=16, weight="bold"),
+            ).grid(row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(10, 6))
+            ctk.CTkLabel(college_card, text="College Name").grid(row=1, column=0, sticky="w", padx=12, pady=(0, 4))
+            ctk.CTkLabel(college_card, text="College Code").grid(row=1, column=1, sticky="w", padx=12, pady=(0, 4))
+            self.import_college_name_entry = ctk.CTkEntry(college_card, width=360, placeholder_text="Enter college name")
+            self.import_college_name_entry.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 10))
+            self.import_college_code_entry = ctk.CTkEntry(college_card, width=160, placeholder_text="e.g. 010")
+            self.import_college_code_entry.grid(row=2, column=1, sticky="w", padx=12, pady=(0, 10))
+            details = self.workbook_default_college or {}
+            if details.get("name"):
+                self.import_college_name_entry.insert(0, details["name"])
+            if details.get("code"):
+                self.import_college_code_entry.insert(0, str(details["code"]))
+            college_card.grid_columnconfigure(0, weight=1)
+
         for sheet, analysis in analyzed:
             item = {"sheet": sheet, **analysis}
             if self.expected_dataset:
@@ -1000,9 +1021,21 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 elif dataset_type == "staff":
                     record["games"] = "; ".join(selected_events)
 
+            # Dedicated gender workflows define the selected gender. Reject rows
+            # explicitly labelled for the opposite group instead of importing them.
+            if dataset_type == "staff" and self.gender_profile:
+                selected_gender = str(self.gender_profile).strip().casefold()
+                raw_gender = str(record.get("gender") or "").strip().casefold()
+                expected = "male" if selected_gender in {"male", "men"} else "female"
+                if raw_gender:
+                    normalized_raw = {"m": "male", "men": "male", "male": "male", "f": "female", "women": "female", "female": "female"}.get(raw_gender, raw_gender)
+                    if normalized_raw != expected:
+                        raise ValueError(f"Worksheet '{item['sheet']['sheet']}' contains a {raw_gender} row in the {expected.title()} import.")
+                record["gender"] = "Male" if expected == "male" else "Female"
+
             # Separate Boys/Girls college forms often omit a Gender column.
             if dataset_type in {"students", "staff"} and not record.get("gender"):
-                source_title = " ".join((sheet_title, form_title, file_title, self.form_profile or ""))
+                source_title = " ".join((sheet_title, form_title, file_title, self.form_profile or "", self.gender_profile or ""))
                 # Check female labels first: "women" contains the substring "men".
                 if any(token in source_title for token in ("girls", "girl", "women", "female")):
                     record["gender"] = "Female"
@@ -1201,6 +1234,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         details = self.workbook_default_college or {}
+        if self.expected_dataset == "staff" and self.gender_profile:
+            college_name = self.import_college_name_entry.get().strip()
+            college_code = self.import_college_code_entry.get().strip()
+            if not college_name or not college_code:
+                raise ValueError("College Name and College Code are required before importing staff.")
+            details = {"name": college_name, "code": college_code}
+            default_code = college_code
         with get_connection() as connection:
             for row_number, record in enumerate(records, start=2):
                 code = record.get("college_code") or default_code
