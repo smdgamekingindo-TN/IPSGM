@@ -492,9 +492,17 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 ))
             table.pack(fill="x", padx=10, pady=(2, 10))
 
+        conflicts = self._find_workbook_identity_conflicts(self.sheet_results)
+        if conflicts:
+            ctk.CTkLabel(
+                self.review,
+                text=f"WARNING: {len(conflicts)} PIN identity conflicts found. The same PIN is assigned to different participants or genders. Import will be blocked until you uncheck conflicting sheets or correct the Excel data.",
+                text_color=("#B42318", "#FCA5A5"),
+                wraplength=1000, justify="left",
+            ).pack(fill="x", padx=14, pady=(4, 10))
         self.status.configure(
             text=f"Preview ready: {len(self.sheet_results)} sheets, {total_records} source rows. "
-                 "Repeated student PINs across different event forms are expected; their event choices are merged."
+                 "Repeated PINs for the same participant across event forms are merged; conflicting identities are never merged."
         )
         self.import_button.configure(state="normal" if self.sheet_results else "disabled")
 
