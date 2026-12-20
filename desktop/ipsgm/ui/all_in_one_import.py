@@ -483,7 +483,14 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             ).pack(side="right", padx=8)
 
             columns = ("identifier", "name", "gender", "events")
-            table = ttk.Treeview(card, columns=columns, show="headings", height=min(7, len(records)))
+            table_frame = ctk.CTkFrame(card, fg_color="transparent")
+            table_frame.pack(fill="x", padx=10, pady=(2, 10))
+            table_frame.grid_columnconfigure(0, weight=1)
+            table_frame.grid_rowconfigure(0, weight=1)
+            table = ttk.Treeview(
+                table_frame, columns=columns, show="headings",
+                height=min(9, max(4, len(records))),
+            )
             labels = {
                 "identifier": ("CFMS ID" if dataset_type == "staff" else "PIN", 145),
                 "name": ("Name", 210), "gender": ("Gender", 85), "events": ("Selected events", 520),
@@ -491,7 +498,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for key, (label, width) in labels.items():
                 table.heading(key, text=label)
                 table.column(key, width=width, minwidth=70, anchor="w")
-            for record in records[:7]:
+            vertical = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
+            horizontal = ttk.Scrollbar(table_frame, orient="horizontal", command=table.xview)
+            table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+            table.grid(row=0, column=0, sticky="nsew")
+            vertical.grid(row=0, column=1, sticky="ns")
+            horizontal.grid(row=1, column=0, sticky="ew")
+            for record in records:
                 events = "; ".join(filter(None, (
                     str(record.get("sports") or ""), str(record.get("games") or "")
                 )))
@@ -501,7 +514,6 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     record.get("gender") or "—",
                     events or ("Cricket roster" if "cricket" in title else "No event marks"),
                 ))
-            table.pack(fill="x", padx=10, pady=(2, 10))
 
         conflicts = self._find_workbook_identity_conflicts(self.sheet_results)
         if conflicts:
