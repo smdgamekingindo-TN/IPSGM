@@ -331,15 +331,36 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             for sheet in candidates
         }
         # College Details is a key/value metadata sheet, not a participant
-        # table. It is read separately by _read_workbook_college_details and
-        # must not force official workbooks into AI/manual mapping.
+        # table. It is read separately by _read_workbook_college_details.
         metadata_names = {"college details", "college detail", "institution details"}
-        participant_sheets = [
-            sheet for sheet in candidates
-            if " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
-            in official_names
-        ]
-        if participant_sheets and candidate_names.issubset(official_names | metadata_names):
+
+        def is_official_participant_form(sheet):
+            name = " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
+            if name in official_names:
+                return True
+            title = str(sheet.get("form_title") or "").casefold()
+            headers = {
+                " ".join(str(column.get("header") or "").casefold().replace(".", " ").split())
+                for column in sheet.get("source_columns", [])
+            }
+            # The revised 2026-27 form combines Games and Athletics on one
+            # worksheet, usually named Sheet1 rather than Games Boys/Girls.
+            # Identify it by its printed form title and participant columns,
+            # not by the arbitrary worksheet name.
+            return (
+                "detailed entry form" in title
+                and ("games" in title or "athletics" in title)
+                and any("participant" in header and "name" in header for header in headers)
+                and any(header in {"pin", "pin no", "pin number"} for header in headers)
+            )
+
+        participant_sheets = [sheet for sheet in candidates if is_official_participant_form(sheet)]
+        if participant_sheets and candidate_names.issubset(
+            official_names | metadata_names | {
+                " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
+                for sheet in participant_sheets
+            }
+        ):
             self._show_official_workbook_preview(participant_sheets)
             return
 
@@ -439,7 +460,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         total_records = 0
         for sheet in sheets:
             title = " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
-            dataset_type = "staff" if title.startswith("staff ") else "students"
+            form_title = str(sheet.get("form_title") or "").casefold()
+            dataset_type = "staff" if title.startswith("staff ") or "staff" in form_title else "students"
             mappings = self._official_form_mapping(sheet, dataset_type)
             if not mappings:
                 ctk.CTkLabel(
