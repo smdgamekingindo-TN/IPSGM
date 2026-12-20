@@ -552,6 +552,25 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         )
         self.import_button.configure(state="normal" if self.sheet_results else "disabled")
 
+    @staticmethod
+    def _read_form_college_details(path, sheet_name):
+        """Read the college name and code entered in the merged A5:AC5 form field."""
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            if sheet_name not in workbook.sheetnames:
+                return {"name": "", "code": ""}
+            raw_value = workbook[sheet_name]["A5"].value
+        finally:
+            workbook.close()
+
+        value = " ".join(str(raw_value or "").split())
+        if ":" in value:
+            value = value.split(":", 1)[1].strip()
+        if "&" not in value:
+            return {"name": "", "code": ""}
+        name, code = value.rsplit("&", 1)
+        return {"name": name.strip(), "code": code.strip()}
+
     def _show_fixed_form_preview(self, sheet):
         """Preview the official combined Games + Athletics form for one gender."""
         form_title = " ".join(str(sheet.get("form_title") or "").casefold().split())
@@ -629,6 +648,32 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                  "Event selections are read from the form's own event columns. No mapping or AI is used.",
             wraplength=900, justify="left",
         ).pack(anchor="w", padx=14, pady=(0, 10))
+
+        # Row 5 is a merged field containing:
+        # NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic & 010
+        college_details = self._read_form_college_details(self.path, sheet["sheet"])
+        college_frame = ctk.CTkFrame(summary, fg_color="transparent")
+        college_frame.pack(fill="x", padx=12, pady=(0, 12))
+        ctk.CTkLabel(
+            college_frame, text="College Name", font=ctk.CTkFont(weight="bold")
+        ).grid(row=0, column=0, sticky="w", padx=(0, 10), pady=(0, 4))
+        ctk.CTkLabel(
+            college_frame, text="College Code", font=ctk.CTkFont(weight="bold")
+        ).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=(0, 4))
+        self.form_college_name_entry = ctk.CTkEntry(
+            college_frame, width=360, placeholder_text="Enter college name"
+        )
+        self.form_college_name_entry.grid(row=1, column=0, sticky="ew", padx=(0, 10))
+        self.form_college_code_entry = ctk.CTkEntry(
+            college_frame, width=160, placeholder_text="e.g. 010"
+        )
+        self.form_college_code_entry.grid(row=1, column=1, sticky="w")
+        if college_details["name"]:
+            self.form_college_name_entry.insert(0, college_details["name"])
+        if college_details["code"]:
+            self.form_college_code_entry.insert(0, college_details["code"])
+        college_frame.grid_columnconfigure(0, weight=1)
+
         preview = ctk.CTkFrame(summary, fg_color="transparent")
         preview.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         table_frame = ctk.CTkFrame(preview)
@@ -1180,15 +1225,23 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         details = self.workbook_default_college or {}
+        if self.form_profile:
+            college_name = self.form_college_name_entry.get().strip()
+            college_code = self.form_college_code_entry.get().strip()
+            if not college_name or not college_code:
+                raise ValueError("College Name and College Code are required. Check the editable fields in the preview.")
+            # Keep the code as text so values such as 010 retain their leading zero.
+            details = {"name": college_name, "code": college_code}
+            default_code = college_code
         validator = ParticipantDataValidator()
         prepared = []
         with get_connection() as connection:
             for row_number, record in enumerate(records, start=2):
                 row = dict(record)
-                row_code = row.get("college_code") or default_code
+                row_code = row.get("college_code") or default_code or details.get("code")
                 row_name = row.get("college_name")
-                if not row_name and details and str(row_code or "").strip() == details["code"]:
-                    row_name = details["name"]
+                if not row_name and details and str(row_code or "").strip() == str(details.get("code") or "").strip():
+                    row_name = details.get("name")
                 college = self._college_for_reference(
                     connection, row_code, row_name,
                     create_if_missing=True, district=row.get("district") or details.get("district"))
