@@ -199,6 +199,32 @@ class ParticipantImportService:
 
                 existing = self.students.find_by_pin(college_id, pin)
                 if existing is not None:
+                    existing_name = " ".join(str(existing["participant_name"] or "").split()).casefold()
+                    existing_gender = str(existing["gender"] or "").strip().casefold()
+                    incoming_name = name.casefold()
+                    incoming_gender = str(record.get("gender") or "").strip().casefold()
+                    identity_mismatch = (
+                        existing_name != incoming_name
+                        or (
+                            existing_gender and incoming_gender
+                            and existing_gender != incoming_gender
+                        )
+                    )
+                    if identity_mismatch:
+                        # A PIN is the participant's identity key. Never attach
+                        # another person's events to an existing student when a
+                        # workbook reuses that PIN for a different name/gender.
+                        duplicates.append({
+                            "row": index,
+                            "pin_number": pin,
+                            "student_id": int(existing["id"]),
+                            "reason": "identity_conflict",
+                            "existing_name": existing["participant_name"],
+                            "incoming_name": name,
+                            "existing_gender": existing["gender"],
+                            "incoming_gender": record.get("gender"),
+                        })
+                        continue
                     duplicates.append({
                         "row": index,
                         "pin_number": pin,
