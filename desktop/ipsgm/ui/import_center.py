@@ -81,22 +81,57 @@ class ImportCenterWindow(ctk.CTkToplevel):
                      font=ctk.CTkFont(size=26, weight="bold")).pack(side="right")
         ctk.CTkLabel(
             content,
-            text="Import each data type from its own Excel file. Each option opens a separate file picker and validates only that data type.",
-            wraplength=700, justify="left",
-        ).pack(anchor="w", padx=24, pady=(0, 18))
+            text="Choose the exact college form you received. Every option opens a guided Excel workflow: choose workbook → select worksheet → map columns → review → import.",
+            wraplength=980, justify="left",
+        ).pack(anchor="w", padx=24, pady=(0, 16))
 
-        for title, description, kind in IMPORT_TYPES:
-            card = ctk.CTkFrame(content)
-            card.pack(fill="x", padx=24, pady=6)
-            ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
-            ctk.CTkLabel(card, text=description, text_color=("gray40", "gray70")).pack(anchor="w", padx=14, pady=(0, 10))
-            ctk.CTkButton(card, text=f"Choose {title} Excel file", width=190, command=lambda selected=kind: self.choose_file(selected)).pack(anchor="e", padx=14, pady=(0, 12))
+        self._section(content, "STUDENT ENTRY FORMS", "Participant lists and event selections")
+        student_forms = (
+            ("Games · Boys", "games_boys", "Games form for boys"),
+            ("Games · Girls", "games_girls", "Games form for girls"),
+            ("Athletics · Boys", "athletics_boys", "Athletics form for boys"),
+            ("Athletics · Girls", "athletics_girls", "Athletics form for girls"),
+            ("Cricket · Boys", "cricket_boys", "Cricket roster for boys"),
+        )
+        self._form_grid(content, student_forms, "student")
+
+        self._section(content, "STAFF ENTRY FORMS", "Faculty and officiating staff")
+        staff_forms = (
+            ("Staff · Men", "staff_men", "Staff form for men"),
+            ("Staff · Women", "staff_women", "Staff form for women"),
+        )
+        self._form_grid(content, staff_forms, "staff")
+
+        self._section(content, "MASTER DATA & ACCOMMODATION", "Setup data used by participant registration and room allocation")
+        self._form_grid(content, (
+            ("Colleges", "college", "Import college codes, names and contact details"),
+            ("Rooms", "room", "Import room numbers and capacities, then allocate participants"),
+        ), "other")
 
         ctk.CTkLabel(
             content,
-            text="Choose the data category you want to import. Each category uses its own Excel file and validation workflow.",
-            wraplength=700, justify="left", text_color=("gray40", "gray70"),
-        ).pack(anchor="w", padx=24, pady=14)
+            text="Event cells marked ✓ / ✔ / ☑ are detected automatically. You can still correct column mappings and review every row before confirming the import.",
+            wraplength=980, justify="left", text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=24, pady=18)
+
+    def _section(self, parent, title, subtitle):
+        section = ctk.CTkFrame(parent, fg_color="transparent")
+        section.pack(fill="x", padx=24, pady=(8, 2))
+        ctk.CTkLabel(section, text=title, font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w")
+        ctk.CTkLabel(section, text=subtitle, text_color=("gray40", "gray70")).pack(anchor="w", pady=(1, 4))
+
+    def _form_grid(self, parent, options, category):
+        grid = ctk.CTkFrame(parent, fg_color="transparent")
+        grid.pack(fill="x", padx=24, pady=(2, 8))
+        grid.grid_columnconfigure((0, 1, 2), weight=1)
+        for index, (label, profile, description) in enumerate(options):
+            card = ctk.CTkFrame(grid, corner_radius=12, border_width=1, border_color=("#D8DEE9", "#374151"))
+            card.grid(row=index // 3, column=index % 3, sticky="nsew", padx=5, pady=5)
+            ctk.CTkLabel(card, text=label, font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=13, pady=(12, 2))
+            ctk.CTkLabel(card, text=description, wraplength=260, justify="left",
+                         text_color=("gray40", "gray70")).pack(anchor="w", padx=13, pady=(0, 10))
+            ctk.CTkButton(card, text="Start import", height=34,
+                          command=lambda p=profile, c=category: self.choose_file(c, p)).pack(anchor="w", padx=13, pady=(0, 12))
 
 
     def close(self):
@@ -109,7 +144,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
             fit_window(self.master_app, maximize=True)
             self.master_app.refresh_colleges()
 
-    def choose_file(self, kind: str):
+    def choose_file(self, kind: str, form_profile=None):
         if kind == "room":
             mixed = messagebox.askyesno(
                 "Room allocation mode",
@@ -133,12 +168,19 @@ class ImportCenterWindow(ctk.CTkToplevel):
             "student": "students",
             "staff": "staff",
             "room": "rooms",
+            "other": "colleges",
         }.get(kind)
         if not expected:
             messagebox.showerror("Import type error", "Unsupported import type.", parent=self)
             return
+        if form_profile and form_profile.startswith("staff_"):
+            expected = "staff"
+        elif form_profile and form_profile not in {"college", "room"}:
+            expected = "students"
+        elif form_profile == "room":
+            expected = "rooms"
         self.all_in_one_window = AllInOneWorkbookWindow(
-            self, handlers=self, expected_dataset=expected)
+            self, handlers=self, expected_dataset=expected, form_profile=form_profile)
 
     def _import_colleges(self, records):
         service = CollegeService()
