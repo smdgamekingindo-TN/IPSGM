@@ -991,6 +991,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 summary_lines.append(
                     f"{name} [students]: {result.get('inserted', 0)} new participants, "
                     f"{result.get('updated_existing', 0)} existing participants updated with event choices, "
+                    f"{result.get('identity_conflicts', 0)} PIN/name/gender conflicts (not merged), "
                     f"{result.get('duplicate_in_sheet', 0)} duplicate rows in this sheet, "
                     f"{result.get('invalid', 0)} invalid rows"
                 )
@@ -1100,6 +1101,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             "updated_existing": sum(
                 1 for duplicate in duplicate_rows
                 if duplicate.get("reason") == "already_registered"
+            ),
+            "identity_conflicts": sum(
+                1 for duplicate in duplicate_rows
+                if duplicate.get("reason") == "identity_conflict"
             ),
             "duplicate_in_sheet": sum(
                 1 for duplicate in duplicate_rows
