@@ -795,7 +795,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             return False
         normalized = str(value).strip().casefold()
         # College forms use a check mark to indicate selected events.
-        return normalized in {"✓", "✔", "☑", "yes", "y", "1", "true"}
+        return normalized in {"✓", "✔", "☑", "×", "x", "yes", "y", "1", "1.0", "true", "selected"}
 
     def _event_column_catalogue(self, dataset_type):
         """Map normalized workbook event labels to official event names."""
