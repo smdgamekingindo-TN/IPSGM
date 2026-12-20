@@ -613,6 +613,26 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
     def _show_fixed_form_preview(self, sheet):
         """Preview the official combined Games + Athletics form for one gender."""
         form_title = " ".join(str(sheet.get("form_title") or "").casefold().split())
+        # Some legacy IPSGM templates have merged title cells and unusual
+        # header detection. Read the printed title directly from the workbook
+        # instead of relying only on the parser's inferred form_title.
+        if self.path and sheet.get("sheet"):
+            workbook = load_workbook(self.path, read_only=True, data_only=True)
+            try:
+                if sheet["sheet"] in workbook.sheetnames:
+                    worksheet = workbook[sheet["sheet"]]
+                    title_parts = []
+                    for row in worksheet.iter_rows(min_row=1, max_row=8, max_col=29, values_only=True):
+                        title_parts.extend(
+                            " ".join(str(value).split())
+                            for value in row
+                            if isinstance(value, str) and value.strip()
+                        )
+                    workbook_title = " ".join(dict.fromkeys(title_parts)).casefold()
+                    if workbook_title:
+                        form_title = workbook_title
+            finally:
+                workbook.close()
         expected_gender = (
             "boys" if self.form_profile == "combined_boys"
             else "girls" if self.form_profile == "combined_girls"
