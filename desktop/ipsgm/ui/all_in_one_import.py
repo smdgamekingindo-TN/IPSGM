@@ -97,6 +97,30 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             width=170,
         ).pack(side="left")
 
+        college_row = ctk.CTkFrame(self.content, fg_color="transparent")
+        college_row.pack(fill="x", padx=18, pady=(0, 8))
+        ctk.CTkLabel(college_row, text="Source college (optional):").pack(side="left", padx=(0, 10))
+        self.college_choice_map = {"Use workbook / row college details": None}
+        try:
+            with get_connection() as connection:
+                college_rows = connection.execute(
+                    "SELECT college_code, name FROM colleges WHERE is_active=1 ORDER BY college_code"
+                ).fetchall()
+            for college in college_rows:
+                label = f"{college['college_code']} · {college['name']}"
+                self.college_choice_map[label] = str(college["college_code"])
+        except Exception:
+            pass
+        self.default_college_var = tk.StringVar(value="Use workbook / row college details")
+        ctk.CTkOptionMenu(
+            college_row, values=list(self.college_choice_map),
+            variable=self.default_college_var, width=360,
+        ).pack(side="left")
+        ctk.CTkLabel(
+            college_row, text="Selected college fills missing college values on every imported row.",
+            text_color=("gray40", "gray70"),
+        ).pack(side="left", padx=12)
+
         file_row = ctk.CTkFrame(self.content, fg_color="transparent")
         file_row.pack(fill="x", padx=18, pady=5)
         self.file_label = ctk.CTkLabel(file_row, text="No workbook selected", anchor="w")
@@ -743,8 +767,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             code, name, connection, create_if_missing=create_if_missing, district=district)
 
     def _selected_default_college_code(self):
-        """No manual college override: imports must identify college from workbook data."""
-        return None
+        """Return the explicitly selected source college, if one was chosen."""
+        variable = getattr(self, "default_college_var", None)
+        choices = getattr(self, "college_choice_map", {})
+        if variable is None:
+            return None
+        return choices.get(variable.get())
 
     def _apply_default_college(self, records, create_missing=False):
         default_code = self._selected_default_college_code()
