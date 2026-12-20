@@ -3292,9 +3292,9 @@ class EventWinningsWindow(WorkspaceWindow):
                     ).fetchall()
                 }
                 staff_limits = {
-                    int(row["id"]): row["max_on_field"]
+                    int(row["id"]): dict(row)
                     for row in connection.execute(
-                        "SELECT staff_event_id AS id, max_on_field FROM staff_event_participation_limits"
+                        "SELECT staff_event_id AS id, max_on_field, event_format FROM staff_event_participation_limits"
                     ).fetchall()
                 }
                 combined = (
@@ -3305,8 +3305,20 @@ class EventWinningsWindow(WorkspaceWindow):
                 display_rows = []
                 for participant_kind, row in combined:
                     limits = student_limits if participant_kind == "STUDENT" else staff_limits
-                    max_on_field = limits.get(int(row["event_id"]))
-                    if max_on_field is not None and int(max_on_field) > 2:
+                    event_limit = limits.get(int(row["event_id"]))
+                    if participant_kind == "STAFF":
+                        is_team_event = bool(
+                            event_limit and str(event_limit.get("event_format") or "").upper() == "TEAM"
+                        )
+                    else:
+                        max_on_field = event_limit
+                        event_name = str(row.get("event_name") or "").casefold()
+                        is_team_event = (
+                            (max_on_field is not None and int(max_on_field) > 2)
+                            or "doubles" in event_name
+                            or "relay" in event_name
+                        )
+                    if is_team_event:
                         key = (
                             participant_kind, int(row["college_id"]), row["event_id"],
                             row.get("place"), row.get("tied"), row["points"],
@@ -3330,7 +3342,7 @@ class EventWinningsWindow(WorkspaceWindow):
                 rows = service.list_staff_event_results(
                     competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
                 limit = connection.execute(
-                    "SELECT max_on_field FROM staff_event_participation_limits WHERE staff_event_id=?",
+                    "SELECT max_on_field, event_format FROM staff_event_participation_limits WHERE staff_event_id=?",
                     (event_id,),
                 ).fetchone()
             else:
@@ -3342,7 +3354,18 @@ class EventWinningsWindow(WorkspaceWindow):
                 ).fetchone()
         # Team events are represented by one team row per college and event.
         # The college name identifies the team; players are not split into rows.
-        if limit is not None and int(limit["max_on_field"]) > 2:
+        event_name = str(rows[0].get("event_name") or "").casefold() if rows else ""
+        if kind == "STAFF":
+            is_team_event = bool(
+                limit and str(limit["event_format"] or "").upper() == "TEAM"
+            )
+        else:
+            is_team_event = bool(
+                (limit is not None and int(limit["max_on_field"]) > 2)
+                or "doubles" in event_name
+                or "relay" in event_name
+            )
+        if is_team_event:
             grouped = {}
             for row in rows:
                 key = (row["college_id"], row.get("place"), row.get("tied"),
