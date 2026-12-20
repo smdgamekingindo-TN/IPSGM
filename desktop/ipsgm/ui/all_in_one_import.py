@@ -209,6 +209,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 self.review, values=sheet_names or ["No worksheets"],
                 variable=self.sheet_choice, width=360)
             self.sheet_picker.pack(anchor="w", padx=12, pady=(0, 10))
+        if self.form_profile:
+            ctk.CTkLabel(
+                self.review,
+                text="This form uses fixed IPSGM columns. No column mapping is required.",
+                text_color=("gray35", "gray70"),
+            ).pack(anchor="w", padx=12, pady=12)
+            return
         ctk.CTkLabel(
             self.review, text="Worksheet header rows (change these if automatic detection is wrong):",
             anchor="w", font=ctk.CTkFont(weight="bold")
@@ -292,13 +299,16 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     "The selected worksheet has no usable header row. Choose another sheet or correct its header row.",
                     parent=self)
                 return
+            if self.form_profile:
+                self._show_fixed_form_preview(selected_sheet)
+                return
             fallback = LocalMappingAssistant._fallback_sheet_analysis(
                 selected_sheet["source_columns"], dataset_type=self.expected_dataset)
             analysis = {
                 "dataset_type": self.expected_dataset,
                 "mappings": fallback["mappings"],
                 "confidence": fallback["confidence"],
-                "reason": "Dedicated import: automatic header matching only. Review every mapping before importing.",
+                "reason": "Dedicated import: fixed IPSGM columns; no manual mapping.",
             }
             self._show_analysis([(selected_sheet, analysis)], [])
             return
@@ -337,6 +347,79 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _show_fixed_form_preview(self, sheet):
+        """Preview one of the official IPSGM entry forms using its fixed columns."""
+        columns = sheet.get("source_columns", [])
+        normalized = {
+            int(column["index"]): " ".join(
+                str(column.get("header") or "").casefold().replace(".", " ").split()
+            )
+            for column in columns
+        }
+        name_index = next((i for i, label in normalized.items()
+                           if "name" in label and ("participant" in label or label == "name")), None)
+        pin_index = next((i for i, label in normalized.items()
+                          if label == "pin" or "pin number" in label), None)
+        if name_index is None or pin_index is None:
+            messagebox.showerror(
+                "Wrong Excel form",
+                "This worksheet does not contain the required NAME OF THE PARTICIPANT and PIN columns.",
+                parent=self,
+            )
+            return
+        mappings = [
+            {"index": name_index, "target_field": "participant_name"},
+            {"index": pin_index, "target_field": "pin_number"},
+        ]
+        item = {
+            "sheet": sheet,
+            "dataset_type": "students",
+            "mappings": mappings,
+            "confidence": 1.0,
+            "reason": "Official IPSGM form: participant name and PIN are read from fixed columns; event columns are read directly.",
+        }
+        records = self._mapped_records(item)
+        if not records:
+            messagebox.showwarning(
+                "No participant rows",
+                "The selected worksheet has no rows containing both participant name and PIN.",
+                parent=self,
+            )
+            return
+        self.sheet_results = [item]
+        self.include_vars = {sheet["sheet"]: tk.BooleanVar(value=True)}
+        for child in self.review.winfo_children():
+            child.destroy()
+        summary = ctk.CTkFrame(self.review)
+        summary.pack(fill="x", padx=10, pady=10)
+        ctk.CTkLabel(
+            summary, text=f"{self.form_label} · {sheet['sheet']}",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        ).pack(anchor="w", padx=14, pady=(12, 4))
+        ctk.CTkLabel(
+            summary,
+            text=f"Detected {len(records)} participant rows. Required columns: NAME OF THE PARTICIPANT and PIN. "
+                 "Event selections are read from the form's own event columns. No mapping or AI is used.",
+            wraplength=900, justify="left",
+        ).pack(anchor="w", padx=14, pady=(0, 10))
+        preview = ctk.CTkScrollableFrame(summary, height=220)
+        preview.pack(fill="x", padx=12, pady=(0, 12))
+        ctk.CTkLabel(
+            preview, text="NAME OF THE PARTICIPANT                 PIN                 SELECTED EVENTS",
+            font=ctk.CTkFont(weight="bold"),
+        ).pack(anchor="w", padx=6, pady=4)
+        for record in records[:100]:
+            events = "; ".join(filter(None, (str(record.get("sports") or ""), str(record.get("games") or ""))))
+            ctk.CTkLabel(
+                preview,
+                text=f"{record.get('participant_name', '')}    |    {record.get('pin_number', '')}    |    {events or 'No event marks'}",
+                anchor="w", justify="left",
+            ).pack(fill="x", padx=6, pady=2)
+        if len(records) > 100:
+            ctk.CTkLabel(preview, text=f"... and {len(records) - 100} more rows").pack(anchor="w", padx=6)
+        self.status.configure(text=f"Ready to import {len(records)} participants. Confirm after checking the preview.")
+        self.import_button.configure(state="normal")
 
     def _show_analysis(self, analyzed, errors):
         self.sheet_results = []
@@ -692,20 +775,21 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 kind = item["dataset_type"]
                 if kind == "unknown":
                     continue
-                mapping_vars = item.get("_mapping_vars", {})
-                allowed_fields = {
-                    "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
-                    "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
-                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category", "games"],
-                    "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
-                    "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
-                }.get(kind, [])
-                reverse_fields = {self._field_label(field): field for field in allowed_fields}
-                item["mappings"] = [
-                    {"index": index, "target_field": reverse_fields[variable.get()]}
-                    for index, variable in mapping_vars.items()
-                    if variable.get() in reverse_fields
-                ]
+                if not self.form_profile:
+                    mapping_vars = item.get("_mapping_vars", {})
+                    allowed_fields = {
+                        "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
+                        "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile"],
+                        "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "staff_category", "games"],
+                        "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
+                        "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
+                    }.get(kind, [])
+                    reverse_fields = {self._field_label(field): field for field in allowed_fields}
+                    item["mappings"] = [
+                        {"index": index, "target_field": reverse_fields[variable.get()]}
+                        for index, variable in mapping_vars.items()
+                        if variable.get() in reverse_fields
+                    ]
                 records = self._mapped_records(item)
                 mapped_fields = set(item_field for record in records for item_field in record)
                 required = set(REQUIRED_FIELDS.get(kind, set()))
