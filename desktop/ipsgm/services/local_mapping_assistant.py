@@ -169,7 +169,7 @@ class LocalMappingAssistant:
                 "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
             },
             "staff": {
-                "full_name": ("staff name", "faculty name", "employee name", "full name", "name of staff"),
+                "full_name": ("name", "staff name", "faculty name", "employee name", "full name", "name of staff"),
                 "college_code": ("college code", "institution code", "college id"),
                 "college_name": ("college name", "name of college", "institution name", "polytechnic name", "college"),
                 "staff_code": ("staff code", "employee id", "cfms id"),
