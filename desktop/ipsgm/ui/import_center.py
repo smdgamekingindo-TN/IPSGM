@@ -66,7 +66,8 @@ class ImportCenterWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.master_app = master
         self.title("IPSGM · Import Centre")
-        fit_window(self, maximize=True)
+        # Keep the import centre windowed and resizable instead of forcing fullscreen.
+        fit_window(self, width=1120, height=760, min_width=820, min_height=600)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.protocol("WM_DELETE_WINDOW", self.close)
         master.withdraw()
@@ -94,6 +95,23 @@ class ImportCenterWindow(ctk.CTkToplevel):
             wraplength=900, justify="left", text_color=("gray40", "gray70"),
         ).pack(anchor="w", padx=18, pady=(0, 10))
         ctk.CTkButton(workbook_card, text="Choose Workbook & Preview", command=self.open_college_workbook, width=220, height=38).pack(anchor="w", padx=18, pady=(0, 16))
+
+        self._section(
+            content,
+            "Official IPSGM Entry Forms",
+            "Import each official form separately. Participant name, PIN, gender and selected event columns are read from the form.",
+        )
+        self._form_grid(
+            content,
+            [
+                ("Games · Boys", "games_boys", "Volleyball, Kho Kho, Kabaddi, Cricket, Ball Badminton, Badminton, Table Tennis and Chess."),
+                ("Games · Girls", "games_girls", "Volleyball, Kho Kho, Kabaddi, Badminton, Table Tennis and Chess."),
+                ("Athletics · Boys", "athletics_boys", "Track, field and relay event selections."),
+                ("Athletics · Girls", "athletics_girls", "Track, field and relay event selections."),
+                ("Cricket · Boys", "cricket_boys", "Cricket participant roster; each valid row is assigned to Cricket."),
+            ],
+            category="student",
+        )
 
         room_card = ctk.CTkFrame(content, corner_radius=14, border_width=1, border_color=("#D8DEE9", "#374151"))
         room_card.pack(fill="x", padx=24, pady=(0, 12))
