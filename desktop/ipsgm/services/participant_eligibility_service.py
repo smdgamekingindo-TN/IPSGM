@@ -155,5 +155,6 @@ class ParticipantEligibilityService:
         return {
             "status": status, "errors": errors, "reviews": reviews, "passed": passed,
             "rule_version": self.rules.version, "ipsm_year": self.rules.current_ipsm_year,
+            "reference_date": date.today().isoformat(),
             "competition_level": competition_level,
         }
