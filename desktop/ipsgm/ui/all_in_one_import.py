@@ -1014,6 +1014,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     # In the supplied legacy Games form, the printed Table Tennis
                     # headings are in L/N while the tick cells are in K/M.
                     event_indexes[index - 1] = event_names
+                if normalized_header == "chess":
+                    # This APT workbook prints the Chess heading in column O,
+                    # but places the participant's selection tick in column P.
+                    # Read both positions so the form remains compatible with
+                    # templates that put the tick directly under the heading.
+                    event_indexes[index + 1] = event_names
 
         event_categories = {}
         if dataset_type == "students":
