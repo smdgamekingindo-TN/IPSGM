@@ -35,6 +35,40 @@ class ParticipantWorkbookParserTests(unittest.TestCase):
         self.assertIn("sports", targets)
         self.assertIn("games", targets)
 
+    def test_reconstructs_merged_games_event_headers_and_form_title(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "games-boys.xlsx"
+            workbook = Workbook()
+            ws = workbook.active
+            ws.title = "Sheet1"
+            ws.append(["GOVERNMENT OF ANDHRA PRADESH"])
+            ws.append(["DEPARTMENT OF HIGHER EDUCATION"])
+            ws.append(["29th Regional Level Inter Polytechnic Sports and Games Meet"])
+            ws.append(["GAMES DETAILED ENTRY FORM (BOYS)"])
+            ws.append(["NAME OF THE POLYTECHNIC & CODE:"])
+            ws.append([None, None, None, 1, 2, 3, 4, 5, 6, None, None, 7, None, None, 8])
+            ws.append([
+                "Sl.No", "NAME OF THE PARTICIPANT", "PIN", "Volleyball",
+                "Kho Kho", "Kabaddi", "Cricket", "Ball Badminton", "Badminton",
+                None, None, "Table Tennis", None, None, "chess",
+            ])
+            for _ in range(4):
+                ws.append([None] * 15)
+            ws.append([None, None, None, None, None, None, None, None,
+                       "Singles", "Doubles", None, "Singles", None, "Doubles"])
+            ws.append([1, "Student One", "26010CM001", None, None, None, None,
+                       None, "✓", None, None, None, "✓"])
+            workbook.save(path)
+
+            sheet = ParticipantWorkbookParser().inspect(path)["sheets"][0]
+            self.assertEqual(sheet["header_row"], 7)
+            self.assertIn("GAMES DETAILED ENTRY FORM (BOYS)", sheet["form_title"])
+            event_columns = {item["index"]: item["header"] for item in sheet["event_columns"]}
+            self.assertEqual(event_columns[8], "Badminton Singles")
+            self.assertEqual(event_columns[9], "Badminton Doubles")
+            self.assertEqual(event_columns[11], "Table Tennis Singles")
+            self.assertEqual(event_columns[13], "Table Tennis Doubles")
+
     def test_rejects_workbooks_with_too_many_columns(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wide.xlsx"
