@@ -49,6 +49,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.sheet_results = []
         self.include_vars = {}
         profile_labels = {
+            "combined_boys": "Games + Athletics · Boys",
+            "combined_girls": "Games + Athletics · Girls",
             "games_boys": "Games + Athletics · Boys", "games_girls": "Games + Athletics · Girls",
             "staff_men": "Staff · Men",
             "staff_women": "Staff · Women", "college": "Colleges", "room": "Rooms",
@@ -551,7 +553,28 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.import_button.configure(state="normal" if self.sheet_results else "disabled")
 
     def _show_fixed_form_preview(self, sheet):
-        """Preview one of the official IPSGM entry forms using its fixed columns."""
+        """Preview the official combined Games + Athletics form for one gender."""
+        form_title = " ".join(str(sheet.get("form_title") or "").casefold().split())
+        expected_gender = (
+            "boys" if self.form_profile == "combined_boys"
+            else "girls" if self.form_profile == "combined_girls"
+            else None
+        )
+        if "games" not in form_title or "athletics" not in form_title or "detailed entry form" not in form_title:
+            messagebox.showerror(
+                "Wrong Excel format",
+                "Select the NEW combined 'GAMES AND ATHLETICS DETAILED ENTRY FORM'. "
+                "Separate Games-only or Athletics-only templates are not accepted.",
+                parent=self,
+            )
+            return
+        if expected_gender and expected_gender not in form_title:
+            messagebox.showerror(
+                "Wrong gender form",
+                f"You selected the {expected_gender.title()} import option, but this workbook is not labelled {expected_gender.upper()}.",
+                parent=self,
+            )
+            return
         columns = sheet.get("source_columns", [])
         normalized = {
             int(column["index"]): " ".join(
@@ -579,7 +602,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             "dataset_type": "students",
             "mappings": mappings,
             "confidence": 1.0,
-            "reason": "Official IPSGM form: participant name and PIN are read from fixed columns; event columns are read directly.",
+            "fixed_template": True,
+            "reason": "Official combined Games + Athletics form: participant name, PIN and every event column are read from the printed layout.",
         }
         records = self._mapped_records(item)
         if not records:
@@ -629,7 +653,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             table.insert("", "end", values=(
                 index, record.get("participant_name", ""),
                 record.get("pin_number", ""), record.get("gender", ""),
-                events or ("Cricket roster" if "cricket" in str(sheet.get("sheet", "")).casefold() else "No event marks"),
+                events or "No event marks",
             ))
         vertical = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
         horizontal = ttk.Scrollbar(table_frame, orient="horizontal", command=table.xview)
