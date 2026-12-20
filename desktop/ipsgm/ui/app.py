@@ -807,7 +807,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                 staff = connection.execute(
                     "SELECT COUNT(*) FROM staff_members WHERE is_active=1"
                 ).fetchone()[0]
-                assignments = connection.execute("SELECT COUNT(*) FROM event_chest_numbers WHERE chest_number IS NOT NULL AND TRIM(chest_number) != ''").fetchone()[0]
+                assignments = connection.execute("SELECT COUNT(*) FROM students WHERE is_active=1 AND chest_number IS NOT NULL AND TRIM(CAST(chest_number AS TEXT)) != ''").fetchone()[0]
             self.college_stat.configure(text=str(len(rows)))
             self.student_stat.configure(text=str(students))
             self.staff_stat.configure(text=str(staff))
