@@ -179,15 +179,12 @@ class StudentManagementWindow(WorkspaceWindow):
         form.pack(fill="x", padx=20, pady=(0, 12))
         self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number")
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Participant name")
-        self.dob_entry = ctk.CTkEntry(form, placeholder_text="DOB (YYYY-MM-DD)")
-        self.branch_entry = ctk.CTkEntry(form, placeholder_text="Year / Branch")
-        self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile")
         self.gender_var = tk.StringVar(value="Male")
 
-        for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry, self.branch_entry, self.mobile_entry), start=0):
+        for col, widget in enumerate((self.pin_entry, self.name_entry), start=0):
             widget.grid(row=1, column=col, padx=8, pady=8, sticky="ew")
-        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=5, padx=8, pady=8, sticky="ew")
-        for col in range(6):
+        ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=1, column=2, padx=8, pady=8, sticky="ew")
+        for col in range(3):
             form.grid_columnconfigure(col, weight=1)
 
         actions = ctk.CTkScrollableFrame(
@@ -244,11 +241,9 @@ class StudentManagementWindow(WorkspaceWindow):
     def save_student(self):
         try:
             payload = {
+                "pin_number": self.pin_entry.get().strip().upper(),
                 "participant_name": self.name_entry.get(),
                 "gender": self.gender_var.get(),
-                "date_of_birth": self.dob_entry.get(),
-                "year_or_branch": self.branch_entry.get(),
-                "mobile": self.mobile_entry.get(),
             }
             with get_connection() as connection:
                 service = StudentService(connection)
@@ -256,7 +251,7 @@ class StudentManagementWindow(WorkspaceWindow):
                     college_id = self.college_lookup.get(self.student_filter_var.get())
                     if college_id is None:
                         raise ValueError("Choose a college in the list filter before adding a student.")
-                    payload.update({"college_id": college_id, "pin_number": self.pin_entry.get()})
+                    payload.update({"college_id": college_id})
                     service.create_student(payload)
                     message = "Student record created."
                 else:
@@ -284,13 +279,8 @@ class StudentManagementWindow(WorkspaceWindow):
             self.pin_entry.configure(state="normal")
             self.pin_entry.delete(0, "end")
             self.pin_entry.insert(0, row["pin_number"])
-            self.pin_entry.configure(state="disabled")
             for entry, value in (
                 (self.name_entry, row["participant_name"]),
-                (self.dob_entry, row["date_of_birth"]),
-                (self.branch_entry, row["year_or_branch"]),
-                (self.mobile_entry, row["mobile"]),
-            ):
                 entry.delete(0, "end")
                 entry.insert(0, value or "")
             self.gender_var.set(row["gender"] or "Male")
@@ -523,7 +513,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.pin_entry.configure(state="normal")
         self.save_button.configure(text="Add Student", state="normal")
         self.approve_button.configure(state="disabled")
-        for entry in (self.pin_entry, self.name_entry, self.dob_entry, self.branch_entry, self.mobile_entry):
+        for entry in (self.pin_entry, self.name_entry):
             entry.delete(0, "end")
         for item in self.table.selection():
             self.table.selection_remove(item)
@@ -3097,26 +3087,32 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                 params.extend([f"%{search}%"] * 6)
             with get_connection() as connection:
                 rows = connection.execute(
-                    """SELECT s.id AS student_id, s.pin_number, s.participant_name, s.approval_status,
-                              s.chest_number, s.college_id, c.college_code, c.name AS college_name,
-                              GROUP_CONCAT(DISTINCT COALESCE(assigned_event.event_name, preferred_event.event_name)) AS sports
-                       FROM students s JOIN colleges c ON c.id=s.college_id
-                       LEFT JOIN event_assignments a
-                         ON a.student_id=s.id AND a.is_active=1
-                       LEFT JOIN events assigned_event
-                         ON assigned_event.id=a.event_id
-                        AND assigned_event.is_active=1
-                        AND lower(assigned_event.sport_type)='athletics'
-                       LEFT JOIN participant_event_preferences p
-                         ON p.student_id=s.id
-                        AND p.match_status IN ('MATCHED', 'ASSIGNED')
-                       LEFT JOIN events preferred_event
-                         ON preferred_event.id=p.event_id
-                        AND preferred_event.is_active=1
-                        AND lower(preferred_event.sport_type)='athletics'
-                       WHERE """ + " AND ".join(clauses) + """
-                         AND (assigned_event.id IS NOT NULL OR preferred_event.id IS NOT NULL)
-                       GROUP BY s.id ORDER BY c.college_code, s.participant_name COLLATE NOCASE""", params
+                    """WITH athletics_entries AS (
+                           SELECT a.student_id, e.event_name
+                           FROM event_assignments a
+                           JOIN events e ON e.id=a.event_id
+                           WHERE a.is_active=1 AND e.is_active=1
+                             AND lower(trim(e.sport_type)) IN ('athletics', 'athletic', 'sports')
+                           UNION
+                           SELECT p.student_id, e.event_name
+                           FROM participant_event_preferences p
+                           JOIN events e ON e.id=p.event_id
+                           WHERE p.match_status IN ('MATCHED', 'ASSIGNED')
+                             AND e.is_active=1
+                             AND lower(trim(e.sport_type)) IN ('athletics', 'athletic', 'sports')
+                       )
+                       SELECT s.id AS student_id, s.pin_number, s.participant_name,
+                              s.approval_status, s.chest_number, s.college_id,
+                              c.college_code, c.name AS college_name,
+                              GROUP_CONCAT(DISTINCT ae.event_name) AS sports
+                       FROM students s
+                       JOIN colleges c ON c.id=s.college_id
+                       JOIN athletics_entries ae ON ae.student_id=s.id
+                       WHERE s.is_active=1
+                       """ + (" AND s.college_id=?" if college_id is not None else "") + """
+                       GROUP BY s.id
+                       ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
+                    ([college_id] if college_id is not None else []),
                 ).fetchall()
                 fees = {r["charge_code"]: int(r["amount_paise"]) for r in connection.execute(
                     "SELECT charge_code, amount_paise FROM fee_rules WHERE charge_code IN ('STUDENT_REGIONAL','STUDENT_STATE')"
