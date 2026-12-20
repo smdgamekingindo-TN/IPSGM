@@ -322,7 +322,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         # Official college workbooks have known sheet names and fixed columns.
         # They must not be sent through AI or the generic manual-mapping screen.
         official_names = {
-            "games boys", "games girls", "staff men", "staff women",
+            "staff men", "staff women",
         }
         candidate_names = {
             " ".join(str(sheet.get("sheet") or "").casefold().replace("_", " ").split())
