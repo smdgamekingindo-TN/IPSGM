@@ -70,15 +70,15 @@ class ParticipantEligibilityServiceTests(unittest.TestCase):
         self.assertEqual(result["status"], "NEEDS_REVIEW")
         self.assertTrue(any("Student status needs confirmation" in item for item in result["reviews"]))
 
-    def test_missing_date_of_birth_requires_manual_review(self):
+    def test_missing_date_of_birth_does_not_require_manual_review(self):
         result = self.service.evaluate(self.student(date_of_birth=None), "Regional")
-        self.assertEqual(result["status"], "NEEDS_REVIEW")
-        self.assertTrue(any("Date of birth is missing" in item for item in result["reviews"]))
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertFalse(any("date of birth" in item.casefold() for item in result["reviews"]))
 
-    def test_invalid_date_of_birth_is_rejected(self):
+    def test_invalid_date_of_birth_is_ignored_when_age_checks_are_disabled(self):
         result = self.service.evaluate(self.student(date_of_birth="not-a-date"), "Regional")
-        self.assertEqual(result["status"], "INELIGIBLE")
-        self.assertTrue(any("Invalid date of birth" in item for item in result["errors"]))
+        self.assertEqual(result["status"], "ELIGIBLE")
+        self.assertFalse(any("date of birth" in item.casefold() for item in result["errors"]))
 
     def test_pin_cohort_2023_is_too_old_for_2026_ipsm(self):
         result = self.service.evaluate(self.student(pin_number="23010-CM-053"), "Regional")
