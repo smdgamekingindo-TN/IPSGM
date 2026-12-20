@@ -159,7 +159,7 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
             {"Table Tennis Singles", "Table Tennis Doubles"},
         )
 
-    def test_existing_participant_import_can_add_event_choices_without_overwriting_identity(self):
+    def test_identity_conflict_does_not_attach_event_choices_to_existing_participant(self):
         self.connection.execute(
             """INSERT INTO students (college_id, pin_number, participant_name, gender)
                VALUES (?, '26010-CM-003', 'Original Name', 'Male')""",
@@ -182,7 +182,7 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
             "SELECT participant_name FROM students WHERE pin_number='26010-CM-003'"
         ).fetchone()
         self.assertEqual(participant["participant_name"], "Original Name")
-        self.assertEqual(self.service.list_event_preferences()[0]["event_name"], "Chess")
+        self.assertEqual(self.service.list_event_preferences(), [])
 
 
 if __name__ == "__main__":
