@@ -999,10 +999,17 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             if index in index_to_field:
                 continue
             header = str(column.get("header") or "").strip()
-            event_names = event_catalogue.get(ParticipantImportService._normalize_event_label(header), [])
+            normalized_header = ParticipantImportService._normalize_event_label(header)
+            event_names = event_catalogue.get(normalized_header, [])
+            # The legacy Boys Games workbook has duplicate "chess" headings
+            # in columns O and P, with the actual selection mark in P. Keep
+            # Chess detectable even if the local event catalogue has a naming
+            # or activation mismatch; the import service resolves the official
+            # gender-specific Chess event when saving the participant.
+            if normalized_header == "chess" and not event_names:
+                event_names = ["Chess"]
             if event_names:
                 event_indexes[index] = event_names
-                normalized_header = ParticipantImportService._normalize_event_label(header)
                 if normalized_header in {"tabletennissingles", "tabletennisdoubles"} and index > 0:
                     # In the supplied legacy Games form, the printed Table Tennis
                     # headings are in L/N while the tick cells are in K/M.
