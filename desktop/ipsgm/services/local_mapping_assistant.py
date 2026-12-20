@@ -232,7 +232,7 @@ class LocalMappingAssistant:
             required = {
                 "colleges": {"college_code", "name"},
                 "students": {"pin_number", "participant_name"},
-                "staff": {"full_name"},
+                "staff": {"full_name", "staff_code"},
                 "rooms": {"room_number", "capacity"},
                 "points": {"pin_number", "event_name", "score"},
             }[dataset_type]
