@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import customtkinter as ctk
 from openpyxl import load_workbook
