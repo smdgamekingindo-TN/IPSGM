@@ -469,14 +469,88 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
     def _field_label(field):
         return field.replace("_", " ").title()
 
+    @staticmethod
+    def _is_selected_event_cell(value):
+        if value is None:
+            return False
+        normalized = str(value).strip().casefold()
+        return normalized in {"x", "✓", "✔", "yes", "y", "1", "true"}
+
+    def _event_column_catalogue(self, dataset_type):
+        """Return normalized event-column headers from the correct participant catalogue."""
+        table = "events" if dataset_type == "students" else "staff_events"
+        try:
+            with get_connection() as connection:
+                rows = connection.execute(
+                    f"SELECT event_name, event_code, chest_short_code"
+                    f" FROM {table} WHERE is_active=1"
+                ).fetchall()
+        except Exception:
+            return {}
+        catalogue = {}
+        for event in rows:
+            for value in (event["event_name"], event["event_code"], event["chest_short_code"]):
+                key = ParticipantImportService._normalize_event_label(str(value or ""))
+                if key:
+                    catalogue[key] = str(event["event_name"])
+        return catalogue
+
     def _mapped_records(self, item):
         index_to_field = {m["index"]: m["target_field"] for m in item["mappings"]}
+        dataset_type = item.get("dataset_type")
+        source_columns = item["sheet"].get("source_columns", [])
+        event_catalogue = self._event_column_catalogue(dataset_type) if dataset_type in {"students", "staff"} else {}
+        event_indexes = {}
+        if event_catalogue:
+            for column in source_columns:
+                index = int(column["index"])
+                if index in index_to_field:
+                    continue
+                header = str(column.get("header") or "").strip()
+                key = ParticipantImportService._normalize_event_label(header)
+                event_name = event_catalogue.get(key)
+                if event_name:
+                    event_indexes[index] = event_name
+
         records = []
         for row in item["sheet"].get("source_rows", []):
             record = {}
             for index, field in index_to_field.items():
                 if index < len(row) and row[index] is not None:
                     record[field] = row[index]
+
+            selected_events = [
+                event_name for index, event_name in event_indexes.items()
+                if index < len(row) and self._is_selected_event_cell(row[index])
+            ]
+            if selected_events:
+                if dataset_type == "students":
+                    sports = []
+                    games = []
+                    try:
+                        with get_connection() as connection:
+                            for event_name in selected_events:
+                                event = connection.execute(
+                                    "SELECT sport_type FROM events WHERE is_active=1 AND lower(event_name)=lower(?) LIMIT 1",
+                                    (event_name,),
+                                ).fetchone()
+                                (sports if event and str(event["sport_type"] or "").casefold() == "athletics" else games).append(event_name)
+                    except Exception:
+                        games.extend(selected_events)
+                    record["sports"] = "; ".join(dict.fromkeys(sports))
+                    record["games"] = "; ".join(dict.fromkeys(games))
+                elif dataset_type == "staff":
+                    record["games"] = "; ".join(dict.fromkeys(selected_events))
+
+            # Gender may be omitted in the workbook when the college submits
+            # separate Boys/Girls worksheets. Infer it from the sheet title.
+            if dataset_type in {"students", "staff"} and not record.get("gender"):
+                sheet_name = str(item["sheet"].get("sheet") or "").casefold()
+                if any(token in sheet_name for token in ("boys", "boy", "men", "male")):
+                    record["gender"] = "Male"
+                elif any(token in sheet_name for token in ("girls", "girl", "women", "female")):
+                    record["gender"] = "Female"
+
             if record:
                 records.append(record)
         return records
