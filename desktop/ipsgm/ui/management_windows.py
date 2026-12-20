@@ -1196,14 +1196,14 @@ class FeeSummaryWindow(WorkspaceWindow):
 
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
-        columns = ("id_label", "name", "college", "mobile", "sports", "games", "amount", "status")
+        columns = ("id_label", "name", "college", "gender", "sports", "games", "amount", "status")
         self.person_table = ttk.Treeview(
             person_frame, columns=columns, show="headings",
             selectmode="extended", height=9,
         )
         for key, label, width in (
             ("id_label", "PIN / Staff ID", 130), ("name", "Name", 170),
-            ("college", "College", 220), ("mobile", "Mobile", 115),
+            ("college", "College", 220), ("gender", "Gender", 90),
             ("sports", "Sports", 145), ("games", "Games", 145),
             ("amount", "Amount (₹)", 100), ("status", "Payment", 90),
         ):
@@ -1231,7 +1231,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.college_id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, COALESCE(c.name, 'College record unavailable') AS college_name,
+                          s.mobile, s.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
                           GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
                                  OR lower(p.source_event_name) LIKE 'sports:%'
@@ -1247,18 +1247,18 @@ class FeeSummaryWindow(WorkspaceWindow):
                    FROM students s LEFT JOIN colleges c ON c.id=s.college_id
                    LEFT JOIN participant_event_preferences p ON p.student_id=s.id
                    LEFT JOIN events e ON e.id=p.event_id
-                   WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1
+                   WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1 AND s.approval_status='APPROVED'
                    GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
                 (college_id, college_id),
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, f.college_id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
-                          f.full_name AS person_name, f.mobile, COALESCE(c.name, 'College record unavailable') AS college_name,
+                          f.full_name AS person_name, f.mobile, f.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
                           COUNT(a.id) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
                    FROM staff_members f LEFT JOIN colleges c ON c.id=f.college_id
                    LEFT JOIN staff_event_assignments a ON a.staff_id=f.id AND a.competition_level_id=?
                    LEFT JOIN staff_events e ON e.id=a.staff_event_id
-                   WHERE (? IS NULL OR f.college_id=?) AND f.is_active=1
+                   WHERE (? IS NULL OR f.college_id=?) AND f.is_active=1 AND f.approval_status='APPROVED'
                      AND f.staff_category='PARTICIPATING_FACULTY'
                    GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
                 (level_id, college_id, college_id),
@@ -1278,7 +1278,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             people.append({
                 "iid": f"STUDENT-{row['id']}", "college_id": int(row["college_id"]), "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
-                "college": row["college_name"], "mobile": row["mobile"] or "",
+                "college": row["college_name"], "gender": row["gender"] or "",
                 "sports": row["sports"] or "—", "games": row["games"] or "—",
                 "fee_amount": student_rate, "paid_amount": paid_amount,
                 "amount": max(student_rate - paid_amount, 0),
@@ -1301,7 +1301,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.person_table.delete(*self.person_table.get_children())
         for person in people:
             self.person_table.insert("", "end", iid=person["iid"], values=(
-                person["code"], person["name"], person["college"], person["mobile"],
+                person["code"], person["name"], person["college"], person["gender"],
                 person["sports"], person["games"], f"{person['amount'] / 100:,.2f}",
                 "NO EVENT" if int(person["fee_amount"]) == 0 else "PAID" if person["paid"] else "UNPAID",
             ))
