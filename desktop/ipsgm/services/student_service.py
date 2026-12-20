@@ -89,8 +89,8 @@ class StudentService:
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender,
             "date_of_birth": data.get("date_of_birth") or None,
-            "year_or_branch": data.get("year_or_branch") or None,
-            "mobile": data.get("mobile") or None,
+            "year_or_branch": existing["year_or_branch"],
+            "mobile": existing["mobile"],
             "regular_student": regular_value,
             "industrial_training": training_value,
             "industrial_training_in_academic_schedule": schedule_value,
@@ -283,9 +283,10 @@ class StudentService:
         if existing is None or not existing["is_active"]:
             raise ValueError("Active student record not found.")
         payload = {
+            "pin_number": str(data.get("pin_number") or existing["pin_number"]).strip().upper(),
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender,
-            "date_of_birth": data.get("date_of_birth") or None,
+            "date_of_birth": existing["date_of_birth"],
             "year_or_branch": data.get("year_or_branch") or None,
             "mobile": data.get("mobile") or None,
             "regular_student": self._bool_or_none(
