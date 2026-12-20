@@ -57,7 +57,7 @@ class StudentRepository:
     def update(self, student_id: int, data: dict[str, Any]) -> bool:
         cursor = self.connection.execute(
             """UPDATE students SET
-                participant_name=:participant_name, gender=:gender,
+                pin_number=:pin_number, participant_name=:participant_name, gender=:gender,
                 date_of_birth=:date_of_birth, year_or_branch=:year_or_branch,
                 mobile=:mobile, regular_student=:regular_student,
                 industrial_training=:industrial_training,
