@@ -275,7 +275,7 @@ class ParticipantAssignmentService:
                 row = by_id.get(sid)
                 if row is None:
                     raise ValueError(f"Student {sid} has no active athletics participation.")
-                if row["approval_status"] != "APPROVED":
+                if str(row["approval_status"] or "PENDING").strip().upper() != "APPROVED":
                     raise ValueError(f"Student {sid} must be approved before chest-number allocation.")
                 if row["chest_number"] is None:
                     student = self.students.get(sid)
@@ -310,7 +310,7 @@ class ParticipantAssignmentService:
             chosen = secrets.SystemRandom().sample(available, len(selected))
             for sid, number in zip(selected, chosen):
                 cursor = self.connection.execute(
-                    "UPDATE students SET chest_number=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND chest_number IS NULL",
+                    "UPDATE students SET chest_number=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND is_active=1 AND approval_status='APPROVED' AND chest_number IS NULL",
                     (number, sid))
                 if cursor.rowcount != 1:
                     raise ValueError(f"Chest number allocation conflict for student {sid}.")
