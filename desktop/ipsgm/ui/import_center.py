@@ -54,7 +54,7 @@ def _value(record, *names):
 
 
 class ImportCenterWindow(ctk.CTkToplevel):
-    """Separate, file-per-data-type import entry points."""
+    """Single entry point for importing a complete college workbook."""
 
     def __init__(self, master):
         super().__init__(master)
