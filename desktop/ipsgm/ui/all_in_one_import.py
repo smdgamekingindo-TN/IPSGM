@@ -76,9 +76,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             if expected_dataset else "All-in-One Excel Import",
             font=ctk.CTkFont(size=24, weight="bold")).pack(side="right")
         intro = (
-            f"Choose the {self.form_label or DATASET_LABELS[expected_dataset]} worksheet, then map its Excel columns to IPSGM fields. Event marks are detected automatically; review the mapped rows before importing."
-            if expected_dataset else
-            "Choose one workbook containing multiple worksheets. AI can identify supported IPSGM data types and map columns. Review every sheet before importing."
+            f"Choose the {self.form_label or DATASET_LABELS[expected_dataset]} worksheet. Its official IPSGM columns are detected automatically; review the actual participant rows and event selections before importing."
+            if form_profile else
+            "Choose one workbook containing official IPSGM worksheets. Known student and staff forms are detected automatically and shown as participant tables before import."
+            if not expected_dataset else
+            f"Choose the {DATASET_LABELS[expected_dataset]} worksheet and review the detected records before importing."
         )
         ctk.CTkLabel(
             self.content, text=intro, wraplength=980, justify="left",
