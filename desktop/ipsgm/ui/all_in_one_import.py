@@ -101,7 +101,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
         college_row = ctk.CTkFrame(self.content, fg_color="transparent")
         college_row.pack(fill="x", padx=18, pady=(0, 8))
-        ctk.CTkLabel(college_row, text="Source college (optional):").pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(college_row, text="Source college (required for separate forms without College Details):").pack(side="left", padx=(0, 10))
         self.college_choice_map = {"Use workbook / row college details": None}
         try:
             with get_connection() as connection:
