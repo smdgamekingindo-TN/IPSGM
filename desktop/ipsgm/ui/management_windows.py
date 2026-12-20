@@ -222,9 +222,9 @@ class StudentManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
-        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
+        columns = ("pin", "name", "college", "gender", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
-        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 200), "games": ("Games", 200), "approval": ("Approval", 130)}
+        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "sports": ("Sports", 220), "games": ("Games", 220), "approval": ("Approval", 120)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -572,8 +572,7 @@ class StudentManagementWindow(WorkspaceWindow):
                 approval_statuses[str(row["id"])] = status
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
-                    row["gender"] or "", row["date_of_birth"] or "",
-                    row["year_or_branch"] or "", row["mobile"] or "",
+                    row["gender"] or "",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("sports", [])) or "—",
                     ", ".join(event_labels.get(int(row["id"]), {}).get("games", [])) or "—",
                     "",
@@ -740,13 +739,13 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("name", "college", "gender", "category", "designation", "mobile", "games", "approval")
+        columns = ("cfms_id", "name", "college", "gender", "category", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
-            ("name", "Staff name", 200), ("college", "College", 260),
-            ("gender", "Gender", 90), ("category", "Staff category", 180),
-            ("designation", "Designation", 160), ("mobile", "Mobile", 130),
-            ("games", "Games", 280), ("approval", "Approval", 110),
+            ("cfms_id", "CFMS ID", 140), ("name", "Staff name", 200),
+            ("college", "College", 260), ("gender", "Gender", 90),
+            ("category", "Staff category", 180), ("games", "Games", 280),
+            ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -1067,9 +1066,9 @@ class StaffManagementWindow(WorkspaceWindow):
                 status = str(row["approval_status"] or "PENDING").strip().upper()
                 approval_statuses[str(row["id"])] = status
                 self.table.insert("", "end", iid=str(row["id"]), values=(
-                    row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
+                    row["staff_code"] or "—", row["full_name"],
+                    f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "", row["staff_category"].replace("_", " ").title(),
-                    row["designation"] or "", row["mobile"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
                     "",
                 ))
@@ -2337,7 +2336,7 @@ class CollegeParticipantsWindow(WorkspaceWindow):
         ctk.CTkLabel(self, text=f'{college["college_code"]} · {college["name"]}', font=ctk.CTkFont(size=23, weight="bold")).pack(anchor="w", padx=20, pady=(16, 4))
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
-        self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search ID, name, gender, DOB, branch, mobile, room or payment", width=520)
+        self.search_entry = ctk.CTkEntry(toolbar, placeholder_text="Search ID, name, gender, room or payment", width=520)
         self.search_entry.pack(side="left", padx=(0, 8))
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_rows())
         ctk.CTkButton(toolbar, text="Export Excel", command=self.export_excel, width=130).pack(side="left")
@@ -2345,9 +2344,9 @@ class CollegeParticipantsWindow(WorkspaceWindow):
         self.count_label.pack(side="right")
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        self.columns = ("id", "name", "gender", "dob", "branch", "mobile", "room", "regional", "state")
+        self.columns = ("id", "name", "gender", "room", "regional", "state")
         self.table = ttk.Treeview(frame, columns=self.columns, show="headings")
-        headings = {"id":("PIN / CFMS ID",145),"name":("Name",210),"gender":("Gender",85),"dob":("Date of Birth",115),"branch":("Year / Branch",130),"mobile":("Mobile",120),"room":("Room Numbers",180),"regional":("Regional Payment",125),"state":("State Payment",115)}
+        headings = {"id":("PIN / CFMS ID",150),"name":("Name",230),"gender":("Gender",90),"room":("Room Numbers",200),"regional":("Regional Payment",140),"state":("State Payment",140)}
         for key,(label,width) in headings.items():
             self.table.heading(key,text=label); self.table.column(key,width=width,minwidth=70,anchor="w")
         y=ttk.Scrollbar(frame,orient="vertical",command=self.table.yview); x=ttk.Scrollbar(frame,orient="horizontal",command=self.table.xview)
@@ -2457,9 +2456,6 @@ class CollegeParticipantsWindow(WorkspaceWindow):
                         person["person_code"] or "—",
                         person["full_name"],
                         person["gender"] or "—",
-                        person["date_of_birth"] or "—",
-                        person["branch"] or "—",
-                        person["mobile"] or "—",
                         room_text,
                         status["REGIONAL"],
                         status["STATE"],
