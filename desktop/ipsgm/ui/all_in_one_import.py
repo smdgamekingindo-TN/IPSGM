@@ -474,10 +474,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         if value is None:
             return False
         normalized = str(value).strip().casefold()
-        return normalized in {"x", "✓", "✔", "yes", "y", "1", "true"}
+        # College forms use a check mark to indicate selected events.
+        return normalized in {"✓", "✔", "☑", "yes", "y", "1", "true"}
 
     def _event_column_catalogue(self, dataset_type):
-        """Return normalized event-column headers from the correct participant catalogue."""
+        """Map normalized workbook event labels to official event names."""
         table = "events" if dataset_type == "students" else "staff_events"
         try:
             with get_connection() as connection:
@@ -487,30 +488,84 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 ).fetchall()
         except Exception:
             return {}
+
+        normalize = ParticipantImportService._normalize_event_label
         catalogue = {}
+
+        def add(label, event_names):
+            key = normalize(str(label or ""))
+            if not key:
+                return
+            values = catalogue.setdefault(key, [])
+            for event_name in event_names:
+                if event_name and event_name not in values:
+                    values.append(event_name)
+
         for event in rows:
-            for value in (event["event_name"], event["event_code"], event["chest_short_code"]):
-                key = ParticipantImportService._normalize_event_label(str(value or ""))
-                if key:
-                    catalogue[key] = str(event["event_name"])
+            event_name = str(event["event_name"] or "").strip()
+            for value in (event_name, event["event_code"], event["chest_short_code"]):
+                add(value, [event_name])
+
+        # Reuse the participant import service's official aliases for spelling
+        # variants used by college forms (e.g. Meters/Metres and 4X100 Relay).
+        for alias, canonical in ParticipantImportService.EVENT_ALIASES.items():
+            canonical_names = catalogue.get(normalize(canonical), [])
+            if canonical_names:
+                add(alias, canonical_names)
+        for alias, canonical in {
+            "Tripple jump": "Triple Jump",
+            "Discus": "Discus",
+            "4X100 Relay": "100m × 4 Relay",
+            "4X400 Relay": "400m × 4 Relay",
+        }.items():
+            canonical_names = catalogue.get(normalize(canonical), [])
+            if canonical_names:
+                add(alias, canonical_names)
+
+        if dataset_type == "staff":
+            # Older staff workbooks used one combined racket-sport column.
+            # A selected combined column means both official singles/doubles events.
+            for sport in ("table tennis", "badminton"):
+                singles = catalogue.get(normalize(f"{sport} singles"), [])
+                doubles = catalogue.get(normalize(f"{sport} doubles"), [])
+                if singles and doubles:
+                    add(f"{sport} (Singles & Doubles)", [*singles, *doubles])
         return catalogue
 
     def _mapped_records(self, item):
         index_to_field = {m["index"]: m["target_field"] for m in item["mappings"]}
         dataset_type = item.get("dataset_type")
-        source_columns = item["sheet"].get("source_columns", [])
+        source_columns = item["sheet"].get("event_columns") or item["sheet"].get("source_columns", [])
         event_catalogue = self._event_column_catalogue(dataset_type) if dataset_type in {"students", "staff"} else {}
         event_indexes = {}
-        if event_catalogue:
-            for column in source_columns:
-                index = int(column["index"])
-                if index in index_to_field:
-                    continue
-                header = str(column.get("header") or "").strip()
-                key = ParticipantImportService._normalize_event_label(header)
-                event_name = event_catalogue.get(key)
-                if event_name:
-                    event_indexes[index] = event_name
+        for column in source_columns:
+            index = int(column["index"])
+            if index in index_to_field:
+                continue
+            header = str(column.get("header") or "").strip()
+            event_names = event_catalogue.get(ParticipantImportService._normalize_event_label(header), [])
+            if event_names:
+                event_indexes[index] = event_names
+
+        event_categories = {}
+        if dataset_type == "students":
+            try:
+                with get_connection() as connection:
+                    rows = connection.execute(
+                        "SELECT event_name, sport_type FROM events WHERE is_active=1"
+                    ).fetchall()
+                for event in rows:
+                    key = ParticipantImportService._normalize_event_label(event["event_name"])
+                    event_categories[key] = str(event["sport_type"] or "").casefold()
+            except Exception:
+                event_categories = {}
+
+        form_title = str(item["sheet"].get("form_title") or "").casefold()
+        sheet_title = str(item["sheet"].get("sheet") or "").casefold()
+        file_title = Path(self.path).stem.casefold() if self.path else ""
+        is_cricket_roster = dataset_type == "students" and any(
+            "cricket" in value for value in (form_title, sheet_title, file_title)
+        )
 
         records = []
         for row in item["sheet"].get("source_rows", []):
@@ -519,48 +574,50 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 if index < len(row) and row[index] is not None:
                     record[field] = row[index]
 
-            selected_events = [
-                event_name for index, event_name in event_indexes.items()
-                if index < len(row) and self._is_selected_event_cell(row[index])
-            ]
+            selected_events = []
+            for index, event_names in event_indexes.items():
+                if index < len(row) and self._is_selected_event_cell(row[index]):
+                    selected_events.extend(event_names)
 
-            # The official college Cricket Entry Form is a roster-only sheet:
-            # it has Name and PIN columns, not a separate Cricket checkbox.
-            # Treat each participant row on that sheet as a Cricket entry.
-            sheet_title = str(item["sheet"].get("sheet") or "").casefold()
-            if dataset_type == "students" and "cricket" in sheet_title:
+            if is_cricket_roster and record.get("participant_name") and record.get("pin_number"):
                 selected_events.append("Cricket")
 
             if selected_events:
+                selected_events = list(dict.fromkeys(selected_events))
                 if dataset_type == "students":
-                    sports = []
-                    games = []
-                    try:
-                        with get_connection() as connection:
-                            for event_name in selected_events:
-                                event = connection.execute(
-                                    "SELECT sport_type FROM events WHERE is_active=1 AND lower(event_name)=lower(?) LIMIT 1",
-                                    (event_name,),
-                                ).fetchone()
-                                (sports if event and str(event["sport_type"] or "").casefold() == "athletics" else games).append(event_name)
-                    except Exception:
-                        games.extend(selected_events)
-                    record["sports"] = "; ".join(dict.fromkeys(sports))
-                    record["games"] = "; ".join(dict.fromkeys(games))
+                    sports, games = [], []
+                    for event_name in selected_events:
+                        category = event_categories.get(
+                            ParticipantImportService._normalize_event_label(event_name), ""
+                        )
+                        (sports if category == "athletics" else games).append(event_name)
+                    if sports:
+                        record["sports"] = "; ".join(dict.fromkeys(sports))
+                    if games:
+                        record["games"] = "; ".join(dict.fromkeys(games))
                 elif dataset_type == "staff":
-                    record["games"] = "; ".join(dict.fromkeys(selected_events))
+                    record["games"] = "; ".join(selected_events)
 
-            # Gender may be omitted in the workbook when the college submits
-            # separate Boys/Girls worksheets. Infer it from the sheet title.
+            # Separate Boys/Girls college forms often omit a Gender column.
             if dataset_type in {"students", "staff"} and not record.get("gender"):
-                sheet_name = str(item["sheet"].get("sheet") or "").casefold()
-                if any(token in sheet_name for token in ("boys", "boy", "men", "male")):
+                source_title = " ".join((sheet_title, form_title, file_title))
+                if any(token in source_title for token in ("boys", "boy", "men", "male")):
                     record["gender"] = "Male"
-                elif any(token in sheet_name for token in ("girls", "girl", "women", "female")):
+                elif any(token in source_title for token in ("girls", "girl", "women", "female")):
                     record["gender"] = "Female"
 
-            if record:
-                records.append(record)
+            # Multi-row college forms contain a subheader row (Singles/Doubles)
+            # before the participant list. Never pass those rows to the importer.
+            if dataset_type == "students":
+                if not record.get("participant_name") or not record.get("pin_number"):
+                    continue
+            elif dataset_type == "staff":
+                if not record.get("full_name") or not record.get("staff_code"):
+                    continue
+            elif not record:
+                continue
+
+            records.append(record)
         return records
 
     def import_selected(self):
