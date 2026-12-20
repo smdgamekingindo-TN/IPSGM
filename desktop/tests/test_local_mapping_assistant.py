@@ -45,6 +45,21 @@ class LocalMappingAssistantTests(unittest.TestCase):
             {0: "pin_number", 1: "participant_name", 2: "college_name", 3: "sports"},
         )
 
+    def test_staff_mapping_requires_name_and_cfms_id(self):
+        columns = [
+            {"index": 0, "header": "Name"},
+            {"index": 1, "header": "CFMS ID"},
+            {"index": 2, "header": "Cricket"},
+        ]
+        result = LocalMappingAssistant._fallback_sheet_analysis(
+            columns, dataset_type="staff")
+        self.assertEqual(result["dataset_type"], "staff")
+        self.assertEqual(
+            {item["index"]: item["target_field"] for item in result["mappings"]},
+            {0: "full_name", 1: "staff_code"},
+        )
+        self.assertEqual(result["confidence"], 1.0)
+
     def test_dedicated_room_mapping_uses_room_fields(self):
         columns = [
             {"index": 0, "header": "Host College Code"},
