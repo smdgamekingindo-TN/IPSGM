@@ -57,29 +57,8 @@ class ParticipantEligibilityService:
         reviews: list[str] = []
         passed: list[str] = []
 
-        reference_date = date(self.rules.current_ipsm_year, 6, 1)
-        try:
-            dob = _date_of_birth(student.get("date_of_birth"))
-            if dob is None:
-                reviews.append("Date of birth is missing; age eligibility needs manual verification.")
-            elif dob > reference_date:
-                errors.append(
-                    f"Date of birth {dob.isoformat()} is after the official reference date {reference_date.isoformat()}."
-                )
-            else:
-                age = reference_date.year - dob.year - (
-                    (reference_date.month, reference_date.day) < (dob.month, dob.day)
-                )
-                if age >= 21:
-                    errors.append(
-                        f"Age condition failed: student is {age} on {reference_date.isoformat()}; participants must be under 21."
-                    )
-                else:
-                    passed.append(
-                        f"Age condition passed: student is {age} on {reference_date.isoformat()} (under 21)."
-                    )
-        except ValueError as exc:
-            errors.append(f"Invalid date of birth: {exc}")
+        # Age eligibility is not evaluated: official college entry forms do
+        # not collect DOB, so missing DOB must never block or flag a student.
 
         admission_year = _pin_admission_year(student.get("pin_number"))
         first_year = self.rules.current_ipsm_year - 2
