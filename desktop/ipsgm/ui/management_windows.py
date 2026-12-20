@@ -3110,9 +3110,11 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                        JOIN athletics_entries ae ON ae.student_id=s.id
                        WHERE s.is_active=1
                        """ + (" AND s.college_id=?" if college_id is not None else "") + """
+                       """ + (" AND (s.pin_number LIKE ? OR s.participant_name LIKE ? OR c.college_code LIKE ? OR c.name LIKE ? OR EXISTS (SELECT 1 FROM athletics_entries ax WHERE ax.student_id=s.id AND ax.event_name LIKE ?))" if search else "") + """
                        GROUP BY s.id
                        ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
-                    ([college_id] if college_id is not None else []),
+                    (([college_id] if college_id is not None else []) +
+                     ([f"%{search}%"] * 5 if search else [])),
                 ).fetchall()
                 fees = {r["charge_code"]: int(r["amount_paise"]) for r in connection.execute(
                     "SELECT charge_code, amount_paise FROM fee_rules WHERE charge_code IN ('STUDENT_REGIONAL','STUDENT_STATE')"
