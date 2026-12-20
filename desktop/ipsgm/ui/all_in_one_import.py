@@ -891,6 +891,34 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             records.append(record)
         return records
 
+    def _find_workbook_identity_conflicts(self, items):
+        """Find one PIN reused for different people across selected form sheets."""
+        seen = {}
+        conflicts = []
+        for item in items:
+            records = item.get("preview_records") or self._mapped_records(item)
+            for record in records:
+                pin = "".join(str(record.get("pin_number") or "").split()).upper()
+                if not pin:
+                    continue
+                name = " ".join(str(record.get("participant_name") or "").split())
+                gender = str(record.get("gender") or "").strip()
+                identity = (name.casefold(), gender.casefold())
+                previous = seen.get(pin)
+                if previous and previous["identity"] != identity:
+                    conflicts.append({
+                        "pin": pin, "first_name": previous["name"],
+                        "first_gender": previous["gender"], "first_sheet": previous["sheet"],
+                        "next_name": name, "next_gender": gender,
+                        "next_sheet": item["sheet"]["sheet"],
+                    })
+                elif not previous:
+                    seen[pin] = {
+                        "identity": identity, "name": name, "gender": gender,
+                        "sheet": item["sheet"]["sheet"],
+                    }
+        return conflicts
+
     def import_selected(self):
         selected = [
             item for item in self.sheet_results
@@ -898,6 +926,23 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         ]
         if not selected:
             messagebox.showwarning("Nothing selected", "Select at least one recognized worksheet.", parent=self)
+            return
+        conflicts = self._find_workbook_identity_conflicts(selected)
+        if conflicts:
+            examples = "\n".join(
+                f"{row['pin']}: {row['first_name']} ({row['first_gender'] or 'gender unknown'}) "
+                f"in {row['first_sheet']} conflicts with {row['next_name']} "
+                f"({row['next_gender'] or 'gender unknown'}) in {row['next_sheet']}"
+                for row in conflicts[:8]
+            )
+            messagebox.showerror(
+                "Conflicting participant PINs",
+                f"{len(conflicts)} PIN identity conflicts were found across the selected sheets. "
+                "The same PIN is assigned to different names or genders. These rows cannot be safely imported. "
+                "Correct the PINs in Excel, or uncheck the conflicting sheet(s), then preview again.\n\n"
+                f"Examples:\n{examples}",
+                parent=self,
+            )
             return
         selected.sort(key=lambda item: IMPORT_ORDER.get(item["dataset_type"], 99))
         self.workbook_college_codes = []
