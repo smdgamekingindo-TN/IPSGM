@@ -2685,7 +2685,7 @@ class EventResultsWindow(WorkspaceWindow):
                 self.participant_count_label.configure(text="No event selected.")
             return
         kind, event_id, sport_type = option
-        show_chest = kind == "STUDENT" and str(sport_type).casefold() == "athletics"
+        show_chest = kind == "STUDENT"
         team_mode = (
             self.entry_mode_var.get() == "Team"
             and (
@@ -2722,7 +2722,7 @@ class EventResultsWindow(WorkspaceWindow):
                         (event_id, level_id, college_id, college_id)).fetchall()
                 else:
                     rows = connection.execute(
-                        """SELECT a.id, COALESCE(cn.chest_number, a.chest_number) AS chest_number,
+                        """SELECT a.id, COALESCE(s.chest_number, cn.chest_number, a.chest_number) AS chest_number,
                                   s.pin_number, s.participant_name, c.id AS college_id,
                                   c.college_code, c.name AS college_name, rr.points, rr.place, rr.tied
                            FROM event_assignments a
