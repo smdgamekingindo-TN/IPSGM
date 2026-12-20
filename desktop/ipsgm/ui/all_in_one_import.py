@@ -101,29 +101,48 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             width=170,
         ).pack(side="left")
 
-        college_row = ctk.CTkFrame(self.content, fg_color="transparent")
-        college_row.pack(fill="x", padx=18, pady=(0, 8))
-        ctk.CTkLabel(college_row, text="Source college (required for separate forms without College Details):").pack(side="left", padx=(0, 10))
         self.college_choice_map = {"Use workbook / row college details": None}
-        try:
-            with get_connection() as connection:
-                college_rows = connection.execute(
-                    "SELECT college_code, name FROM colleges WHERE is_active=1 ORDER BY college_code"
-                ).fetchall()
-            for college in college_rows:
-                label = f"{college['college_code']} · {college['name']}"
-                self.college_choice_map[label] = str(college["college_code"])
-        except Exception:
-            pass
         self.default_college_var = tk.StringVar(value="Use workbook / row college details")
-        ctk.CTkOptionMenu(
-            college_row, values=list(self.college_choice_map),
-            variable=self.default_college_var, width=360,
-        ).pack(side="left")
-        ctk.CTkLabel(
-            college_row, text="Selected college fills missing college values on every imported row.",
-            text_color=("gray40", "gray70"),
-        ).pack(side="left", padx=12)
+        if expected_dataset in {"students", "staff"}:
+            college_row = ctk.CTkFrame(self.content, fg_color="transparent")
+            college_row.pack(fill="x", padx=18, pady=(0, 8))
+            ctk.CTkLabel(
+                college_row, text="College Name", font=ctk.CTkFont(weight="bold")
+            ).grid(row=0, column=0, sticky="w", padx=(0, 12), pady=(0, 4))
+            ctk.CTkLabel(
+                college_row, text="College Code", font=ctk.CTkFont(weight="bold")
+            ).grid(row=0, column=1, sticky="w", padx=(0, 12), pady=(0, 4))
+            self.import_college_name_entry = ctk.CTkEntry(
+                college_row, width=390, placeholder_text="Enter college name"
+            )
+            self.import_college_name_entry.grid(row=1, column=0, sticky="ew", padx=(0, 12))
+            self.import_college_code_entry = ctk.CTkEntry(
+                college_row, width=180, placeholder_text="Enter college code (e.g. 010)"
+            )
+            self.import_college_code_entry.grid(row=1, column=1, sticky="w")
+            college_row.grid_columnconfigure(0, weight=1)
+        else:
+            college_row = ctk.CTkFrame(self.content, fg_color="transparent")
+            college_row.pack(fill="x", padx=18, pady=(0, 8))
+            ctk.CTkLabel(college_row, text="Source college:").pack(side="left", padx=(0, 10))
+            try:
+                with get_connection() as connection:
+                    college_rows = connection.execute(
+                        "SELECT college_code, name FROM colleges WHERE is_active=1 ORDER BY college_code"
+                    ).fetchall()
+                for college in college_rows:
+                    label = f"{college['college_code']} · {college['name']}"
+                    self.college_choice_map[label] = str(college["college_code"])
+            except Exception:
+                pass
+            ctk.CTkOptionMenu(
+                college_row, values=list(self.college_choice_map),
+                variable=self.default_college_var, width=360,
+            ).pack(side="left")
+            ctk.CTkLabel(
+                college_row, text="Selected college fills missing college values on every imported row.",
+                text_color=("gray40", "gray70"),
+            ).pack(side="left", padx=12)
 
         file_row = ctk.CTkFrame(self.content, fg_color="transparent")
         file_row.pack(fill="x", padx=18, pady=5)
@@ -187,10 +206,27 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             return
         self.path = path
         self.workbook_default_college = self._read_workbook_college_details(path)
+        if not self.workbook_default_college and self.expected_dataset == "students":
+            first_data_sheet = next(
+                (sheet for sheet in result["sheets"] if sheet.get("source_columns")),
+                None,
+            )
+            if first_data_sheet:
+                form_details = self._read_form_college_details(path, first_data_sheet["sheet"])
+                if form_details.get("name") or form_details.get("code"):
+                    self.workbook_default_college = form_details
+        if self.expected_dataset in {"students", "staff"}:
+            details = self.workbook_default_college or {}
+            self.import_college_name_entry.delete(0, "end")
+            self.import_college_code_entry.delete(0, "end")
+            if details.get("name"):
+                self.import_college_name_entry.insert(0, details["name"])
+            if details.get("code"):
+                self.import_college_code_entry.insert(0, str(details["code"]))
         if self.workbook_default_college:
             details = self.workbook_default_college
             self.status.configure(
-                text=f"Found {len(result['sheets'])} worksheets. Workbook college detected: {details['code']} · {details['name']}.")
+                text=f"Found {len(result['sheets'])} worksheets. Workbook college detected: {details.get('code', '')} · {details.get('name', '')}.")
         self.result = result
         self.sheet_results = []
         self.file_label.configure(text=Path(path).name)
@@ -568,7 +604,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         if ":" in value:
             value = value.split(":", 1)[1].strip()
         if "&" not in value:
-            return {"name": "", "code": ""}
+            # Legacy Games-only form stores only the college code in A5:
+            # "NAME OF THE POLYTECHNIC & CODE: 010".
+            return {"name": "", "code": value.strip()}
         name, code = value.rsplit("&", 1)
         return {"name": name.strip(), "code": code.strip()}
 
@@ -580,11 +618,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             else "girls" if self.form_profile == "combined_girls"
             else None
         )
-        if "games" not in form_title or "athletics" not in form_title or "detailed entry form" not in form_title:
+        if "games" not in form_title or "detailed entry form" not in form_title:
             messagebox.showerror(
                 "Wrong Excel format",
-                "Select the NEW combined 'GAMES AND ATHLETICS DETAILED ENTRY FORM'. "
-                "Separate Games-only or Athletics-only templates are not accepted.",
+                "Select an official IPSGM Games Detailed Entry Form or combined Games and Athletics Detailed Entry Form.",
                 parent=self,
             )
             return
@@ -650,31 +687,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             wraplength=900, justify="left",
         ).pack(anchor="w", padx=14, pady=(0, 10))
 
-        # Row 5 is a merged field containing:
-        # NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic & 010
-        college_details = self._read_form_college_details(self.path, sheet["sheet"])
-        college_frame = ctk.CTkFrame(summary, fg_color="transparent")
-        college_frame.pack(fill="x", padx=12, pady=(0, 12))
-        ctk.CTkLabel(
-            college_frame, text="College Name", font=ctk.CTkFont(weight="bold")
-        ).grid(row=0, column=0, sticky="w", padx=(0, 10), pady=(0, 4))
-        ctk.CTkLabel(
-            college_frame, text="College Code", font=ctk.CTkFont(weight="bold")
-        ).grid(row=0, column=1, sticky="w", padx=(0, 10), pady=(0, 4))
-        self.form_college_name_entry = ctk.CTkEntry(
-            college_frame, width=360, placeholder_text="Enter college name"
-        )
-        self.form_college_name_entry.grid(row=1, column=0, sticky="ew", padx=(0, 10))
-        self.form_college_code_entry = ctk.CTkEntry(
-            college_frame, width=160, placeholder_text="e.g. 010"
-        )
-        self.form_college_code_entry.grid(row=1, column=1, sticky="w")
-        if college_details["name"]:
-            self.form_college_name_entry.insert(0, college_details["name"])
-        if college_details["code"]:
-            self.form_college_code_entry.insert(0, college_details["code"])
-        college_frame.grid_columnconfigure(0, weight=1)
-
+        # College Name and College Code are entered in the import window header,
+        # not in this participant preview.
         preview = ctk.CTkFrame(summary, fg_color="transparent")
         preview.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         table_frame = ctk.CTkFrame(preview)
@@ -976,6 +990,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             event_names = event_catalogue.get(ParticipantImportService._normalize_event_label(header), [])
             if event_names:
                 event_indexes[index] = event_names
+                normalized_header = ParticipantImportService._normalize_event_label(header)
+                if normalized_header in {"tabletennissingles", "tabletennisdoubles"} and index > 0:
+                    # In the supplied legacy Games form, the printed Table Tennis
+                    # headings are in L/N while the tick cells are in K/M.
+                    event_indexes[index - 1] = event_names
 
         event_categories = {}
         if dataset_type == "students":
@@ -1158,7 +1177,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 # Andhra Polytechnic, Kakinada as the host college.
                 if kind in {"students", "staff", "points"}:
                     required.discard("college_code")
-                    if not ({"college_code", "college_name"} & mapped_fields) and not self._selected_default_college_code() and len(getattr(self, "workbook_college_codes", [])) != 1:
+                    entered_college_details = (
+                        self.expected_dataset in {"students", "staff"}
+                        and self.import_college_name_entry.get().strip()
+                        and self.import_college_code_entry.get().strip()
+                    )
+                    if not entered_college_details and not ({"college_code", "college_name"} & mapped_fields) and not self._selected_default_college_code() and len(getattr(self, "workbook_college_codes", [])) != 1:
                         raise ValueError(
                             f"Worksheet '{item['sheet']['sheet']}' needs a College Name or College Code column, or select the workbook's college above.")
                 missing = required - mapped_fields
@@ -1234,7 +1258,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         details = self.workbook_default_college or {}
-        if self.expected_dataset == "staff" and self.gender_profile:
+        if self.expected_dataset == "staff":
             college_name = self.import_college_name_entry.get().strip()
             college_code = self.import_college_code_entry.get().strip()
             if not college_name or not college_code:
@@ -1265,11 +1289,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         if not default_code and len(getattr(self, "workbook_college_codes", [])) == 1:
             default_code = self.workbook_college_codes[0]
         details = self.workbook_default_college or {}
-        if self.form_profile:
-            college_name = self.form_college_name_entry.get().strip()
-            college_code = self.form_college_code_entry.get().strip()
+        if self.expected_dataset == "students":
+            college_name = self.import_college_name_entry.get().strip()
+            college_code = self.import_college_code_entry.get().strip()
             if not college_name or not college_code:
-                raise ValueError("College Name and College Code are required. Check the editable fields in the preview.")
+                raise ValueError("Enter both College Name and College Code in the import window before importing students.")
             # Keep the code as text so values such as 010 retain their leading zero.
             details = {"name": college_name, "code": college_code}
             default_code = college_code
