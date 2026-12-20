@@ -561,21 +561,38 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                  "Event selections are read from the form's own event columns. No mapping or AI is used.",
             wraplength=900, justify="left",
         ).pack(anchor="w", padx=14, pady=(0, 10))
-        preview = ctk.CTkScrollableFrame(summary, height=220)
-        preview.pack(fill="x", padx=12, pady=(0, 12))
-        ctk.CTkLabel(
-            preview, text="NAME OF THE PARTICIPANT                 PIN                 SELECTED EVENTS",
-            font=ctk.CTkFont(weight="bold"),
-        ).pack(anchor="w", padx=6, pady=4)
-        for record in records[:100]:
-            events = "; ".join(filter(None, (str(record.get("sports") or ""), str(record.get("games") or ""))))
-            ctk.CTkLabel(
-                preview,
-                text=f"{record.get('participant_name', '')}    |    {record.get('pin_number', '')}    |    {events or 'No event marks'}",
-                anchor="w", justify="left",
-            ).pack(fill="x", padx=6, pady=2)
-        if len(records) > 100:
-            ctk.CTkLabel(preview, text=f"... and {len(records) - 100} more rows").pack(anchor="w", padx=6)
+        preview = ctk.CTkFrame(summary, fg_color="transparent")
+        preview.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        table_frame = ctk.CTkFrame(preview)
+        table_frame.pack(fill="both", expand=True)
+        columns = ("row", "name", "pin", "gender", "events")
+        table = ttk.Treeview(
+            table_frame, columns=columns, show="headings",
+            height=min(14, max(5, len(records))),
+        )
+        headings = {
+            "row": ("#", 55), "name": ("Participant name", 230),
+            "pin": ("PIN", 150), "gender": ("Gender", 90),
+            "events": ("Selected sports / games", 560),
+        }
+        for key, (label, width) in headings.items():
+            table.heading(key, text=label)
+            table.column(key, width=width, minwidth=55, anchor="w")
+        for index, record in enumerate(records, start=1):
+            events = "; ".join(filter(None, (
+                str(record.get("sports") or ""), str(record.get("games") or "")
+            )))
+            table.insert("", "end", values=(
+                index, record.get("participant_name", ""),
+                record.get("pin_number", ""), record.get("gender", ""),
+                events or ("Cricket roster" if "cricket" in str(sheet.get("sheet", "")).casefold() else "No event marks"),
+            ))
+        vertical = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
+        horizontal = ttk.Scrollbar(table_frame, orient="horizontal", command=table.xview)
+        table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        table.pack(side="top", fill="both", expand=True)
+        vertical.pack(side="right", fill="y")
+        horizontal.pack(side="bottom", fill="x")
         self.status.configure(text=f"Ready to import {len(records)} participants. Confirm after checking the preview.")
         self.import_button.configure(state="normal")
 
