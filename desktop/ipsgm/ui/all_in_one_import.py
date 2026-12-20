@@ -131,11 +131,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         actions.pack(fill="x", padx=18, pady=8)
         self.analyze_button = ctk.CTkButton(
             actions,
-            text="Map Selected Worksheet" if expected_dataset else "Analyze All Sheets with AI",
+            text="Preview Selected Form" if form_profile else ("Analyze All Sheets with AI" if not expected_dataset else "Analyze Selected Worksheet"),
             command=self.analyze_workbook, width=210)
         self.analyze_button.pack(side="left")
         self.import_button = ctk.CTkButton(
-            actions, text="Import Selected Sheets",
+            actions, text="Import Participants" if form_profile else "Import Selected Sheets",
             command=self.import_selected, width=190, state="disabled")
         self.import_button.pack(side="left", padx=8)
         self.status = ctk.CTkLabel(self.content, text="Select an .xlsx or .xlsm workbook.",
@@ -190,7 +190,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.sheet_results = []
         self.file_label.configure(text=Path(path).name)
         self.status.configure(
-            text=f"Found {len(result['sheets'])} worksheets. Press Analyze All Sheets with AI.")
+            text=f"Found {len(result['sheets'])} worksheets. Select the form worksheet and preview it." if self.form_profile else f"Found {len(result['sheets'])} worksheets. Press Analyze All Sheets with AI.")
         self.import_button.configure(state="disabled")
         for child in self.review.winfo_children():
             child.destroy()
