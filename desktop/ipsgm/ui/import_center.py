@@ -145,7 +145,7 @@ class ImportCenterWindow(ctk.CTkToplevel):
             self.master_app.refresh_colleges()
 
     def choose_file(self, kind: str, form_profile=None):
-        if kind == "room":
+        if kind == "room" or form_profile == "room":
             mixed = messagebox.askyesno(
                 "Room allocation mode",
                 "Choose the room allocation mode.\n\nYES = Mixed (students and staff may share rooms)\nNO = Separate (Excel must include Room Type: STUDENT or STAFF).",
