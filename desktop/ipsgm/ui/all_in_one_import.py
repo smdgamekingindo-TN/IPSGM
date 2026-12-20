@@ -25,7 +25,7 @@ DATASET_LABELS = {
 REQUIRED_FIELDS = {
     "colleges": {"college_code", "name"},
     "students": {"pin_number", "participant_name"},
-    "staff": {"full_name"},
+    "staff": {"full_name", "staff_code"},
     # Room imports always use the configured host college (Andhra Polytechnic, Kakinada).
     # The workbook only needs to provide room number and capacity.
     "rooms": {"room_number", "capacity"},
