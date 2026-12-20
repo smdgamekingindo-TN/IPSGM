@@ -3285,18 +3285,47 @@ class EventWinningsWindow(WorkspaceWindow):
                     competition_level=self.level_var.get(), college_id=college_id)
                 staff_rows = service.list_staff_event_results(
                     competition_level=self.level_var.get(), college_id=college_id)
-                rows = [
-                    (f"STUDENT:{row['id']}", row) for row in student_rows
-                ] + [
-                    (f"STAFF:{row['id']}", row) for row in staff_rows
-                ]
-                rows.sort(key=lambda item: (
+                student_limits = {
+                    int(row["id"]): row["max_on_field"]
+                    for row in connection.execute(
+                        "SELECT event_id AS id, max_on_field FROM event_participation_limits"
+                    ).fetchall()
+                }
+                staff_limits = {
+                    int(row["id"]): row["max_on_field"]
+                    for row in connection.execute(
+                        "SELECT staff_event_id AS id, max_on_field FROM staff_event_participation_limits"
+                    ).fetchall()
+                }
+                combined = (
+                    [("STUDENT", row) for row in student_rows]
+                    + [("STAFF", row) for row in staff_rows]
+                )
+                grouped_teams = {}
+                display_rows = []
+                for participant_kind, row in combined:
+                    limits = student_limits if participant_kind == "STUDENT" else staff_limits
+                    max_on_field = limits.get(int(row["event_id"]))
+                    if max_on_field is not None and int(max_on_field) > 2:
+                        key = (
+                            participant_kind, int(row["college_id"]), row["event_id"],
+                            row.get("place"), row.get("tied"), row["points"],
+                        )
+                        grouped_teams.setdefault(key, []).append(row)
+                    else:
+                        display_rows.append((f"{participant_kind}:{row['id']}", row))
+                for index, ((participant_kind, _college_id, _event_id, _place, _tied, _points), members) in enumerate(grouped_teams.items()):
+                    team_row = dict(members[0])
+                    team_row["participant_name"] = f"TEAM · {len(members)} players"
+                    team_row["pin_number"] = ""
+                    display_rows.append((f"TEAM:{participant_kind}:{index}", team_row))
+                display_rows.sort(key=lambda item: (
                     str(item[1].get("event_name") or "").casefold(),
                     -(int(item[1].get("points") or 0)),
                     str(item[1].get("college_code") or ""),
                     str(item[1].get("participant_name") or "").casefold(),
                 ))
-                return rows
+                return display_rows
             if kind == "STAFF":
                 rows = service.list_staff_event_results(
                     competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
@@ -3311,8 +3340,8 @@ class EventWinningsWindow(WorkspaceWindow):
                     "SELECT max_on_field FROM event_participation_limits WHERE event_id=?",
                     (event_id,),
                 ).fetchone()
-        # Team events (more than two on-field players) are shown once per college
-        # with every recorded team member's name, avoiding repeated team awards.
+        # Team events are represented by one team row per college and event.
+        # The college name identifies the team; players are not split into rows.
         if limit is not None and int(limit["max_on_field"]) > 2:
             grouped = {}
             for row in rows:
@@ -3322,10 +3351,8 @@ class EventWinningsWindow(WorkspaceWindow):
             result = []
             for members in grouped.values():
                 first = dict(members[0])
-                first["participant_name"] = ", ".join(
-                    sorted({item["participant_name"] for item in members}, key=str.casefold))
-                first["pin_number"] = ", ".join(
-                    str(item["pin_number"]) for item in members if item.get("pin_number"))
+                first["participant_name"] = f"TEAM · {len(members)} players"
+                first["pin_number"] = ""
                 result.append(first)
             return result
         return rows
