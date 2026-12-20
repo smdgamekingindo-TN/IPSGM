@@ -194,8 +194,8 @@ class StudentServiceTests(unittest.TestCase):
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
         ).fetchone()["approval_status"]
         self.assertEqual(status, "PENDING")
-    def test_ineligible_student_cannot_be_approved(self):
-        student_id = self.create_student(date_of_birth="2005-01-01")
+    def test_student_with_out_of_range_pin_cannot_be_approved(self):
+        student_id = self.create_student(pin_number="23010-CM-001")
         with self.assertRaisesRegex(ValueError, "ineligible and cannot be approved"):
             self.service.approve_student(student_id)
         status = self.connection.execute(
