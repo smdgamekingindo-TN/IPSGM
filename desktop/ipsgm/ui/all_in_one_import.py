@@ -37,18 +37,27 @@ IMPORT_ORDER = {"colleges": 0, "students": 1, "staff": 2, "rooms": 3, "points": 
 class AllInOneWorkbookWindow(ctk.CTkToplevel):
     """AI-assisted multi-sheet workbook classification, mapping, review and import."""
 
-    def __init__(self, master, handlers, expected_dataset=None):
+    def __init__(self, master, handlers, expected_dataset=None, form_profile=None):
         super().__init__(master)
         self.handlers = handlers
         self.expected_dataset = expected_dataset
+        self.form_profile = form_profile
+        self.form_profile = form_profile
         self.master_app = handlers.master_app
         self.result = None
         self.path = None
         self.workbook_default_college = None
         self.sheet_results = []
         self.include_vars = {}
+        profile_labels = {
+            "games_boys": "Games · Boys", "games_girls": "Games · Girls",
+            "athletics_boys": "Athletics · Boys", "athletics_girls": "Athletics · Girls",
+            "cricket_boys": "Cricket · Boys", "staff_men": "Staff · Men",
+            "staff_women": "Staff · Women", "college": "Colleges", "room": "Rooms",
+        }
+        self.form_label = profile_labels.get(form_profile)
         self.title(
-            f"IPSGM · {DATASET_LABELS[expected_dataset]} Import"
+            f"IPSGM · {self.form_label or DATASET_LABELS[expected_dataset]} Import"
             if expected_dataset else "IPSGM · All-in-One Excel Import")
         fit_window(self, maximize=True)
         self.configure(fg_color=("#F4F6FA", "#111827"))
@@ -64,11 +73,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         ).pack(side="left")
         ctk.CTkLabel(
             header,
-            text=f"{DATASET_LABELS[expected_dataset]} Excel Import"
+            text=f"{self.form_label or DATASET_LABELS[expected_dataset]} Excel Import"
             if expected_dataset else "All-in-One Excel Import",
             font=ctk.CTkFont(size=24, weight="bold")).pack(side="right")
         intro = (
-            f"Choose the {DATASET_LABELS[expected_dataset]} worksheet, then map its Excel columns to IPSGM fields."
+            f"Choose the {self.form_label or DATASET_LABELS[expected_dataset]} worksheet, then map its Excel columns to IPSGM fields. Event marks are detected automatically; review the mapped rows before importing."
             if expected_dataset else
             "Choose one workbook containing multiple worksheets. AI can identify supported IPSGM data types and map columns. Review every sheet before importing."
         )
@@ -606,7 +615,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
             # Separate Boys/Girls college forms often omit a Gender column.
             if dataset_type in {"students", "staff"} and not record.get("gender"):
-                source_title = " ".join((sheet_title, form_title, file_title))
+                source_title = " ".join((sheet_title, form_title, file_title, self.form_profile or ""))
                 if any(token in source_title for token in ("boys", "boy", "men", "male")):
                     record["gender"] = "Male"
                 elif any(token in source_title for token in ("girls", "girl", "women", "female")):
