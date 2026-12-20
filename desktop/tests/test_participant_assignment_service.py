@@ -128,6 +128,35 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         self.assertEqual(result[0]["student_id"], self.student_id)
         self.assertGreater(result[0]["chest_number"], 0)
 
+    def test_global_chest_number_allocation_rejects_pending_student(self):
+        event_id = self.create_event("800M-PENDING", "800 Metres Pending")
+        batch_id = "test-pending-athletics-preference-batch"
+        pending_student = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, date_of_birth,
+                regular_student, industrial_training, industrial_training_in_academic_schedule,
+                approval_status)
+               VALUES (?, '26010-CM-099', 'Pending Student', 'Male', '2007-05-01', 1, 0, 0, 'PENDING')""",
+            (self.college_id,),
+        ).lastrowid
+        self.connection.execute(
+            """INSERT INTO import_batches
+               (id, college_id, source_file, source_sheet, status, total_rows, inserted_rows)
+               VALUES (?, ?, 'students.xlsx', 'Students', 'COMPLETED', 1, 1)""",
+            (batch_id, self.college_id),
+        )
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id, import_batch_id, source_event_name, event_id, match_status)
+               VALUES (?, ?, 'Sports: 800 Metres', ?, 'MATCHED')""",
+            (pending_student, batch_id, event_id),
+        )
+        with self.assertRaisesRegex(ValueError, "must be approved"):
+            self.assignments.allocate_chest_numbers([pending_student])
+        self.assertIsNone(self.connection.execute(
+            "SELECT chest_number FROM students WHERE id=?", (pending_student,)
+        ).fetchone()["chest_number"])
+
     def test_global_chest_number_allocation_rejects_duplicate_numbers(self):
         event_id = self.create_event("100M", "100 Metres")
         self.assignments.assign(student_id=self.student_id, event_id=event_id, competition_level="Regional")
