@@ -279,10 +279,8 @@ class StudentManagementWindow(WorkspaceWindow):
             self.pin_entry.configure(state="normal")
             self.pin_entry.delete(0, "end")
             self.pin_entry.insert(0, row["pin_number"])
-            for entry, value in (
-                (self.name_entry, row["participant_name"]),
-                entry.delete(0, "end")
-                entry.insert(0, value or "")
+            self.name_entry.delete(0, "end")
+            self.name_entry.insert(0, row["participant_name"] or "")
             self.gender_var.set(row["gender"] or "Male")
             self.save_button.configure(text="Update Student", state="normal")
             self.approve_button.configure(state="normal")
