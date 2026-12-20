@@ -350,8 +350,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
 
             mapping_frame = ctk.CTkFrame(row, fg_color="transparent")
             mapping_frame.grid(row=1, column=1, columnspan=2, sticky="ew", padx=6, pady=(2, 8))
+            reason_text = str(item.get("reason") or "")
+            if item["dataset_type"] in {"students", "staff"}:
+                reason_text += " Event columns are detected automatically; use ✓ in selected event cells."
             reason_label = ctk.CTkLabel(
-                row, text=str(item.get("reason") or ""), anchor="w", justify="left",
+                row, text=reason_text, anchor="w", justify="left",
                 wraplength=850, font=ctk.CTkFont(size=10),
                 text_color=("gray45", "gray65"))
             reason_label.grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=(0, 8))
@@ -437,7 +440,10 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 current["mappings"] = fallback["mappings"]
                 current["confidence"] = fallback["confidence"] if current["mappings"] else 0.0
                 confidence.configure(text=f"Header confidence: {round(float(current['confidence']) * 100)}%")
-                reason.configure(text="Dataset type changed manually; mappings were re-evaluated from column headers.")
+                reason_text = "Dataset type changed manually; mappings were re-evaluated from column headers."
+                if kind in {"students", "staff"}:
+                    reason_text += " Event columns are detected automatically; use ✓ in selected event cells."
+                reason.configure(text=reason_text)
                 render_mapping_controls(current, target)
                 include.set(kind != "unknown" and bool(current["mappings"]))
                 self._refresh_import_button()
