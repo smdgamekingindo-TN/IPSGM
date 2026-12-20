@@ -80,57 +80,79 @@ class ImportCenterWindow(ctk.CTkToplevel):
             wraplength=980, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 18))
 
-        # Full college workbook path remains available for college details,
-        # staff and operational sheets. Student entry forms are separate by gender.
-        workbook_card = ctk.CTkFrame(
-            content, corner_radius=14, border_width=1,
-            border_color=("#D8DEE9", "#374151"),
+        # Four independent import workflows. Student and Staff reveal their
+        # gender-specific choices before opening the corresponding importer.
+        self.workflow_frame = ctk.CTkFrame(content, fg_color="transparent")
+        self.workflow_frame.pack(fill="x", padx=24, pady=(0, 12))
+        self.workflow_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        workflows = (
+            ("Students", "Import student records", self.show_student_choices),
+            ("Staff", "Import staff records", self.show_staff_choices),
+            ("Points", "Import event scores", lambda: self.open_dataset_import("points")),
+            ("Rooms", "Import room capacity and allocation", lambda: self.open_dataset_import("rooms")),
         )
-        workbook_card.pack(fill="x", padx=24, pady=(0, 12))
-        ctk.CTkLabel(
-            workbook_card, text="Complete College Workbook",
-            font=ctk.CTkFont(size=19, weight="bold"),
-        ).pack(anchor="w", padx=18, pady=(14, 3))
-        ctk.CTkLabel(
-            workbook_card,
-            text="Import College Details, Boys and Girls entry forms, Staff and other supported sheets together.",
-            wraplength=900, justify="left", text_color=("gray40", "gray70"),
-        ).pack(anchor="w", padx=18, pady=(0, 9))
-        ctk.CTkButton(
-            workbook_card, text="Choose Complete Workbook",
-            command=self.open_college_workbook, width=240, height=38,
-        ).pack(anchor="w", padx=18, pady=(0, 14))
-
-        self._section(
-            content, "Student Entry Forms",
-            "Choose the correct gender form. Both forms use the NEW combined Games + Athletics layout; Cricket is included as a Games column.",
-        )
-        form_grid = ctk.CTkFrame(content, fg_color="transparent")
-        form_grid.pack(fill="x", padx=24, pady=(2, 12))
-        form_grid.grid_columnconfigure((0, 1), weight=1)
-        for column, (label, profile, description) in enumerate((
-            ("Boys · Games + Athletics", "combined_boys",
-             "Import the boys' combined official form. Reads Games and Athletics event columns from the same sheet."),
-            ("Girls · Games + Athletics", "combined_girls",
-             "Import the girls' combined official form using the identical column layout."),
-        )):
+        for column, (label, description, command) in enumerate(workflows):
             card = ctk.CTkFrame(
-                form_grid, corner_radius=12, border_width=1,
+                self.workflow_frame, corner_radius=12, border_width=1,
                 border_color=("#D8DEE9", "#374151"),
             )
             card.grid(row=0, column=column, sticky="nsew", padx=5, pady=5)
             ctk.CTkLabel(
-                card, text=label, font=ctk.CTkFont(size=17, weight="bold"),
-            ).pack(anchor="w", padx=14, pady=(13, 3))
+                card, text=label, font=ctk.CTkFont(size=18, weight="bold"),
+            ).pack(anchor="w", padx=14, pady=(14, 4))
             ctk.CTkLabel(
-                card, text=description, wraplength=360, justify="left",
+                card, text=description, wraplength=190, justify="left",
                 text_color=("gray40", "gray70"),
-            ).pack(anchor="w", padx=14, pady=(0, 10))
+            ).pack(anchor="w", padx=14, pady=(0, 12))
             ctk.CTkButton(
-                card, text="Import Boys Form" if column == 0 else "Import Girls Form",
-                height=36,
-                command=lambda p=profile: self.open_gender_form(p),
-            ).pack(anchor="w", padx=14, pady=(0, 14))
+                card, text=f"Open {label}", height=38, command=command,
+            ).pack(fill="x", padx=14, pady=(0, 14))
+
+        self.choice_panel = ctk.CTkFrame(
+            content, corner_radius=12, border_width=1,
+            border_color=("#D8DEE9", "#374151"),
+        )
+        self.choice_title = ctk.CTkLabel(
+            self.choice_panel, text="Select a category",
+            font=ctk.CTkFont(size=17, weight="bold"),
+        )
+        self.choice_title.pack(anchor="w", padx=16, pady=(12, 8))
+        self.choice_buttons = ctk.CTkFrame(self.choice_panel, fg_color="transparent")
+        self.choice_buttons.pack(fill="x", padx=12, pady=(0, 12))
+        self.choice_panel.pack_forget()
+
+    def show_student_choices(self):
+        self._show_gender_choices("Select student form", (
+            ("Boys", lambda: self.open_gender_form("combined_boys")),
+            ("Girls", lambda: self.open_gender_form("combined_girls")),
+        ))
+
+    def show_staff_choices(self):
+        self._show_gender_choices("Select staff form", (
+            ("Men", lambda: self.open_staff_gender("Male")),
+            ("Women", lambda: self.open_staff_gender("Female")),
+        ))
+
+    def _show_gender_choices(self, title, choices):
+        for child in self.choice_buttons.winfo_children():
+            child.destroy()
+        self.choice_title.configure(text=title)
+        for label, command in choices:
+            ctk.CTkButton(
+                self.choice_buttons, text=label, width=180, height=38,
+                command=command,
+            ).pack(side="left", padx=6)
+        self.choice_panel.pack(fill="x", padx=24, pady=(0, 12))
+
+    def open_dataset_import(self, dataset):
+        self.all_in_one_window = AllInOneWorkbookWindow(
+            self, handlers=self, expected_dataset=dataset,
+        )
+
+    def open_staff_gender(self, gender):
+        self.all_in_one_window = AllInOneWorkbookWindow(
+            self, handlers=self, expected_dataset="staff", gender_profile=gender,
+        )
 
     def open_college_workbook(self):
         self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
