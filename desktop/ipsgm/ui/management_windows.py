@@ -3220,10 +3220,11 @@ class EventWinningsWindow(WorkspaceWindow):
         with get_connection() as connection:
             self.events = EventService(connection).list_events()
             self.staff_events = StaffService(connection).list_staff_events()
-        self.event_options = {
+        self.event_options = {"All Events": ("ALL", None)}
+        self.event_options.update({
             f'{row["event_name"]} · {row["gender_category"]}': ("STUDENT", int(row["id"]))
             for row in self.events
-        }
+        })
         self.event_options.update({
             f'STAFF · {row["event_name"]} · {row["gender_category"]}': ("STAFF", int(row["id"]))
             for row in self.staff_events
@@ -3278,6 +3279,23 @@ class EventWinningsWindow(WorkspaceWindow):
         kind, event_id = option
         with get_connection() as connection:
             service = EventPointsService(connection)
+            if kind == "ALL":
+                student_rows = service.list_event_results(
+                    competition_level=self.level_var.get(), college_id=college_id)
+                staff_rows = service.list_staff_event_results(
+                    competition_level=self.level_var.get(), college_id=college_id)
+                rows = [
+                    (f"STUDENT:{row['id']}", row) for row in student_rows
+                ] + [
+                    (f"STAFF:{row['id']}", row) for row in staff_rows
+                ]
+                rows.sort(key=lambda item: (
+                    str(item[1].get("event_name") or "").casefold(),
+                    -(int(item[1].get("points") or 0)),
+                    str(item[1].get("college_code") or ""),
+                    str(item[1].get("participant_name") or "").casefold(),
+                ))
+                return rows
             if kind == "STAFF":
                 rows = service.list_staff_event_results(
                     competition_level=self.level_var.get(), event_id=event_id, college_id=college_id)
@@ -3323,8 +3341,13 @@ class EventWinningsWindow(WorkspaceWindow):
         try:
             rows = self._load_rows()
             self.results_table.delete(*self.results_table.get_children())
-            for row in rows:
-                self.results_table.insert("", "end", iid=str(row["id"]), values=(
+            for item in rows:
+                if isinstance(item, tuple):
+                    iid, row = item
+                else:
+                    row = item
+                    iid = f"{'STAFF' if 'staff_code' in row else 'STUDENT'}:{row['id']}"
+                self.results_table.insert("", "end", iid=iid, values=(
                     self._position(row), row["participant_name"],
                     f'{row["college_code"]} · {row["college_name"]}',
                     row["event_name"], row["points"]))
