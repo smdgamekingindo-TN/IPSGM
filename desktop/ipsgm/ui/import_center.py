@@ -76,32 +76,69 @@ class ImportCenterWindow(ctk.CTkToplevel):
                      font=ctk.CTkFont(size=26, weight="bold")).pack(side="right")
         ctk.CTkLabel(
             content,
-            text="Select one college workbook. The importer detects College Details, combined Games + Athletics forms, Staff and Room sheets automatically. Review all detected records together before importing.",
+            text="Choose the import workflow. Boys and Girls remain separate, and each participant form contains Games and Athletics together.",
             wraplength=980, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 18))
 
+        # Full college workbook path remains available for college details,
+        # staff and operational sheets. Student entry forms are separate by gender.
         workbook_card = ctk.CTkFrame(
             content, corner_radius=14, border_width=1,
             border_color=("#D8DEE9", "#374151"),
         )
         workbook_card.pack(fill="x", padx=24, pady=(0, 12))
         ctk.CTkLabel(
-            workbook_card, text="Import Complete College Workbook",
-            font=ctk.CTkFont(size=20, weight="bold"),
-        ).pack(anchor="w", padx=18, pady=(16, 3))
+            workbook_card, text="Complete College Workbook",
+            font=ctk.CTkFont(size=19, weight="bold"),
+        ).pack(anchor="w", padx=18, pady=(14, 3))
         ctk.CTkLabel(
             workbook_card,
-            text="One import flow for the entire college workbook. Boys and girls use the same combined Games + Athletics format. There is no separate Cricket import or separate Games/Athletics import.",
-            wraplength=900, justify="left",
-            text_color=("gray40", "gray70"),
-        ).pack(anchor="w", padx=18, pady=(0, 10))
+            text="Import College Details, Boys and Girls entry forms, Staff and other supported sheets together.",
+            wraplength=900, justify="left", text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=18, pady=(0, 9))
         ctk.CTkButton(
-            workbook_card, text="Choose Workbook & Preview",
-            command=self.open_college_workbook, width=240, height=40,
-        ).pack(anchor="w", padx=18, pady=(0, 16))
+            workbook_card, text="Choose Complete Workbook",
+            command=self.open_college_workbook, width=240, height=38,
+        ).pack(anchor="w", padx=18, pady=(0, 14))
+
+        self._section(
+            content, "Student Entry Forms",
+            "Choose the correct gender form. Both forms use the NEW combined Games + Athletics layout; Cricket is included as a Games column.",
+        )
+        form_grid = ctk.CTkFrame(content, fg_color="transparent")
+        form_grid.pack(fill="x", padx=24, pady=(2, 12))
+        form_grid.grid_columnconfigure((0, 1), weight=1)
+        for column, (label, profile, description) in enumerate((
+            ("Boys · Games + Athletics", "combined_boys",
+             "Import the boys' combined official form. Reads Games and Athletics event columns from the same sheet."),
+            ("Girls · Games + Athletics", "combined_girls",
+             "Import the girls' combined official form using the identical column layout."),
+        )):
+            card = ctk.CTkFrame(
+                form_grid, corner_radius=12, border_width=1,
+                border_color=("#D8DEE9", "#374151"),
+            )
+            card.grid(row=0, column=column, sticky="nsew", padx=5, pady=5)
+            ctk.CTkLabel(
+                card, text=label, font=ctk.CTkFont(size=17, weight="bold"),
+            ).pack(anchor="w", padx=14, pady=(13, 3))
+            ctk.CTkLabel(
+                card, text=description, wraplength=360, justify="left",
+                text_color=("gray40", "gray70"),
+            ).pack(anchor="w", padx=14, pady=(0, 10))
+            ctk.CTkButton(
+                card, text="Import Boys Form" if column == 0 else "Import Girls Form",
+                height=36,
+                command=lambda p=profile: self.open_gender_form(p),
+            ).pack(anchor="w", padx=14, pady=(0, 14))
 
     def open_college_workbook(self):
         self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
+
+    def open_gender_form(self, profile):
+        self.all_in_one_window = AllInOneWorkbookWindow(
+            self, handlers=self, expected_dataset="students", form_profile=profile,
+        )
 
     def close(self):
         self.destroy()
