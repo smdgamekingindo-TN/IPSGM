@@ -897,10 +897,11 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             # Separate Boys/Girls college forms often omit a Gender column.
             if dataset_type in {"students", "staff"} and not record.get("gender"):
                 source_title = " ".join((sheet_title, form_title, file_title, self.form_profile or ""))
-                if any(token in source_title for token in ("boys", "boy", "men", "male")):
-                    record["gender"] = "Male"
-                elif any(token in source_title for token in ("girls", "girl", "women", "female")):
+                # Check female labels first: "women" contains the substring "men".
+                if any(token in source_title for token in ("girls", "girl", "women", "female")):
                     record["gender"] = "Female"
+                elif any(token in source_title for token in ("boys", "boy", "men", "male")):
+                    record["gender"] = "Male"
 
             # Multi-row college forms contain a subheader row (Singles/Doubles)
             # before the participant list. Never pass those rows to the importer.
