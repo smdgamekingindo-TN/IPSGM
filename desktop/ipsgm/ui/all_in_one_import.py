@@ -523,6 +523,14 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 event_name for index, event_name in event_indexes.items()
                 if index < len(row) and self._is_selected_event_cell(row[index])
             ]
+
+            # The official college Cricket Entry Form is a roster-only sheet:
+            # it has Name and PIN columns, not a separate Cricket checkbox.
+            # Treat each participant row on that sheet as a Cricket entry.
+            sheet_title = str(item["sheet"].get("sheet") or "").casefold()
+            if dataset_type == "students" and "cricket" in sheet_title:
+                selected_events.append("Cricket")
+
             if selected_events:
                 if dataset_type == "students":
                     sports = []
