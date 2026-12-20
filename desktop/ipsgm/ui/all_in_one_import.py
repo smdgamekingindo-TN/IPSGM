@@ -42,7 +42,6 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
         self.handlers = handlers
         self.expected_dataset = expected_dataset
         self.form_profile = form_profile
-        self.form_profile = form_profile
         self.master_app = handlers.master_app
         self.result = None
         self.path = None
