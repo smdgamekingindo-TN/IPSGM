@@ -3132,12 +3132,13 @@ class ChestNumberAllocatorWindow(WorkspaceWindow):
                         if int(paid["total"]) >= required:
                             paid_any = True
                             break
-                    if row["approval_status"] != "APPROVED":
-                        status = "Pending approval"
-                    elif row["chest_number"] is not None:
+                    # The allocator must list only approved students whose
+                    # full participation fee has been paid for at least one level.
+                    # Keep unpaid and unapproved participants out of this window.
+                    if row["approval_status"] != "APPROVED" or not paid_any:
+                        continue
+                    if row["chest_number"] is not None:
                         status = "Allocated"
-                    elif not paid_any:
-                        status = "Payment pending"
                     else:
                         status = "Ready to allocate"
                     iid = str(sid)
