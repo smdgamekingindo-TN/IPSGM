@@ -92,10 +92,45 @@ class ParticipantImportServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["inserted"], 1)
         self.assertEqual(len(result["duplicates"]), 1)
+        self.assertEqual(result["duplicates"][0]["reason"], "identity_conflict")
         row = self.connection.execute(
             "SELECT participant_name FROM students WHERE pin_number='26010-CM-001'"
         ).fetchone()
         self.assertEqual(row["participant_name"], "Original Name")
+
+    def test_same_pin_with_different_gender_is_an_identity_conflict(self):
+        self.connection.execute(
+            """INSERT INTO students (college_id, pin_number, participant_name, gender)
+               VALUES (?, '26010-CM-009', 'Male Student', 'Male')""",
+            (self.college_id,),
+        )
+        incoming = {
+            "pin_number": "26010-CM-009",
+            "participant_name": "Female Student",
+            "gender": "Female",
+            "games": "Volleyball",
+        }
+        result = self.service.import_records(
+            college_id=self.college_id,
+            source_file="college.xlsx",
+            source_sheet="Games Girls",
+            records=[incoming],
+        )
+        self.assertEqual(result["inserted"], 0)
+        self.assertEqual(result["duplicates"][0]["reason"], "identity_conflict")
+        self.assertEqual(result["event_preferences"]["matched"], 0)
+        self.assertEqual(
+            self.connection.execute(
+                "SELECT participant_name, gender FROM students WHERE pin_number='26010-CM-009'"
+            ).fetchone()[:],
+            ("Male Student", "Male"),
+        )
+        self.assertEqual(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM participant_event_preferences"
+            ).fetchone()[0],
+            0,
+        )
 
     def test_repeated_pin_inside_same_workbook_is_skipped(self):
         result = self.service.import_records(
