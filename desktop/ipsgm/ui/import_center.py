@@ -81,39 +81,29 @@ class ImportCenterWindow(ctk.CTkToplevel):
                      font=ctk.CTkFont(size=26, weight="bold")).pack(side="right")
         ctk.CTkLabel(
             content,
-            text="Choose the exact college form you received. Every option opens a guided Excel workflow: choose workbook → select worksheet → map columns → review → import.",
+            text="Import the complete college workbook in one pass. IPSGM forms, college details, participants and staff are detected automatically; review the records before confirming.",
             wraplength=980, justify="left",
-        ).pack(anchor="w", padx=24, pady=(0, 16))
+        ).pack(anchor="w", padx=24, pady=(0, 18))
 
-        self._section(content, "STUDENT ENTRY FORMS", "Participant lists and event selections")
-        student_forms = (
-            ("Games · Boys", "games_boys", "Games form for boys"),
-            ("Games · Girls", "games_girls", "Games form for girls"),
-            ("Athletics · Boys", "athletics_boys", "Athletics form for boys"),
-            ("Athletics · Girls", "athletics_girls", "Athletics form for girls"),
-            ("Cricket · Boys", "cricket_boys", "Cricket roster for boys"),
-        )
-        self._form_grid(content, student_forms, "student")
-
-        self._section(content, "STAFF ENTRY FORMS", "Faculty and officiating staff")
-        staff_forms = (
-            ("Staff · Men", "staff_men", "Staff form for men"),
-            ("Staff · Women", "staff_women", "Staff form for women"),
-        )
-        self._form_grid(content, staff_forms, "staff")
-
-        self._section(content, "MASTER DATA & ACCOMMODATION", "Setup data used by participant registration and room allocation")
-        self._form_grid(content, (
-            ("Colleges", "college", "Import college codes, names and contact details"),
-            ("Rooms", "room", "Import room numbers and capacities, then allocate participants"),
-        ), "other")
-
+        workbook_card = ctk.CTkFrame(content, corner_radius=14, border_width=1, border_color=("#D8DEE9", "#374151"))
+        workbook_card.pack(fill="x", padx=24, pady=(0, 12))
+        ctk.CTkLabel(workbook_card, text="College Workbook", font=ctk.CTkFont(size=20, weight="bold")).pack(anchor="w", padx=18, pady=(16, 3))
         ctk.CTkLabel(
-            content,
-            text="Event cells marked ✓ / ✔ / ☑ are detected automatically. You can still correct column mappings and review every row before confirming the import.",
-            wraplength=980, justify="left", text_color=("gray40", "gray70"),
-        ).pack(anchor="w", padx=24, pady=18)
+            workbook_card,
+            text="One Excel workbook containing College Details, Games, Athletics, Cricket and Staff sheets. College code, name and district are read from College Details automatically.",
+            wraplength=900, justify="left", text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=18, pady=(0, 10))
+        ctk.CTkButton(workbook_card, text="Choose Workbook & Preview", command=self.open_college_workbook, width=220, height=38).pack(anchor="w", padx=18, pady=(0, 16))
 
+        room_card = ctk.CTkFrame(content, corner_radius=14, border_width=1, border_color=("#D8DEE9", "#374151"))
+        room_card.pack(fill="x", padx=24, pady=(0, 12))
+        ctk.CTkLabel(room_card, text="Room Inventory", font=ctk.CTkFont(size=18, weight="bold")).pack(anchor="w", padx=18, pady=(14, 3))
+        ctk.CTkLabel(room_card, text="Import room numbers and capacities, then allocate participating colleges.", text_color=("gray40", "gray70")).pack(anchor="w", padx=18, pady=(0, 9))
+        ctk.CTkButton(room_card, text="Import Rooms", command=lambda: self.choose_file("room", "room"), width=150, height=36).pack(anchor="w", padx=18, pady=(0, 14))
+
+    def open_college_workbook(self):
+        # Import all official forms from one workbook using its College Details sheet.
+        self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
     def _section(self, parent, title, subtitle):
         section = ctk.CTkFrame(parent, fg_color="transparent")
         section.pack(fill="x", padx=24, pady=(8, 2))
