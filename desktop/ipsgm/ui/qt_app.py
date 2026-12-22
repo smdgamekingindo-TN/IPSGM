@@ -29,7 +29,8 @@ from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.ui.qt_import_center import QtImportCenterDialog
-from ipsgm.ui.qt_settings_dialog import QtSettingsDialog
+from ipsgm.ui.qt_settings_dialog import QtSettingsDialog, StaffEventSettings
+from ipsgm.ui.qt_workspace import prepare_workspace
 from ipsgm.ui.qt_theme import apply_theme
 from ipsgm.app_settings import load_app_settings
 from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
@@ -574,9 +575,7 @@ class IPSGMQtApplication(QMainWindow):
 
     def _workspace(self, dialog):
         if not isinstance(dialog, QtImportCenterDialog):
-            back = QPushButton("←  Dashboard")
-            back.clicked.connect(dialog.reject)
-            dialog.layout().insertWidget(0, back, 0, Qt.AlignmentFlag.AlignLeft)
+            prepare_workspace(dialog)
         dialog.exec()
         dialog.deleteLater()
         self.refresh_dashboard()
@@ -838,7 +837,12 @@ class StaffManagementDialog(QDialog):
         root = QVBoxLayout(self)
         heading = QLabel("Faculty & Staff Management")
         heading.setObjectName("sectionTitle")
-        root.addWidget(heading)
+        header = QHBoxLayout()
+        header.addWidget(heading, 1)
+        rules = QPushButton("Staff event rules")
+        rules.clicked.connect(self.event_settings)
+        header.addWidget(rules)
+        root.addLayout(header)
         root.addWidget(QLabel("Fill in the required fields (*) to add staff. Select a row to edit it. Clear Form starts a new entry."))
 
         self.name = QLineEdit()
@@ -914,6 +918,11 @@ class StaffManagementDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.cellClicked.connect(self._load_selected_form)
         root.addWidget(self.table, 1)
+
+    def event_settings(self):
+        dialog = StaffEventSettings(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def refresh_staff(self, *_args: Any) -> None:
         try:

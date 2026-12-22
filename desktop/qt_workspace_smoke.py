@@ -26,7 +26,8 @@ def main() -> None:
         from ipsgm.ui.qt_event_preferences_dialog import QtEventPreferenceReviewDialog
         from ipsgm.ui.qt_import_dialog import QtImportDialog
         from ipsgm.ui.qt_import_center import QtImportCenterDialog
-        from ipsgm.ui.qt_settings_dialog import QtSettingsDialog
+        from ipsgm.ui.qt_settings_dialog import QtSettingsDialog, StaffEventSettings
+        from ipsgm.ui.qt_workspace import prepare_workspace
         from ipsgm.ui.qt_theme import apply_theme
         from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
         from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
@@ -107,6 +108,25 @@ def main() -> None:
                 importer.mapping_controls[1].setCurrentIndex(0)
                 assert not importer.import_button.isEnabled()
             importer.close()
+        rules = StaffEventSettings()
+        assert rules.events
+        rules.format.setCurrentText("Team")
+        assert rules.substitutes.isEnabled() and rules.players.minimum() == 2
+        rules.substitutes.setValue(3)
+        rules.format.setCurrentText("Individual")
+        assert not rules.substitutes.isEnabled() and rules.substitutes.value() == 0
+        rules.save_event()
+        assert rules.result() == 1, errors
+        from PySide6.QtWidgets import QScrollArea
+        for dialog in dialogs:
+            if isinstance(dialog, (QtSettingsDialog, QtImportCenterDialog, QtImportDialog, QtWinningsDialog)):
+                continue
+            prepare_workspace(dialog)
+            dialog.resize(700, 480)
+            dialog.show()
+            app.processEvents()
+            assert dialog.findChild(QScrollArea).widget().layout() is not None
+            dialog.hide()
         apply_theme('dark')
         apply_theme('light')
         for dialog in dialogs:
