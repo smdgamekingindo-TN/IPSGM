@@ -141,6 +141,10 @@ class StaffServiceTests(unittest.TestCase):
                        '2026-12-10','UPI',?)""",
             (self.college_id, f"PERSON_PAYMENT|STAFF|{staff_id}|REGIONAL"),
         )
+        self.connection.execute("UPDATE payment_records SET is_voided=1 WHERE receipt_number='STAFF-FEE-TEST'")
+        with self.assertRaisesRegex(ValueError, "Full participating-faculty fee"):
+            self.service.issue_chest_number(assignment_id)
+        self.connection.execute("UPDATE payment_records SET is_voided=0 WHERE receipt_number='STAFF-FEE-TEST'")
         result = self.service.issue_chest_number(assignment_id)
         self.assertRegex(result["chest_number"], r"^010-BDS-(0[1-9]|1[0-9]|2[0-9])$")
         again = self.service.issue_chest_number(assignment_id)

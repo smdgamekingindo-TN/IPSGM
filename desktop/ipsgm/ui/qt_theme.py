@@ -96,13 +96,14 @@ def apply_theme(theme: str | None = None) -> str:
             background: {alternate}; color: {text}; border: 1px solid {border};
             border-radius: 8px; padding: 7px 12px;
         }}
+        QPushButton#statusFilter:checked {{ background: #2059CE; color: white; border-color: #2059CE; }}
         QPushButton#primaryButton {{ background: #2059CE; color: #FFFFFF; }}
         QPushButton#dangerButton {{ background: #8F1D2C; color: #FFFFFF; }}
         QPushButton:hover {{ background: {selection}; color: {text}; }}
         QPushButton#primaryButton:hover {{ background: #1545AA; }}
         QPushButton#dangerButton:hover {{ background: #AD293D; }}
         QPushButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
-        QPushButton#dangerButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
+        QPushButton#primaryButton:disabled, QPushButton#dangerButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
         QLineEdit:focus, QComboBox:focus, QPushButton:focus {{ border: 1px solid #4485EE; }}
         QTableView::item {{ padding: 4px; }}
         QTableView::item:selected {{ background: {selection}; color: {text}; }}

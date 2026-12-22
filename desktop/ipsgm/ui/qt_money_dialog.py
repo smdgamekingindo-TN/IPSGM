@@ -6,13 +6,12 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QLineEdit, QFrame,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.payment_service import PaymentService
 
 
@@ -23,7 +22,7 @@ class QtMoneyCalculatorDialog(QDialog):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Money Calculator · IPSGM")
+        self.setWindowTitle("Fee calculator · IPSGM")
         self.resize(1500, 850)
         self.setMinimumSize(1050, 650)
         self.colleges = CollegeService().list_colleges()
@@ -37,8 +36,8 @@ class QtMoneyCalculatorDialog(QDialog):
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
-        heading = QLabel("Money Calculator")
-        heading.setObjectName("sectionTitle")
+        heading = QLabel("Fee calculator")
+        heading.setObjectName("pageTitle")
         root.addWidget(heading)
         root.addWidget(QLabel(
             "Track student and participating-faculty fees by college. "
@@ -62,20 +61,37 @@ class QtMoneyCalculatorDialog(QDialog):
         toolbar.addWidget(refresh)
         root.addLayout(toolbar)
 
-        self.summary = QLabel("Loading fee summary…")
-        self.summary.setWordWrap(True)
-        self.summary.setObjectName("muted")
-        root.addWidget(self.summary)
-
         stats = QHBoxLayout()
-        self.count_label = QLabel("People: —")
-        self.due_label = QLabel("Total due: —")
-        self.paid_label = QLabel("Total paid: —")
-        self.balance_label = QLabel("Outstanding: —")
-        for label in (self.count_label, self.due_label, self.paid_label, self.balance_label):
-            label.setObjectName("sectionTitle")
-            stats.addWidget(label)
+        self.count_label = QLabel()
+        self.due_label = QLabel()
+        self.paid_label = QLabel()
+        self.balance_label = QLabel()
+        for caption, value in (("People", self.count_label), ("Individual fees", self.due_label),
+                               ("Collected", self.paid_label), ("Outstanding", self.balance_label)):
+            card = QFrame()
+            card.setObjectName("statCard")
+            box = QVBoxLayout(card)
+            label = QLabel(caption)
+            label.setObjectName("muted")
+            box.addWidget(label)
+            value.setObjectName("sectionTitle")
+            box.addWidget(value)
+            stats.addWidget(card, 1)
         root.addLayout(stats)
+
+        filters = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search by name, ID, phone or college")
+        self.search.setClearButtonEnabled(True)
+        self.search.setAccessibleName("Find a participant")
+        filters.addWidget(self.search, 2)
+        self.payment_filter = QComboBox()
+        self.payment_filter.addItems(["All statuses", "Unpaid", "Partial", "Paid", "No event"])
+        filters.addWidget(self.payment_filter)
+        self.summary = QLabel()
+        self.summary.setObjectName("muted")
+        filters.addWidget(self.summary)
+        root.addLayout(filters)
 
         self.table = QTableWidget(0, len(self.HEADERS))
         self.table.setHorizontalHeaderLabels(self.HEADERS)
@@ -89,10 +105,18 @@ class QtMoneyCalculatorDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
 
         actions = QHBoxLayout()
-        select_all = QPushButton("Select All")
+        select_all = QPushButton("Select visible")
         select_all.clicked.connect(self.table.selectAll)
         actions.addWidget(select_all)
+        self.selection_label = QLabel()
+        actions.addWidget(self.selection_label)
         actions.addStretch(1)
+        actions.addWidget(QLabel("Payment method"))
+        self.method = QComboBox()
+        for method in PaymentService.METHODS:
+            self.method.addItem(method.replace("_", " "), method)
+        self.method.setCurrentIndex(self.method.findData("UPI"))
+        actions.addWidget(self.method)
         unpaid = QPushButton("Mark unpaid…")
         unpaid.clicked.connect(self.mark_unpaid)
         actions.addWidget(unpaid)
@@ -100,8 +124,40 @@ class QtMoneyCalculatorDialog(QDialog):
         mark_paid.setObjectName("primaryButton")
         mark_paid.clicked.connect(self.mark_selected_paid)
         actions.addWidget(mark_paid)
-        root.addLayout(actions)
+        self.collect_button = mark_paid
+        self.reverse_button = unpaid
         root.addWidget(self.table, 1)
+        root.addLayout(actions)
+        self.search.textChanged.connect(self.filter_people)
+        self.payment_filter.currentIndexChanged.connect(self.filter_people)
+        self.table.itemSelectionChanged.connect(self.selection_changed)
+
+    def filter_people(self):
+        self.table.clearSelection()
+        term = self.search.text().strip().casefold()
+        status = self.payment_filter.currentText().upper()
+        count = 0
+        for row in range(self.table.rowCount()):
+            matches = (not self.payment_filter.currentIndex() or self.table.item(row, 9).text() == status)
+            if term and matches:
+                matches = any(term in self.table.item(row, col).text().casefold() for col in range(4))
+            self.table.setRowHidden(row, not matches)
+            count += int(matches)
+        self.summary.setText(f"{count} shown  ·  Totals include all rows in this college selection")
+        self.selection_changed()
+
+    def selected_people(self):
+        for index in self.table.selectionModel().selectedRows():
+            if not self.table.isRowHidden(index.row()):
+                key = self.table.item(index.row(), 0).data(Qt.ItemDataRole.UserRole)
+                yield self.people[key]
+
+    def selection_changed(self):
+        selected = list(self.selected_people())
+        amount = sum(max(0, person["due"] - person["paid"]) for person in selected)
+        self.selection_label.setText(f"{len(selected)} selected  ·  To collect {self._money(amount)}")
+        self.collect_button.setEnabled(amount > 0)
+        self.reverse_button.setEnabled(any(person["paid"] for person in selected))
 
     @staticmethod
     def _money(paise: int) -> str:
@@ -112,15 +168,6 @@ class QtMoneyCalculatorDialog(QDialog):
         level = self.level_filter.currentText().upper()
         try:
             with get_connection() as connection:
-                calculator = FeeCalculationService(connection)
-                college_ids = (
-                    [selected_college] if selected_college is not None
-                    else [int(row["id"]) for row in self.colleges]
-                )
-                fee_results = [
-                    calculator.calculate_college(college_id=college_id, competition_level=level)
-                    for college_id in college_ids
-                ]
                 level_row = connection.execute(
                     "SELECT id FROM competition_levels WHERE code=?", (level,)
                 ).fetchone()
@@ -178,20 +225,23 @@ class QtMoneyCalculatorDialog(QDialog):
                     (level_id, selected_college, selected_college),
                 ).fetchall()
                 payment_rows = connection.execute(
-                    """SELECT notes, COALESCE(SUM(amount_paise),0) AS paid_paise
+                    """SELECT college_id, charge_code, notes, COALESCE(SUM(amount_paise),0) AS paid_paise
                        FROM payment_records
                        WHERE is_voided=0 AND (? IS NULL OR college_id=?) AND level_code=?
                          AND notes LIKE 'PERSON_PAYMENT|%'
-                       GROUP BY notes""",
+                       GROUP BY college_id, charge_code, notes""",
                     (selected_college, selected_college, level),
                 ).fetchall()
 
-            paid_markers = {row["notes"]: int(row["paid_paise"]) for row in payment_rows}
+            paid_markers = {
+                (row["college_id"], row["charge_code"], row["notes"]): int(row["paid_paise"])
+                for row in payment_rows
+            }
             people: dict[str, dict[str, Any]] = {}
             for row in students:
                 person_id = int(row["id"])
                 marker = f"PERSON_PAYMENT|STUDENT|{person_id}|{level}"
-                paid = paid_markers.get(marker, 0)
+                paid = paid_markers.get((row["college_id"], f"STUDENT_{level}", marker), 0)
                 key = f"STUDENT-{person_id}"
                 people[key] = {
                     "college_id": int(row["college_id"]), "charge": f"STUDENT_{level}",
@@ -203,7 +253,7 @@ class QtMoneyCalculatorDialog(QDialog):
             for row in staff:
                 person_id = int(row["id"])
                 marker = f"PERSON_PAYMENT|STAFF|{person_id}|{level}"
-                paid = paid_markers.get(marker, 0)
+                paid = paid_markers.get((row["college_id"], "FACULTY_EVENT", marker), 0)
                 due = faculty_rate if int(row["event_count"]) > 0 else 0
                 key = f"STAFF-{person_id}"
                 people[key] = {
@@ -214,17 +264,17 @@ class QtMoneyCalculatorDialog(QDialog):
                     "games": row["games"] or "—", "due": due, "paid": paid,
                 }
 
+            self.table.clearSelection()
             self.people = people
-            self.table.setRowCount(0)
+            self.table.setUpdatesEnabled(False)
+            self.table.setRowCount(len(people))
             total_due = total_paid = 0
-            for key, person in people.items():
+            for row_index, (key, person) in enumerate(people.items()):
                 due = int(person["due"])
                 paid = int(person["paid"])
                 balance = max(due - paid, 0)
                 total_due += due
                 total_paid += paid
-                row_index = self.table.rowCount()
-                self.table.insertRow(row_index)
                 status = "NO EVENT" if due == 0 else "PAID" if balance == 0 else "PARTIAL" if paid else "UNPAID"
                 values = (
                     person["code"], person["name"], person["college"], person["mobile"],
@@ -244,34 +294,25 @@ class QtMoneyCalculatorDialog(QDialog):
                     self.table.setItem(row_index, column, item)
                 self.table.item(row_index, 0).setData(Qt.ItemDataRole.UserRole, key)
 
-            college_lines = []
-            for result in fee_results:
-                lines = {line["description"]: line for line in result["lines"]}
-                student_due = lines.get("Student participation fee", {}).get("amount") or 0
-                faculty_due = lines.get("Participating faculty participation fee", {}).get("amount") or 0
-                college_lines.append(
-                    f'{result["college_name"]}: students {self._money(int(round(student_due * 100)))}, '
-                    f'staff {self._money(int(round(faculty_due * 100)))}'
-                )
-            self.summary.setText("Per-college dues — " + (" | ".join(college_lines) if college_lines else "No active colleges."))
-            self.count_label.setText(f"People: {len(people)}")
-            self.due_label.setText(f"Total due: {self._money(total_due)}")
-            self.paid_label.setText(f"Total paid: {self._money(total_paid)}")
-            self.balance_label.setText(f"Outstanding: {self._money(max(total_due-total_paid, 0))}")
+            self.count_label.setText(str(len(people)))
+            self.due_label.setText(self._money(total_due))
+            self.paid_label.setText(self._money(total_paid))
+            self.balance_label.setText(self._money(max(total_due-total_paid, 0)))
+            self.filter_people()
         except Exception as exc:
-            QMessageBox.critical(self, "Money calculator failed", str(exc))
+            self.table.clearSelection()
+            self.table.setRowCount(0)
+            self.people = {}
+            self.selection_changed()
+            for label in (self.count_label, self.due_label, self.paid_label, self.balance_label):
+                label.setText("—")
+            self.summary.setText("Refresh to reload balances")
+            QMessageBox.critical(self, "Fee calculator failed", str(exc))
+        finally:
+            self.table.setUpdatesEnabled(True)
 
     def mark_selected_paid(self) -> None:
-        selected_rows = self.table.selectionModel().selectedRows()
-        if not selected_rows:
-            QMessageBox.warning(self, "Select people", "Select one or more students or participating staff first.")
-            return
-        selected_people = []
-        for index in selected_rows:
-            key = self.table.item(index.row(), 0).data(Qt.ItemDataRole.UserRole)
-            person = self.people.get(key)
-            if person is not None and int(person["due"]) > int(person["paid"]):
-                selected_people.append(person)
+        selected_people = [p for p in self.selected_people() if p["due"] > p["paid"]]
         if not selected_people:
             QMessageBox.information(self, "Nothing to collect", "All selected people are already paid or have no payable amount.")
             return
@@ -285,13 +326,13 @@ class QtMoneyCalculatorDialog(QDialog):
         answer = QMessageBox.question(
             self, "Confirm payment collection",
             f"Record full outstanding payment for {len(selected_people)} selected person(s)?\n"
-            f"Total: {self._money(total)}\n\n{preview}\n\nPayment method: UPI",
+            f"Total: {self._money(total)}\n\n{preview}\n\nPayment method: {self.method.currentText()}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        recorded = 0
+        recorded = collected = 0
         failures = []
         try:
             with get_connection() as connection:
@@ -302,14 +343,15 @@ class QtMoneyCalculatorDialog(QDialog):
                         service.record_payment(
                             college_id=int(person["college_id"]),
                             charge_code=person["charge"], level_code=person["level"],
-                            amount=amount / 100, payment_method="UPI",
+                            amount=amount / 100, payment_method=self.method.currentData(),
                             notes=person["marker"],
                         )
                         recorded += 1
+                        collected += amount
                     except Exception as exc:
                         failures.append(f'{person["code"]}: {exc}')
             self.calculate()
-            message = f"Payments recorded: {recorded}\nCollected: {self._money(total - sum(int(p['due'])-int(p['paid']) for p in selected_people if any(f.startswith(str(p['code'])+':') for f in failures)))}"
+            message = f"Payments recorded: {recorded}\nCollected: {self._money(collected)}"
             if failures:
                 message += "\n\nFailed:\n" + "\n".join(failures[:12])
             QMessageBox.information(self, "Payment result", message)
@@ -317,12 +359,7 @@ class QtMoneyCalculatorDialog(QDialog):
             QMessageBox.critical(self, "Payment not recorded", str(exc))
 
     def mark_unpaid(self):
-        people = []
-        for index in self.table.selectionModel().selectedRows():
-            key = self.table.item(index.row(), 0).data(Qt.ItemDataRole.UserRole)
-            person = self.people.get(key)
-            if person and person["paid"]:
-                people.append(person)
+        people = [person for person in self.selected_people() if person["paid"]]
         if not people:
             QMessageBox.information(self, "Select payments", "Select one or more paid people first.")
             return

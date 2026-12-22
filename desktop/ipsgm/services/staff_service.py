@@ -415,7 +415,7 @@ class StaffService:
             marker = f"PERSON_PAYMENT|STAFF|{int(row['staff_id'])}|{level_code}"
             paid = int(self.connection.execute(
                 """SELECT COALESCE(SUM(amount_paise),0) FROM payment_records
-                   WHERE college_id=? AND charge_code='FACULTY_EVENT'
+                   WHERE is_voided=0 AND college_id=? AND charge_code='FACULTY_EVENT'
                      AND level_code=? AND notes=?""",
                 (int(row["college_id"]), level_code, marker),
             ).fetchone()[0])

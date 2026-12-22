@@ -70,6 +70,53 @@ def main() -> None:
         assert editor.fields["student_strength"].text() == "0"
         editor.close()
         dashboard.close()
+        # Two eligible athletes and one unpaid athlete exercise real selection and refresh.
+        with get_connection() as connection:
+            event_id = connection.execute(
+                "SELECT id FROM events WHERE sport_type='athletics' AND is_active=1 LIMIT 1"
+            ).fetchone()[0]
+            connection.execute(
+                """INSERT INTO import_batches
+                   (id,college_id,source_file,source_sheet,status,total_rows,inserted_rows)
+                   VALUES ('test-batch',?,'example.xlsx','Students','COMPLETED',3,3)""", (key,)
+            )
+            for index in range(3):
+                sid = connection.execute(
+                    """INSERT INTO students (college_id,pin_number,participant_name,approval_status)
+                       VALUES (?,?,?,'APPROVED')""", (key, f"PIN{index}", f"Athlete {index}")
+                ).lastrowid
+                connection.execute(
+                    """INSERT INTO participant_event_preferences
+                       (student_id,import_batch_id,source_event_name,event_id,match_status)
+                       VALUES (?,'test-batch','Sports: Track',?,'MATCHED')""", (sid, event_id)
+                )
+                if index < 2:
+                    connection.execute(
+                        """INSERT INTO payment_records
+                           (receipt_number,college_id,charge_code,level_code,amount_paise,paid_on,payment_method,notes)
+                           SELECT ?,?,charge_code,'REGIONAL',amount_paise,'2026-01-01','UPI',?
+                           FROM fee_rules WHERE charge_code='STUDENT_REGIONAL'""",
+                        (f"TEST-{sid}", key, f"PERSON_PAYMENT|STUDENT|{sid}|REGIONAL"),
+                    )
+        roster = ChestNumberAllocatorDialog(None)
+        roster.refresh_candidates()
+        assert roster.model.rowCount() == 3, errors
+        roster.select_ready.click()
+        assert len(roster.selected_ready()) == 2
+        roster.search.setText("PIN2")
+        assert not roster.allocate.isEnabled() and roster.model.rowCount() == 1
+        roster.tabs["Ready"].click()
+        assert roster.model.rowCount() == 0
+        roster.reset_filters()
+        assert roster.model.rowCount() == 3
+        roster.close()
+        fees = QtMoneyCalculatorDialog(None)
+        fees.payment_filter.setCurrentText("Unpaid")
+        fees.table.selectAll()
+        assert [person["code"] for person in fees.selected_people()] == ["PIN2"], errors
+        fees.search.setText("PIN0")
+        assert not fees.collect_button.isEnabled()
+        fees.close()
         # Room allocation provisions the configured host college through the existing service.
         dialogs = [
             StudentManagementDialog(None),

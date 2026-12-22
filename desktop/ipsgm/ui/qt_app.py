@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QShortcut, QKeySequence
 from PySide6.QtWidgets import QTableView, QGridLayout
+from ipsgm.ui.qt_chest import ChestNumberAllocatorDialog
 from ipsgm.ui.qt_guide import MeetGuide
 from ipsgm.ui.directory import CollegeRow, COLUMNS
 from ipsgm.ui.qt_directory import DirectoryModel, CollegeEditor
@@ -903,6 +904,11 @@ class StaffManagementDialog(QDialog):
         self.college_filter.addItems(list(self.college_ids))
         self.college_filter.currentIndexChanged.connect(self.refresh_staff)
         filters.addWidget(self.college_filter, 2)
+        self.approval_filter = QComboBox()
+        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
+        self.approval_filter.setAccessibleName("Approval status")
+        self.approval_filter.currentIndexChanged.connect(self.refresh_staff)
+        filters.addWidget(self.approval_filter)
         self.count_label = QLabel("0 staff")
         filters.addWidget(self.count_label)
         root.addLayout(filters)
@@ -945,6 +951,9 @@ class StaffManagementDialog(QDialog):
                 target = game_labels.setdefault(sid, [])
                 if label not in target:
                     target.append(label)
+            if self.approval_filter.currentIndex():
+                target_status = self.approval_filter.currentText().upper()
+                rows = [row for row in rows if (row["approval_status"] or "PENDING").upper() == target_status]
             self.table.setUpdatesEnabled(False)
             self.table.clearSelection()
             self.table.setRowCount(len(rows))
@@ -1327,6 +1336,11 @@ class StudentManagementDialog(QDialog):
         self.level.addItems(["Regional", "State"])
         self.level.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.level)
+        self.approval_filter = QComboBox()
+        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
+        self.approval_filter.setAccessibleName("Approval status")
+        self.approval_filter.currentIndexChanged.connect(self.refresh_students)
+        filters.addWidget(self.approval_filter)
         self.count_label = QLabel("0 participants")
         filters.addWidget(self.count_label)
         root.addLayout(filters)
@@ -1379,6 +1393,9 @@ class StudentManagementDialog(QDialog):
                 target = labels.setdefault(sid, {"sports": [], "games": []})[bucket]
                 if label and label not in target:
                     target.append(label)
+            if self.approval_filter.currentIndex():
+                target_status = self.approval_filter.currentText().upper()
+                rows = [row for row in rows if (row["approval_status"] or "PENDING").upper() == target_status]
             self.table.setUpdatesEnabled(False)
             self.table.clearSelection()
             self.table.setRowCount(len(rows))
@@ -1709,261 +1726,3 @@ def create_application() -> QApplication:
     app.setOrganizationName("IPSGM")
     apply_theme()
     return app
-
-
-class ChestNumberAllocatorDialog(QDialog):
-    """Competition-wide random chest numbers for approved, paid athletics students."""
-
-    HEADERS = ("Student PIN", "Student", "College", "Sports / Events", "Chest Number", "Allocation Status")
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Chest Number Allocator · IPSGM")
-        self.resize(1380, 800)
-        self.setMinimumSize(980, 620)
-        colleges = CollegeService().list_colleges()
-        self.college_ids = {f'{row["college_code"]} · {row["name"]}': int(row["id"])
-                            for row in colleges}
-        self.row_students: dict[int, int] = {}
-        self._build()
-        self.refresh_candidates()
-
-    def _build(self) -> None:
-        root = QVBoxLayout(self)
-        heading = QLabel("Chest Number Allocator")
-        heading.setObjectName("sectionTitle")
-        root.addWidget(heading)
-        root.addWidget(QLabel(
-            "Each athletics participant receives one unique random whole number for the entire meet. "
-            "The same number is used across their sports events; existing numbers are never changed."
-        ))
-
-        toolbar = QHBoxLayout()
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search PIN, student, college or sport…")
-        self.search.setClearButtonEnabled(True)
-        self.search_timer = QTimer(self)
-        self.search_timer.setSingleShot(True)
-        self.search_timer.setInterval(180)
-        self.search_timer.timeout.connect(self.refresh_candidates)
-        self.search.textChanged.connect(lambda: self.search_timer.start())
-        toolbar.addWidget(self.search, 2)
-        self.college_filter = QComboBox()
-        self.college_filter.addItem("All Colleges")
-        self.college_filter.addItems(list(self.college_ids))
-        self.college_filter.currentIndexChanged.connect(self.refresh_candidates)
-        toolbar.addWidget(self.college_filter, 2)
-        select_ready = QPushButton("Select All Ready")
-        select_ready.clicked.connect(self.select_all_eligible)
-        toolbar.addWidget(select_ready)
-        allocate = QPushButton("Allocate Selected")
-        allocate.setObjectName("primaryButton")
-        allocate.clicked.connect(self.allocate_selected)
-        toolbar.addWidget(allocate)
-        export = QPushButton("Export Excel")
-        export.clicked.connect(self.export_allocations)
-        toolbar.addWidget(export)
-        root.addLayout(toolbar)
-
-        self.status = QLabel("Loading participants…")
-        root.addWidget(self.status)
-        self.table = QTableWidget(0, len(self.HEADERS))
-        self.table.setHorizontalHeaderLabels(self.HEADERS)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setAlternatingRowColors(True)
-        self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        root.addWidget(self.table, 1)
-
-    def refresh_candidates(self, *_args: Any) -> None:
-        try:
-            college_id = self.college_ids.get(self.college_filter.currentText())
-            clauses = [
-                "s.is_active=1",
-                "(assigned_event.id IS NOT NULL OR preferred_event.id IS NOT NULL)",
-            ]
-            params: list[Any] = []
-            if college_id is not None:
-                clauses.append("s.college_id=?")
-                params.append(college_id)
-            search = self.search.text().strip()
-            if search:
-                clauses.append(
-                    "(s.pin_number LIKE ? OR s.participant_name LIKE ? OR c.college_code LIKE ? "
-                    "OR c.name LIKE ? OR assigned_event.event_name LIKE ? OR preferred_event.event_name LIKE ?)"
-                )
-                params.extend([f"%{search}%"] * 6)
-            with get_connection() as connection:
-                rows = connection.execute(
-                    """SELECT s.id AS student_id, s.pin_number, s.participant_name,
-                              s.approval_status, s.chest_number, s.college_id,
-                              c.college_code, c.name AS college_name,
-                              GROUP_CONCAT(DISTINCT COALESCE(assigned_event.event_name,
-                                                            preferred_event.event_name)) AS sports
-                       FROM students s
-                       JOIN colleges c ON c.id=s.college_id
-                       LEFT JOIN event_assignments a
-                         ON a.student_id=s.id AND a.is_active=1
-                       LEFT JOIN events assigned_event
-                         ON assigned_event.id=a.event_id AND assigned_event.is_active=1
-                        AND lower(assigned_event.sport_type)='athletics'
-                       LEFT JOIN participant_event_preferences p
-                         ON p.student_id=s.id AND p.match_status IN ('MATCHED','ASSIGNED')
-                       LEFT JOIN events preferred_event
-                         ON preferred_event.id=p.event_id AND preferred_event.is_active=1
-                        AND lower(preferred_event.sport_type)='athletics'
-                       WHERE """ + " AND ".join(clauses) + """
-                         AND (assigned_event.id IS NOT NULL OR preferred_event.id IS NOT NULL)
-                       GROUP BY s.id
-                       ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
-                    params,
-                ).fetchall()
-                fees = {
-                    row["charge_code"]: int(row["amount_paise"])
-                    for row in connection.execute(
-                        """SELECT charge_code, amount_paise FROM fee_rules
-                           WHERE charge_code IN ('STUDENT_REGIONAL','STUDENT_STATE')"""
-                    ).fetchall()
-                }
-                payment_cache: dict[tuple[int, str], int] = {}
-                for row in rows:
-                    sid = int(row["student_id"])
-                    paid_any = False
-                    for level in ("REGIONAL", "STATE"):
-                        required = fees.get(f"STUDENT_{level}")
-                        if required is None:
-                            continue
-                        marker = f"PERSON_PAYMENT|STUDENT|{sid}|{level}"
-                        key = (sid, level)
-                        if key not in payment_cache:
-                            payment = connection.execute(
-                                """SELECT COALESCE(SUM(amount_paise),0) AS total
-                                   FROM payment_records
-                                   WHERE is_voided=0 AND college_id=? AND charge_code=? AND level_code=? AND notes=?""",
-                                (int(row["college_id"]), f"STUDENT_{level}", level, marker),
-                            ).fetchone()
-                            payment_cache[key] = int(payment["total"])
-                        if payment_cache[key] >= required:
-                            paid_any = True
-                            break
-                    if row["approval_status"] != "APPROVED":
-                        state = "Pending approval"
-                    elif row["chest_number"] is not None:
-                        state = "Allocated"
-                    elif not paid_any:
-                        state = "Payment pending"
-                    else:
-                        state = "Ready to allocate"
-                    display = (
-                        row["pin_number"], row["participant_name"],
-                        f'{row["college_code"]} · {row["college_name"]}',
-                        row["sports"] or "",
-                        str(row["chest_number"]) if row["chest_number"] is not None else "",
-                        state,
-                    )
-                    table_row = self.table.rowCount()
-                    self.table.insertRow(table_row)
-                    for col, value in enumerate(display):
-                        item = QTableWidgetItem(str(value or ""))
-                        if col in (0, 4, 5):
-                            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                        if col == 5:
-                            color = {
-                                "Allocated": "#167a43",
-                                "Ready to allocate": "#1767b1",
-                                "Payment pending": "#a66a00",
-                                "Pending approval": "#a33a3a",
-                            }.get(state, "#334155")
-                            item.setForeground(QColor(color))
-                        self.table.setItem(table_row, col, item)
-                    self.table.item(table_row, 0).setData(
-                        Qt.ItemDataRole.UserRole, sid
-                    )
-            allocated = sum(
-                self.table.item(row, 5).text() == "Allocated"
-                for row in range(self.table.rowCount())
-            )
-            ready = sum(
-                self.table.item(row, 5).text() == "Ready to allocate"
-                for row in range(self.table.rowCount())
-            )
-            self.status.setText(
-                f"{self.table.rowCount()} unique athletics participants · "
-                f"{allocated} already numbered · {ready} ready to allocate"
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Allocator refresh failed", str(exc))
-
-    def select_all_eligible(self) -> None:
-        self.table.clearSelection()
-        for row in range(self.table.rowCount()):
-            if self.table.item(row, 5).text() == "Ready to allocate":
-                self.table.selectRow(row)
-
-    def allocate_selected(self) -> None:
-        student_ids = []
-        for index in self.table.selectionModel().selectedRows():
-            row = index.row()
-            if self.table.item(row, 5).text() == "Ready to allocate":
-                student_ids.append(int(self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)))
-        if not student_ids:
-            QMessageBox.warning(
-                self, "Select participants",
-                "Select approved, fully paid athletics students that are ready for allocation."
-            )
-            return
-        if QMessageBox.question(
-            self, "Confirm chest-number allocation",
-            f"Allocate one unique random whole number to {len(student_ids)} selected student(s)?\n"
-            "Existing chest numbers will not change.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        ) != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            with get_connection() as connection:
-                outcomes = ParticipantAssignmentService(connection).allocate_chest_numbers(student_ids)
-            self.refresh_candidates()
-            QMessageBox.information(
-                self, "Allocation complete",
-                f"Chest numbers allocated / confirmed for {len(outcomes)} student(s)."
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Allocation failed", str(exc))
-
-    def export_allocations(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export chest-number allocation list",
-            "IPSGM_Chest_Number_Allocations.xlsx", "Excel workbook (*.xlsx)"
-        )
-        if not path:
-            return
-        if not path.lower().endswith(".xlsx"):
-            path += ".xlsx"
-        try:
-            workbook = Workbook()
-            sheet = workbook.active
-            sheet.title = "Chest Numbers"
-            sheet.append(list(self.HEADERS))
-            for row in range(self.table.rowCount()):
-                sheet.append([
-                    self.table.item(row, col).text() if self.table.item(row, col) else ""
-                    for col in range(self.table.columnCount())
-                ])
-            sheet.freeze_panes = "A2"
-            sheet.auto_filter.ref = sheet.dimensions
-            for cells in sheet.columns:
-                letter = cells[0].column_letter
-                sheet.column_dimensions[letter].width = min(
-                    42, max(12, max(len(str(cell.value or "")) for cell in cells) + 2)
-                )
-            workbook.save(path)
-            QMessageBox.information(
-                self, "Export complete",
-                f"Exported {self.table.rowCount()} participant rows to Excel."
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Export failed", str(exc))

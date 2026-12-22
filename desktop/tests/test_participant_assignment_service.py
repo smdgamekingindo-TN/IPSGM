@@ -109,6 +109,25 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
             numbers[0],
         )
 
+    def test_voided_payments_cannot_qualify_for_assignment_or_allocation(self):
+        event = self.create_event("TEST100", "Test sprint")
+        self.assignments.assign(student_id=self.student_id, event_id=event, competition_level="Regional")
+        self.connection.execute("UPDATE payment_records SET is_voided=1")
+        with self.assertRaisesRegex(ValueError, "fully paid"):
+            self.assignments.allocate_chest_numbers([self.student_id])
+        second = self.create_event("TEST200", "Second sprint")
+        with self.assertRaisesRegex(ValueError, "Full student participation fee"):
+            self.assignments.assign(student_id=self.student_id, event_id=second, competition_level="Regional")
+
+    def test_numbers_held_by_inactive_students_are_reserved(self):
+        self.connection.execute(
+            """INSERT INTO students (college_id,pin_number,participant_name,is_active,chest_number)
+               VALUES (?, 'OLD', 'Withdrawn', 0, 1)""", (self.college_id,))
+        event = self.create_event("TEST100", "Test sprint")
+        self.assignments.assign(student_id=self.student_id, event_id=event, competition_level="Regional")
+        result = self.assignments.allocate_chest_numbers([self.student_id])
+        self.assertEqual(result[0]["chest_number"], 2)
+
     def test_global_chest_number_allocation_accepts_matched_imported_athletics_preference(self):
         event_id = self.create_event("800M", "800 Metres")
         batch_id = "test-athletics-preference-batch"

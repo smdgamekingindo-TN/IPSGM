@@ -339,25 +339,6 @@ class QtImportDialog(QDialog):
         value = self.default_college.currentData()
         return int(value) if value is not None else None
 
-    def _import_colleges(self, records):
-        imported = skipped = 0
-        service = CollegeService()
-        for row_number, row in enumerate(records, start=2):
-            code, name = row.get("college_code"), row.get("name")
-            if not code or not name:
-                raise ValueError(f"Row {row_number}: College Code and College Name are required.")
-            existing = service.list_colleges(str(code).strip())
-            if any(str(item["college_code"]).casefold() == str(code).strip().casefold() for item in existing):
-                skipped += 1
-                continue
-            service.create_college({
-                "college_code": str(code).strip(), "name": str(name).strip(),
-                "district": row.get("district"), "student_strength": row.get("student_strength"),
-                "contact_person": row.get("contact_person"), "contact_phone": row.get("contact_phone"),
-            })
-            imported += 1
-        return {"imported": imported, "skipped": skipped}
-
     def _import_students(self, records, source_sheet):
         default_id = self._default_college_id()
         validator = ParticipantDataValidator()
@@ -593,7 +574,7 @@ class QtImportDialog(QDialog):
                 return
             self.import_button.setEnabled(False)
             if kind == "colleges":
-                result = self._import_colleges(records)
+                result = CollegeService().import_colleges(records, first_row=sheet["header_row"] + 1)
             elif kind == "students":
                 result = self._import_students(records, sheet_name)
             elif kind == "staff":

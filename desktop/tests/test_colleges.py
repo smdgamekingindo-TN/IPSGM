@@ -77,6 +77,15 @@ class CollegeRepositoryTests(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def test_bulk_import_rolls_back_bad_rows_and_skips_duplicates(self):
+        with patch("ipsgm.services.college_service.get_connection", lambda: get_connection(self.db_path)):
+            service = CollegeService()
+            with self.assertRaisesRegex(ValueError, "Row 6"):
+                service.import_colleges([SAMPLE, {"college_code": "X"}], first_row=5)
+            self.assertEqual(service.list_colleges(), [])
+            self.assertEqual(service.import_colleges([SAMPLE, SAMPLE]), {"imported": 1, "skipped": 1})
+            self.assertEqual(service.list_colleges()[0]["contact_phone"], SAMPLE["contact_phone"])
+
     def test_create_search_update_and_deactivate(self):
         with get_connection(self.db_path) as connection:
             repository = CollegeRepository(connection)

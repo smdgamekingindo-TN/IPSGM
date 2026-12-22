@@ -51,6 +51,27 @@ class CollegeService:
                 raise ValueError("That college code already exists.") from exc
             raise
 
+    def import_colleges(self, records, first_row=2):
+        """Keep one workbook in a single transaction and skip duplicate codes."""
+        imported = skipped = 0
+        with get_connection() as connection:
+            repository = CollegeRepository(connection)
+            codes = {row[0].strip().upper() for row in connection.execute(
+                "SELECT college_code FROM colleges"
+            )}
+            for number, record in enumerate(records, start=first_row):
+                try:
+                    data = self._normalize(record)
+                except ValueError as exc:
+                    raise ValueError(f"Row {number}: {exc} No colleges were imported.") from exc
+                if data["college_code"] in codes:
+                    skipped += 1
+                    continue
+                repository.create(data)
+                codes.add(data["college_code"])
+                imported += 1
+        return {"imported": imported, "skipped": skipped}
+
     def list_colleges(self, search: str = "", include_inactive: bool = False):
         with get_connection() as connection:
             rows = CollegeRepository(connection).list(search, include_inactive)

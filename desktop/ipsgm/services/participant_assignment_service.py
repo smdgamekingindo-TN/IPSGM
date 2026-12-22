@@ -40,6 +40,7 @@ from typing import Any
 
 from ipsgm.repositories.participant_assignment_repository import ParticipantAssignmentRepository
 from ipsgm.repositories.student_repository import StudentRepository
+from ipsgm.services.chest_roster import athletics_roster
 from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService
 
 
@@ -113,7 +114,7 @@ class ParticipantAssignmentService:
         payment = self.connection.execute(
             """SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
                FROM payment_records
-               WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
+               WHERE is_voided=0 AND college_id=? AND charge_code=? AND level_code=? AND notes=?""",
             (int(student["college_id"]), f"STUDENT_{level_code}", level_code, paid_marker),
         ).fetchone()
         required_fee = self.connection.execute(
@@ -245,29 +246,7 @@ class ParticipantAssignmentService:
             return []
         self.connection.execute("SAVEPOINT allocate_global_chest_numbers")
         try:
-            participants = self.connection.execute(
-                """SELECT DISTINCT s.id, s.chest_number, s.approval_status
-                   FROM students s
-                   WHERE s.is_active=1
-                     AND (
-                         EXISTS (
-                             SELECT 1
-                             FROM event_assignments a
-                             JOIN events e ON e.id=a.event_id
-                             WHERE a.student_id=s.id AND a.is_active=1
-                               AND e.is_active=1 AND lower(e.sport_type)='athletics'
-                         )
-                         OR EXISTS (
-                             SELECT 1
-                             FROM participant_event_preferences p
-                             JOIN events e ON e.id=p.event_id
-                             WHERE p.student_id=s.id
-                               AND p.match_status IN ('MATCHED', 'ASSIGNED')
-                               AND e.is_active=1 AND lower(e.sport_type)='athletics'
-                         )
-                     )
-                   ORDER BY s.id"""
-            ).fetchall()
+            participants = athletics_roster(self.connection)
             total = len(participants)
             by_id = {int(row["id"]): row for row in participants}
             selected = []
@@ -278,34 +257,18 @@ class ParticipantAssignmentService:
                 if str(row["approval_status"] or "PENDING").strip().upper() != "APPROVED":
                     raise ValueError(f"Student {sid} must be approved before chest-number allocation.")
                 if row["chest_number"] is None:
-                    student = self.students.get(sid)
-                    paid_any = False
-                    for level in ("REGIONAL", "STATE"):
-                        required = self.connection.execute(
-                            "SELECT amount_paise FROM fee_rules WHERE charge_code=?",
-                            (f"STUDENT_{level}",),
-                        ).fetchone()
-                        if required is None:
-                            continue
-                        marker = f"PERSON_PAYMENT|STUDENT|{sid}|{level}"
-                        paid = self.connection.execute(
-                            """SELECT COALESCE(SUM(amount_paise),0) AS total
-                               FROM payment_records
-                               WHERE college_id=? AND charge_code=? AND level_code=? AND notes=?""",
-                            (int(student["college_id"]), f"STUDENT_{level}", level, marker),
-                        ).fetchone()
-                        if int(paid["total"]) >= int(required["amount_paise"]):
-                            paid_any = True
-                            break
-                    if not paid_any:
+                    if not row["fully_paid"]:
                         raise ValueError(f"Student {sid} must have a fully paid Regional or State participation fee.")
                     selected.append(sid)
             if not selected:
                 result = [{"student_id": sid, "chest_number": int(by_id[sid]["chest_number"])} for sid in ids]
                 self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
                 return result
-            used = {int(row["chest_number"]) for row in participants if row["chest_number"] is not None}
-            upper = max(total, max(used, default=0) + len(selected))
+            # The unique index covers inactive students and withdrawn athletes too.
+            used = {int(row[0]) for row in self.connection.execute(
+                "SELECT chest_number FROM students WHERE chest_number IS NOT NULL"
+            )}
+            upper = max(total, len(used) + len(selected))
             available = [n for n in range(1, upper + 1) if n not in used]
             chosen = secrets.SystemRandom().sample(available, len(selected))
             for sid, number in zip(selected, chosen):
@@ -314,9 +277,9 @@ class ParticipantAssignmentService:
                     (number, sid))
                 if cursor.rowcount != 1:
                     raise ValueError(f"Chest number allocation conflict for student {sid}.")
-            result = [{"student_id": sid, "chest_number": int(
-                self.connection.execute("SELECT chest_number FROM students WHERE id=?", (sid,)).fetchone()["chest_number"]
-            )} for sid in ids]
+            issued = dict(zip(selected, chosen))
+            result = [{"student_id": sid, "chest_number": issued.get(sid, by_id[sid]["chest_number"])}
+                      for sid in ids]
             self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
             return result
         except Exception:
