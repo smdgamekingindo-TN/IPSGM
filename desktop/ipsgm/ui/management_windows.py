@@ -163,6 +163,8 @@ class StudentManagementWindow(WorkspaceWindow):
         self.colleges = self.college_service.list_colleges()
         self.college_lookup = {f"{row['college_code']} · {row['name']}": row["id"] for row in self.colleges}
         self.student_filter_var = tk.StringVar(value="All Colleges")
+        self.gender_filter_var = tk.StringVar(value="All Genders")
+        self.approval_filter_var = tk.StringVar(value="All Approval Statuses")
         self.event_lookup = {}
         self.selected_student_id = None
         self._build()
@@ -209,6 +211,8 @@ class StudentManagementWindow(WorkspaceWindow):
         self.search_entry.pack(side="left")
         self.search_entry.bind("<KeyRelease>", lambda _event: self.refresh_students())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_lookup.keys()], variable=self.student_filter_var, command=lambda _value: self.refresh_students(), width=250).pack(side="left", padx=6)
+        ctk.CTkOptionMenu(toolbar, values=["All Genders", "Male", "Female", "Other"], variable=self.gender_filter_var, command=lambda _value: self.refresh_students(), width=125).pack(side="left", padx=5)
+        ctk.CTkOptionMenu(toolbar, values=["All Approval Statuses", "PENDING", "APPROVED", "REJECTED"], variable=self.approval_filter_var, command=lambda _value: self.refresh_students(), width=175).pack(side="left", padx=5)
         self.level_var = tk.StringVar(value="Regional")
         ctk.CTkOptionMenu(
             toolbar, values=["Regional", "State"], variable=self.level_var,
@@ -523,6 +527,10 @@ class StudentManagementWindow(WorkspaceWindow):
             with get_connection() as connection:
                 college_id = self.college_lookup.get(self.student_filter_var.get()) if self.student_filter_var.get() != "All Colleges" else None
                 rows = StudentRepository(connection).list(college_id=college_id, search=self.search_entry.get())
+                if self.gender_filter_var.get() != "All Genders":
+                    rows = [row for row in rows if str(row["gender"] or "").casefold() == self.gender_filter_var.get().casefold()]
+                if self.approval_filter_var.get() != "All Approval Statuses":
+                    rows = [row for row in rows if str(row["approval_status"] or "PENDING").upper() == self.approval_filter_var.get()]
                 assignments = connection.execute(
                     """SELECT a.student_id, e.event_name, e.sport_type, cl.code AS level_code
                        FROM event_assignments a JOIN events e ON e.id=a.event_id
@@ -685,6 +693,8 @@ class StaffManagementWindow(WorkspaceWindow):
         }
         self.staff_event_options = {}
         self.staff_filter_var = tk.StringVar(value="All Colleges")
+        self.gender_filter_var = tk.StringVar(value="All Genders")
+        self.approval_filter_var = tk.StringVar(value="All Approval Statuses")
         self.selected_staff_id = None
         self.selected_staff_college_id = None
         self._build()
@@ -717,6 +727,8 @@ class StaffManagementWindow(WorkspaceWindow):
         self.staff_search_entry.pack(side="left")
         self.staff_search_entry.bind("<KeyRelease>", lambda _event: self.refresh_staff())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_options.keys()], variable=self.staff_filter_var, command=lambda _value: self.refresh_staff(), width=250).pack(side="left", padx=6)
+        ctk.CTkOptionMenu(toolbar, values=["All Genders", "Male", "Female", "Other"], variable=self.gender_filter_var, command=lambda _value: self.refresh_staff(), width=125).pack(side="left", padx=5)
+        ctk.CTkOptionMenu(toolbar, values=["All Approval Statuses", "PENDING", "APPROVED", "REJECTED"], variable=self.approval_filter_var, command=lambda _value: self.refresh_staff(), width=175).pack(side="left", padx=5)
         ctk.CTkButton(toolbar, text="Select All", command=self.select_all_staff, width=105).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Approve Selected", command=self.approve_selected_staff, fg_color="#237A4B", width=145).pack(side="left", padx=4)
         ctk.CTkButton(toolbar, text="Reject Selected", command=self.reject_selected_staff, fg_color="#A66A22", width=165).pack(side="left", padx=4)
@@ -1037,6 +1049,10 @@ class StaffManagementWindow(WorkspaceWindow):
                 college_id = self.college_options.get(self.staff_filter_var.get()) if self.staff_filter_var.get() != "All Colleges" else None
                 rows = StaffService(connection).list_staff(
                     college_id=college_id, search=self.staff_search_entry.get())
+                if self.gender_filter_var.get() != "All Genders":
+                    rows = [row for row in rows if str(row["gender"] or "").casefold() == self.gender_filter_var.get().casefold()]
+                if self.approval_filter_var.get() != "All Approval Statuses":
+                    rows = [row for row in rows if str(row["approval_status"] or "PENDING").upper() == self.approval_filter_var.get()]
                 assignments = connection.execute(
                     """SELECT DISTINCT a.staff_id, e.event_name
                        FROM staff_event_assignments a JOIN staff_events e ON e.id=a.staff_event_id
@@ -1148,6 +1164,11 @@ class FeeSummaryWindow(WorkspaceWindow):
             person_toolbar, text="Select All", command=self.select_all_people, width=105,
         ).pack(side="left", padx=(12, 6))
         ctk.CTkButton(
+            person_toolbar, text="Mark Selected as Unpaid",
+            command=self.mark_person_unpaid, width=185,
+            fg_color="#A33B3B", hover_color="#812D2D",
+        ).pack(side="right", padx=(6, 0))
+        ctk.CTkButton(
             person_toolbar, text="Mark Selected as Paid",
             command=self.mark_person_paid, width=175,
         ).pack(side="right")
@@ -1254,7 +1275,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             payment_rows = connection.execute(
                 """SELECT notes, COALESCE(SUM(amount_paise), 0) AS paid_paise
                    FROM payment_records
-                   WHERE (? IS NULL OR college_id=?) AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'
+                   WHERE (? IS NULL OR college_id=?) AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%' AND COALESCE(is_voided,0)=0
                    GROUP BY notes""",
                 (college_id, college_id, level),
             ).fetchall()
@@ -1351,6 +1372,29 @@ class FeeSummaryWindow(WorkspaceWindow):
             messagebox.showinfo("Payment result", summary, parent=self)
         except Exception as exc:
             messagebox.showerror("Payment not recorded", str(exc), parent=self)
+
+    def mark_person_unpaid(self):
+        selected = self.person_table.selection()
+        if not selected:
+            messagebox.showwarning("Select people", "Select one or more paid people first.", parent=self)
+            return
+        people = [self.person_records[item] for item in selected if item in self.person_records]
+        paid = [person for person in people if person["paid"]]
+        if not paid:
+            messagebox.showinfo("Nothing to change", "The selected people are already unpaid.", parent=self)
+            return
+        if not messagebox.askyesno("Confirm unpaid status", f"Mark {len(paid)} selected person(s) as unpaid? Their receipt records will remain in history but be voided.", parent=self):
+            return
+        try:
+            changed = 0
+            with get_connection() as connection:
+                service = PaymentService(connection)
+                for person in paid:
+                    changed += service.mark_person_unpaid(person["college_id"], person["marker"])
+            self.calculate()
+            messagebox.showinfo("Payment status updated", f"Marked {len(paid)} person(s) as unpaid. {changed} payment record(s) were retained as voided history.", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Could not update payment status", str(exc), parent=self)
 
     def open_payment_dialog(self):
         college_id = self.college_options.get(self.college_var.get())
