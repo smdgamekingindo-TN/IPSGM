@@ -70,6 +70,10 @@ class PaymentReceiptPDFService:
         for index, payment in enumerate(payments):
             level = str(payment.get('level_code') or 'REGIONAL').upper()
             summary = cls._participant_summary(connection, int(payment['college_id']), level)
+            from ipsgm.services.payment_service import PaymentService
+            fee_summary = PaymentService(connection).college_summary(
+                college_id=int(payment['college_id']), competition_level=level,
+            )
             voided = bool(payment.get('is_voided'))
             story.extend([
                 Paragraph('IPSGM', styles['IPSGMTitle']),
@@ -108,7 +112,19 @@ class PaymentReceiptPDFService:
                 ('GRID',(0,0),(-1,-1),0.5,colors.HexColor('#CBD5E1')),
                 ('TOPPADDING',(0,0),(-1,-1),9), ('BOTTOMPADDING',(0,0),(-1,-1),9),
             ]))
-            story.extend([totals_table, Spacer(1, 8*mm)])
+            money_rows = [
+                ['Total due', 'Collected', 'Remaining balance'],
+                [f"₹{fee_summary['total_due']:,.2f}", f"₹{fee_summary['total_paid']:,.2f}", f"₹{fee_summary['total_balance']:,.2f}"],
+            ]
+            money_table = Table(money_rows, colWidths=[57*mm]*3)
+            money_table.setStyle(TableStyle([
+                ('BACKGROUND',(0,0),(-1,0),colors.HexColor('#E2E8F0')),
+                ('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'), ('FONTNAME',(0,1),(-1,1),'Helvetica-Bold'),
+                ('FONTSIZE',(0,0),(-1,-1),9), ('ALIGN',(0,0),(-1,-1),'CENTER'),
+                ('GRID',(0,0),(-1,-1),0.5,colors.HexColor('#CBD5E1')),
+                ('TOPPADDING',(0,0),(-1,-1),9), ('BOTTOMPADDING',(0,0),(-1,-1),9),
+            ]))
+            story.extend([totals_table, Spacer(1, 5*mm), money_table, Spacer(1, 8*mm)])
             story.append(Paragraph(f"Notes: {payment.get('notes') or '—'}", styles['Normal']))
             if voided:
                 story.append(Paragraph(f"This receipt was voided on {payment.get('voided_at') or '—'}. Reason: {payment.get('void_reason') or 'Not specified'}", styles['Normal']))
