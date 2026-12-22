@@ -104,6 +104,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         nav("Chest Number Allocator", self.open_chest_number_allocator)
         nav("Staff Management", self.open_staff_management)
         nav("Money Calculator", self.open_fee_summary)
+        nav("Fee Collection & Receipts", self.open_payment_management)
         nav("Room Allocation", self.open_room_management)
         nav("Points Entry", self.open_event_results)
         nav("College Details", lambda: self.search_entry.focus_set())
