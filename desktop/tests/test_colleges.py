@@ -38,7 +38,7 @@ class CollegeValidationTests(unittest.TestCase):
             CollegeService._normalize({**SAMPLE, "contact_email": "not-an-email"})
 
 
-    def test_college_import_preserves_coordinator_and_contact_phone(self):
+    def test_college_import_keeps_coordinator_and_ignores_phone(self):
         class FakeCollegeService:
             def __init__(self):
                 self.created = []
@@ -63,7 +63,7 @@ class CollegeValidationTests(unittest.TestCase):
 
         self.assertEqual(result, {"imported": 1, "skipped": 0})
         self.assertEqual(service.created[0]["contact_person"], "A. Coordinator")
-        self.assertEqual(service.created[0]["contact_phone"], "9876543210")
+        self.assertNotIn("contact_phone", service.created[0])
 
 
 class CollegeRepositoryTests(unittest.TestCase):

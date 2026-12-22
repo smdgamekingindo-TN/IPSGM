@@ -91,6 +91,7 @@ class CollegeService:
         normalized = self._normalize(data)
         try:
             with get_connection() as connection:
+                normalized["keep_phone"] = "contact_phone" not in data
                 if not CollegeRepository(connection).update(college_id, normalized):
                     raise ValueError("College was not found or is inactive.")
         except sqlite3.IntegrityError as exc:

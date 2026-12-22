@@ -190,10 +190,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     row, "contact person", "coordinator", "coordinator name",
                     "principal", "in-charge",
                 ),
-                "contact_phone": _value(
-                    row, "contact phone", "contact number", "coordinator phone",
-                    "coordinator mobile", "phone", "mobile",
-                ),
             })
             imported += 1
         return {"imported": imported, "skipped": skipped}
@@ -295,13 +291,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 if duplicate:
                     skipped += 1
                     continue
-                category = str(_value(row, "staff category", "category") or "PARTICIPATING_FACULTY").strip().upper().replace(" ", "_")
-                if category in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
-                    normalized_category = category
-                elif category in {"FACULTY", "PARTICIPATING"}:
-                    normalized_category = "PARTICIPATING_FACULTY"
-                else:
-                    normalized_category = "OFFICIATING"
                 raw_gender = str(_value(row, "gender") or "").strip().casefold()
                 normalized_gender = {
                     "m": "Male", "male": "Male", "men": "Male", "boy": "Male",
@@ -315,15 +304,13 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     full_name=str(name),
                     staff_code=str(staff_code).strip() if staff_code else None,
                     gender=normalized_gender,
-                    mobile=str(_value(row, "mobile", "phone") or "") or None,
                     date_of_birth=str(_value(row, "date of birth", "dob", "birth date") or "") or None,
-                    staff_category=normalized_category,
                 )
                 # Staff participate in Games only. Split every comma/semicolon/newline
                 # entry and resolve the exact competition (Singles and Doubles are
                 # separate official events, not generic Badminton/Table Tennis).
                 games_value = _value(row, "games", "game", "staff games", "events")
-                if games_value and normalized_category == "PARTICIPATING_FACULTY":
+                if games_value:
                     tokens = service.split_staff_game_labels(games_value)
                     levels = {
                         str(level["code"]).upper(): int(level["id"])

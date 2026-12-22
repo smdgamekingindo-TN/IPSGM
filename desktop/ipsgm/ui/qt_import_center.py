@@ -11,10 +11,9 @@ from ipsgm.ui.qt_import_dialog import QtImportDialog
 
 TEMPLATES = {
     "Colleges": ("College Code", "College Name", "District", "Student Strength",
-                 "Coordinator", "Contact Phone"),
+                 "Coordinator"),
     "Students": ("College Code", "PIN Number", "Participant Name", "Gender", "Sports", "Games"),
-    "Staff": ("College Code", "Staff Name", "Staff Code", "Gender",
-              "Mobile", "Staff Category", "Games"),
+    "Staff": ("College Code", "Staff Name", "Staff Code", "Gender", "Games"),
     "Rooms": ("Room Number", "Capacity", "Room Type"),
 }
 
@@ -30,7 +29,7 @@ def save_template(dataset, path):
         cell.fill = PatternFill("solid", fgColor="2059CE")
         column = sheet.column_dimensions[cell.column_letter]
         column.width = max(20, len(cell.value) + 6)
-        if cell.value in {"College Code", "PIN Number", "Staff Code", "Mobile", "Contact Phone", "Room Number"}:
+        if cell.value in {"College Code", "PIN Number", "Staff Code", "Room Number"}:
             column.number_format = "@"
     book.save(path)
 
@@ -61,7 +60,7 @@ class QtImportCenterDialog(QDialog):
         descriptions = {
             "Colleges": "Start here. Give each college a unique code and a name. Use the same code in other files.",
             "Students": "Include the student’s PIN, name and college code. Add sports and games in separate columns.",
-            "Staff": "Include the staff member’s name and college code. Use Participating Faculty or Officiating for the category.",
+            "Staff": "Include the staff member’s name and college code. Add each game in the Games column.",
             "Rooms": "Enter a room number and capacity. In separate mode, set Room Type to STUDENT or STAFF. Import also allocates rooms.",
         }
         for index, (dataset, description) in enumerate(descriptions.items()):

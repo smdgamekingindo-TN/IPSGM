@@ -490,14 +490,14 @@ class QtCollegeRoomOverviewDialog(QDialog):
             with get_connection() as connection:
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS person_name,
-                              NULL AS mobile, gender, approval_status
+                              gender, approval_status
                        FROM students WHERE college_id=? AND is_active=1
                        ORDER BY participant_name COLLATE NOCASE""",
                     (college_id,),
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'STAFF-'||id) AS person_code,
-                              full_name AS person_name, mobile, gender, approval_status
+                              full_name AS person_name, gender, approval_status
                        FROM staff_members WHERE college_id=? AND is_active=1
                        ORDER BY full_name COLLATE NOCASE""",
                     (college_id,),
@@ -519,13 +519,13 @@ class QtCollegeRoomOverviewDialog(QDialog):
             heading = QLabel(f"{college_name} · Combined student and staff roster")
             heading.setObjectName("sectionTitle")
             root.addWidget(heading)
-            roster = QTableWidget(0, 6)
-            roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Staff mobile", "Gender", "Approval"))
+            roster = QTableWidget(0, 5)
+            roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Gender", "Approval"))
             QtRoomAllocationDialog._configure_table(roster)
             for kind, records in (("Student", students), ("Staff", staff)):
                 for person in records:
                     values = (kind, person["person_code"], person["person_name"],
-                              person["mobile"] or "", person["gender"] or "",
+                              person["gender"] or "",
                               person["approval_status"] or "PENDING")
                     QtRoomAllocationDialog._append_row(roster, values, len(values) + roster.rowCount())
             root.addWidget(QLabel(f"Students: {len(students)} · Staff: {len(staff)}"))

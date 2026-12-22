@@ -43,10 +43,11 @@ class CollegeRepository:
             """UPDATE colleges SET
                college_code=:college_code, name=:name, district=:district,
                address=:address, contact_person=:contact_person,
-               contact_phone=:contact_phone, contact_email=:contact_email, student_strength=:student_strength,
+               contact_phone=CASE WHEN :keep_phone THEN contact_phone ELSE :contact_phone END,
+               contact_email=:contact_email, student_strength=:student_strength,
                updated_at=CURRENT_TIMESTAMP
                WHERE id=:id AND is_active=1""",
-            {**data, "id": college_id},
+            {"keep_phone": False, **data, "id": college_id},
         )
         return cursor.rowcount == 1
 

@@ -707,21 +707,17 @@ class StaffManagementWindow(WorkspaceWindow):
         form.pack(fill="x", padx=20, pady=(0, 10))
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Staff full name", width=220)
         self.code_entry = ctk.CTkEntry(form, placeholder_text="Staff code (optional)", width=150)
-        self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile", width=140)
         self.name_entry.grid(row=0, column=0, padx=6, pady=10)
         self.code_entry.grid(row=0, column=1, padx=6, pady=10)
-        self.mobile_entry.grid(row=0, column=3, padx=6, pady=10)
         self.gender_var = tk.StringVar(value="Male")
-        self.category_var = tk.StringVar(value="Participating Faculty")
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=0, column=4, padx=6, pady=10)
-        ctk.CTkOptionMenu(form, values=["Participating Faculty", "Officiating"], variable=self.category_var, width=190).grid(row=0, column=5, padx=6, pady=10)
         ctk.CTkButton(form, text="Add Staff", command=self.add_staff, width=150).grid(row=0, column=6, padx=6, pady=10, sticky="w")
         ctk.CTkButton(form, text="Clear", command=self.clear_staff_form, width=90, fg_color="gray").grid(row=0, column=7, padx=6, pady=10, sticky="w")
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.pack(fill="x", padx=20, pady=(0, 8))
         self.staff_search_entry = ctk.CTkEntry(
-            toolbar, placeholder_text="Search staff name, CFMS ID or mobile", width=280)
+            toolbar, placeholder_text="Search staff name, CFMS ID", width=280)
         self.staff_search_entry.pack(side="left")
         self.staff_search_entry.bind("<KeyRelease>", lambda _event: self.refresh_staff())
         ctk.CTkOptionMenu(toolbar, values=["All Colleges", *self.college_options.keys()], variable=self.staff_filter_var, command=lambda _value: self.refresh_staff(), width=250).pack(side="left", padx=6)
@@ -737,12 +733,12 @@ class StaffManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 18))
-        columns = ("cfms_id", "name", "college", "gender", "category", "games", "approval")
+        columns = ("cfms_id", "name", "college", "gender", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         for key, label, width in (
             ("cfms_id", "CFMS ID", 140), ("name", "Staff name", 200),
             ("college", "College", 260), ("gender", "Gender", 90),
-            ("category", "Staff category", 180), ("games", "Games", 280),
+            ("games", "Games", 280),
             ("approval", "Approval", 110),
         ):
             self.table.heading(key, text=label)
@@ -826,16 +822,13 @@ class StaffManagementWindow(WorkspaceWindow):
             messagebox.showwarning("Select college", "Choose a specific college in the list filter before adding staff.", parent=self)
             return
         try:
-            category = "PARTICIPATING_FACULTY" if self.category_var.get() == "Participating Faculty" else "OFFICIATING"
             with get_connection() as connection:
                 service = StaffService(connection)
                 values = {
                     "college_id": college_id,
                     "full_name": self.name_entry.get(),
                     "staff_code": self.code_entry.get() or None,
-                    "mobile": self.mobile_entry.get() or None,
                     "gender": self.gender_var.get(),
-                    "staff_category": category,
                 }
                 if self.selected_staff_id is None:
                     service.create_staff(**values)
@@ -866,21 +859,17 @@ class StaffManagementWindow(WorkspaceWindow):
             for entry, value in (
                 (self.name_entry, row["full_name"]),
                 (self.code_entry, row["staff_code"]),
-                (self.mobile_entry, row["mobile"]),
             ):
                 entry.delete(0, "end")
                 entry.insert(0, value or "")
             self.gender_var.set(row["gender"] or "Male")
-            self.category_var.set(
-                "Participating Faculty" if row["staff_category"] == "PARTICIPATING_FACULTY" else "Officiating"
-            )
         except Exception as exc:
             messagebox.showerror("Staff load failed", str(exc), parent=self)
 
     def clear_staff_form(self):
         self.selected_staff_id = None
         self.selected_staff_college_id = None
-        for entry in (self.name_entry, self.code_entry, self.mobile_entry):
+        for entry in (self.name_entry, self.code_entry):
             entry.delete(0, "end")
         for item in self.table.selection():
             self.table.selection_remove(item)
@@ -1068,7 +1057,7 @@ class StaffManagementWindow(WorkspaceWindow):
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["staff_code"] or "—", row["full_name"],
                     f'{row["college_code"]} · {row["college_name"]}',
-                    row["gender"] or "", row["staff_category"].replace("_", " ").title(),
+                    row["gender"] or "",
                     ", ".join(staff_event_labels.get(int(row["id"]), [])) or "—",
                     "",
                 ))
@@ -1259,7 +1248,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.college_id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          NULL AS mobile, s.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
+                          s.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
                           GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
                                  OR lower(p.source_event_name) LIKE 'sports:%'
@@ -1281,7 +1270,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, f.college_id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
-                          f.full_name AS person_name, f.mobile, f.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
+                          f.full_name AS person_name, f.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
                           COUNT(a.id) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
                    FROM staff_members f LEFT JOIN colleges c ON c.id=f.college_id
                    LEFT JOIN staff_event_assignments a ON a.staff_id=f.id AND a.competition_level_id=?
@@ -1319,7 +1308,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             people.append({
                 "iid": f"STAFF-{row['id']}", "college_id": int(row["college_id"]), "charge": "FACULTY_EVENT",
                 "code": row["person_code"], "name": row["person_name"],
-                "college": row["college_name"], "mobile": row["mobile"] or "",
+                "college": row["college_name"],
                 "sports": "—", "games": row["games"] or "—",
                 "fee_amount": fee_amount, "paid_amount": paid_amount,
                 "amount": max(fee_amount - paid_amount, 0),

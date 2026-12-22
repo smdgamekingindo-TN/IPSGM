@@ -5,7 +5,7 @@ package.domain = org.arcorganization
 source.dir = ..
 source.include_exts = py,kv,sql,txt,json
 source.exclude_dirs = .git,.github,.venv,venv,__pycache__,tests,bin,build,dist
-version = 0.1.0
+version = 0.1.1
 requirements = python3==3.11.5,hostpython3==3.11.5,kivy,openpyxl
 orientation = portrait
 fullscreen = 0

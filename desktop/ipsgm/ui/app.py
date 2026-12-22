@@ -28,7 +28,6 @@ COLLEGE_FORM_FIELDS = (
     ("name", "College name"),
     ("student_strength", "Total student strength"),
     ("contact_person", "Coordinator / contact person"),
-    ("contact_phone", "Contact phone"),
 )
 
 
@@ -170,7 +169,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
-        columns = ("code", "name", "students", "staff", "strength", "rooms", "contact", "phone")
+        columns = ("code", "name", "students", "staff", "strength", "rooms", "contact")
         self.table = ttk.Treeview(table_frame, columns=columns, show="headings",
                                   height=12)
         headings = {
@@ -178,7 +177,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
             "students": ("Students", 85), "staff": ("Staff", 75),
             "strength": ("Total People", 105),
             "rooms": ("Allocated Room Numbers", 210),
-            "contact": ("Coordinator", 140), "phone": ("Phone", 115),
+            "contact": ("Coordinator", 140),
         }
         for column, (label, width) in headings.items():
             self.table.heading(column, text=label)
@@ -797,7 +796,7 @@ class IPSGMApplication(ctk.CTk if ctk else tk.Tk):
                     row["college_code"], row["name"], student_count, staff_count,
                     student_count + staff_count,
                     allocated_rooms.get(int(row["id"]), "Not allocated"),
-                    row["contact_person"] or "", row["contact_phone"] or "",
+                    row["contact_person"] or "",
                 ))
             with get_connection() as connection:
                 students = connection.execute(

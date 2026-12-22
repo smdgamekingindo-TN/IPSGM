@@ -19,7 +19,7 @@ from ipsgm.services.payment_service import PaymentService
 class QtMoneyCalculatorDialog(QDialog):
     """Shows per-person balances and records full selected-person payments."""
 
-    HEADERS = ("PIN / Staff ID", "Name", "College", "Staff mobile", "Sports", "Games", "Due (₹)", "Paid (₹)", "Balance (₹)", "Status")
+    HEADERS = ("PIN / Staff ID", "Name", "College", "Sports", "Games", "Due (₹)", "Paid (₹)", "Balance (₹)", "Status")
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -82,7 +82,7 @@ class QtMoneyCalculatorDialog(QDialog):
 
         filters = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search by name, ID, staff phone or college")
+        self.search.setPlaceholderText("Search by name, ID or college")
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Find a participant")
         filters.addWidget(self.search, 2)
@@ -139,9 +139,9 @@ class QtMoneyCalculatorDialog(QDialog):
         status = self.payment_filter.currentText().upper()
         count = 0
         for row in range(self.table.rowCount()):
-            matches = (not self.payment_filter.currentIndex() or self.table.item(row, 9).text() == status)
+            matches = (not self.payment_filter.currentIndex() or self.table.item(row, self.HEADERS.index("Status")).text() == status)
             if term and matches:
-                matches = any(term in self.table.item(row, col).text().casefold() for col in range(4))
+                matches = any(term in self.table.item(row, col).text().casefold() for col in range(3))
             self.table.setRowHidden(row, not matches)
             count += int(matches)
         self.summary.setText(f"{count} shown  ·  Totals include all rows in this college selection")
@@ -213,7 +213,7 @@ class QtMoneyCalculatorDialog(QDialog):
                 staff = connection.execute(
                     """SELECT f.id, f.college_id,
                               COALESCE(f.staff_code,'STAFF-'||f.id) AS person_code,
-                              f.full_name AS person_name, f.mobile,
+                              f.full_name AS person_name,
                               COALESCE(c.name,'College record unavailable') AS college_name,
                               COUNT(a.id) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS games
                        FROM staff_members f LEFT JOIN colleges c ON c.id=f.college_id
@@ -248,7 +248,7 @@ class QtMoneyCalculatorDialog(QDialog):
                     "college_id": int(row["college_id"]), "charge": f"STUDENT_{level}",
                     "level": level, "marker": marker, "code": row["person_code"],
                     "name": row["person_name"], "college": row["college_name"],
-                    "mobile": "", "sports": row["sports"] or "—",
+                    "sports": row["sports"] or "—",
                     "games": row["games"] or "—", "due": student_rate, "paid": paid,
                 }
             for row in staff:
@@ -261,7 +261,7 @@ class QtMoneyCalculatorDialog(QDialog):
                     "college_id": int(row["college_id"]), "charge": "FACULTY_EVENT",
                     "level": level, "marker": marker, "code": row["person_code"],
                     "name": row["person_name"], "college": row["college_name"],
-                    "mobile": row["mobile"] or "", "sports": "—",
+                    "sports": "—",
                     "games": row["games"] or "—", "due": due, "paid": paid,
                 }
 
@@ -278,15 +278,15 @@ class QtMoneyCalculatorDialog(QDialog):
                 total_paid += paid
                 status = "NO EVENT" if due == 0 else "PAID" if balance == 0 else "PARTIAL" if paid else "UNPAID"
                 values = (
-                    person["code"], person["name"], person["college"], person["mobile"],
+                    person["code"], person["name"], person["college"],
                     person["sports"], person["games"], self._money(due),
                     self._money(paid), self._money(balance), status,
                 )
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
-                    if column in (0, 6, 7, 8, 9):
+                    if column in (0, 5, 6, 7, 8):
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    if column == 9:
+                    if column == self.HEADERS.index("Status"):
                         item.setForeground(QColor(
                             "#167a43" if status == "PAID" else
                             "#a66a00" if status == "PARTIAL" else

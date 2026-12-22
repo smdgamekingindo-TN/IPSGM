@@ -802,9 +802,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     child.destroy()
                 kind = current["dataset_type"]
                 fields = {
-                    "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
+                    "colleges": ["college_code", "name", "district", "student_strength", "contact_person"],
                     "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "sports", "games"],
-                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "mobile", "staff_category", "games"],
+                    "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "games"],
                     "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                     "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                 }.get(kind, [])
@@ -1182,9 +1182,9 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 if not self.form_profile and not item.get("fixed_template"):
                     mapping_vars = item.get("_mapping_vars", {})
                     allowed_fields = {
-                        "colleges": ["college_code", "name", "district", "student_strength", "contact_person", "contact_phone"],
+                        "colleges": ["college_code", "name", "district", "student_strength", "contact_person"],
                         "students": ["college_code", "college_name", "district", "pin_number", "participant_name", "gender", "sports", "games"],
-                        "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "mobile", "staff_category", "games"],
+                        "staff": ["college_code", "college_name", "district", "full_name", "staff_code", "gender", "games"],
                         "rooms": ["college_code", "college_name", "room_number", "capacity", "room_type"],
                         "points": ["college_code", "college_name", "pin_number", "event_name", "score"],
                     }.get(kind, [])

@@ -35,6 +35,19 @@ class StaffServiceTests(unittest.TestCase):
             gender="Male",
         )
 
+    def test_simplified_registration_preserves_existing_officials(self):
+        new_id = self.service.create_staff(college_id=self.college_id, full_name="New faculty")
+        official = self.service.create_staff(
+            college_id=self.college_id, full_name="Official", staff_category="OFFICIATING", mobile="1234567890"
+        )
+        self.service.update_staff(official, college_id=self.college_id, full_name="Updated")
+        rows = {row["id"]: row for row in self.service.list_staff()}
+        self.assertEqual(rows[new_id]["staff_category"], "PARTICIPATING_FACULTY")
+        self.assertIsNone(rows[new_id]["mobile"])
+        self.assertEqual(rows[official]["staff_category"], "OFFICIATING")
+        self.assertEqual(rows[official]["mobile"], "1234567890")
+        self.assertFalse(self.service.list_staff(search="1234567890"))
+
     def test_edit_preserves_legacy_designation_when_omitted(self):
         fields = dict(college_id=self.college_id, staff_category="PARTICIPATING_FACULTY")
         staff_id = self.service.create_staff(**fields, full_name="Original", designation="Lecturer")

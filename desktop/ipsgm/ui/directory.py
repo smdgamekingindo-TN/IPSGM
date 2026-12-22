@@ -11,7 +11,6 @@ class CollegeRow:
     staff: int
     rooms: str
     contact: str
-    phone: str
     district: str
 
     @property
@@ -23,7 +22,7 @@ class CollegeRow:
             return False
         if group == "No students" and self.students:
             return False
-        fields = (self.name, self.code, self.district, self.contact, self.phone, self.rooms)
+        fields = (self.name, self.code, self.district, self.contact, self.rooms)
         return any(query in value.casefold() for value in fields)
 
 
@@ -42,6 +41,6 @@ COLUMNS = (
     ("code", "Code", 86), ("name", "College", 265),
     ("students", "Students", 98), ("staff", "Staff", 74),
     ("total", "Total", 76), ("rooms", "Rooms", 138),
-    ("contact", "Coordinator", 170), ("phone", "Phone", 138),
+    ("contact", "Coordinator", 170),
     ("district", "District", 135),
 )

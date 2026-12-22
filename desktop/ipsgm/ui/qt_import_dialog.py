@@ -25,9 +25,9 @@ from ipsgm.services.staff_service import StaffService
 
 
 DATASETS = {
-    "Colleges": ("colleges", ("college_code", "name", "district", "student_strength", "contact_person", "contact_phone")),
+    "Colleges": ("colleges", ("college_code", "name", "district", "student_strength", "contact_person")),
     "Students": ("students", ("college_code", "college_name", "district", "pin_number", "participant_name", "gender", "sports", "games", "regular_student", "industrial_training", "industrial_training_in_academic_schedule")),
-    "Staff": ("staff", ("college_code", "college_name", "district", "full_name", "staff_code", "gender", "mobile", "date_of_birth", "staff_category", "games")),
+    "Staff": ("staff", ("college_code", "college_name", "district", "full_name", "staff_code", "gender", "date_of_birth", "games")),
     "Rooms": ("rooms", ("room_number", "capacity", "room_type")),
     "Points": ("points", ("college_code", "college_name", "pin_number", "event_name", "score")),
 }
@@ -416,11 +416,6 @@ class QtImportDialog(QDialog):
                 ).fetchone():
                     skipped += 1
                     continue
-                category = str(row.get("staff_category") or "PARTICIPATING_FACULTY").strip().upper().replace(" ", "_")
-                if category in {"FACULTY", "PARTICIPATING"}:
-                    category = "PARTICIPATING_FACULTY"
-                elif category not in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
-                    category = "OFFICIATING"
                 raw_gender = str(row.get("gender") or "").strip().casefold()
                 gender = {"m": "Male", "male": "Male", "men": "Male", "boy": "Male",
                           "f": "Female", "female": "Female", "women": "Female", "girl": "Female",
@@ -430,12 +425,10 @@ class QtImportDialog(QDialog):
                 staff_id = service.create_staff(
                     college_id=int(college["id"]), full_name=name, staff_code=staff_code,
                     gender=gender,
-                    mobile=str(row.get("mobile") or "") or None,
                     date_of_birth=str(row.get("date_of_birth") or "") or None,
-                    staff_category=category,
                 )
                 games = row.get("games")
-                if games and category == "PARTICIPATING_FACULTY":
+                if games:
                     levels = {str(item["code"]).upper(): int(item["id"])
                               for item in connection.execute("SELECT id, code FROM competition_levels").fetchall()}
                     if level not in levels:

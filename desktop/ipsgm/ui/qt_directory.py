@@ -72,7 +72,7 @@ class CollegeEditor(QDialog):
             ("college_code", "College code *"), ("name", "Name *"),
             ("district", "District"), ("address", "Address"),
             ("student_strength", "Student strength"), ("contact_person", "Coordinator"),
-            ("contact_phone", "Phone"), ("contact_email", "Email"),
+            ("contact_email", "Email"),
         ):
             value = self.record.get(key)
             field = QLineEdit("" if value is None else str(value))

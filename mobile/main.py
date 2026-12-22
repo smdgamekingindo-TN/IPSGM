@@ -51,7 +51,13 @@ class IPSGMMobileApp(App):
         # The Android app must always use its own private data directory;
         # do not inherit a desktop/dev override from the launching environment.
         os.environ["IPSGM_DATA_DIR"] = self.user_data_dir
-        cache_dir = Path(self.cache_dir)
+        from kivy.utils import platform
+        if platform == "android":
+            from jnius import autoclass
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            cache_dir = Path(activity.getCacheDir().getAbsolutePath())
+        else:
+            cache_dir = Path(self.user_data_dir) / "cache"
         for pattern in ("ipsgm-workbook-*", "ipsgm-import-*"):
             for temporary in cache_dir.glob(pattern):
                 try:
@@ -287,14 +293,14 @@ class IPSGMMobileApp(App):
             mapping_box.clear_widgets()
             mapping_controls.clear()
             suggestions=ParticipantMappingService.suggested_index_mapping(data["source_columns"],data["mappings"])
-            targets=[""]+[f for f in FIELD_LABELS]
+            targets=[""]+[f for f in FIELD_LABELS if f not in {"date_of_birth", "year_or_branch", "mobile"}]
             mapping_box.add_widget(self.line(f"Worksheet: {data['sheet']} • Header row: {data['header_row']} • {len(data['source_rows'])} data rows",52))
             for column in data["source_columns"]:
                 index=column["index"]
                 label=column["header"] or f"Column {index+1}"
                 control=self.picker(targets,"Ignore this column")
                 suggested=suggestions.get(index,"")
-                control.text=suggested
+                control.text=suggested if suggested in targets else ""
                 mapping_controls.append((index,control))
                 mapping_box.add_widget(self.line(f"Column: {label}",32))
                 mapping_box.add_widget(control)
@@ -435,7 +441,6 @@ class IPSGMMobileApp(App):
         edit_strength=self.field("Total student strength")
         edit_address=self.field("Address")
         edit_contact=self.field("Contact person")
-        edit_phone=self.field("Contact phone")
         edit_email=self.field("Contact email")
         edit_status=self.line("Edit or deactivate an existing college.",44)
         def load_college(*_):
@@ -444,7 +449,7 @@ class IPSGMMobileApp(App):
             for control,value in ((edit_code,row.get("college_code")),(edit_name,row.get("name")),
                 (edit_district,row.get("district")),(edit_strength,row.get("student_strength")),
                 (edit_address,row.get("address")),(edit_contact,row.get("contact_person")),
-                (edit_phone,row.get("contact_phone")),(edit_email,row.get("contact_email"))):
+                (edit_email,row.get("contact_email"))):
                 control.text=str(value or "")
         selected.bind(text=load_college)
         def save_college(*_):
@@ -453,7 +458,7 @@ class IPSGMMobileApp(App):
                 CollegeService().update_college(edit_map[selected.text],{
                     "college_code":edit_code.text,"name":edit_name.text,"district":edit_district.text,
                     "student_strength":edit_strength.text or None,"address":edit_address.text,
-                    "contact_person":edit_contact.text,"contact_phone":edit_phone.text,
+                    "contact_person":edit_contact.text,
                     "contact_email":edit_email.text,
                 })
                 edit_status.text="College updated."
@@ -467,7 +472,7 @@ class IPSGMMobileApp(App):
                 self.show_colleges()
             except Exception as exc: self.report_error(edit_status,exc)
         form += [self.line("Edit / deactivate college",42,17),selected,edit_code,edit_name,
-                 edit_district,edit_strength,edit_address,edit_contact,edit_phone,edit_email,
+                 edit_district,edit_strength,edit_address,edit_contact,edit_email,
                  self.action("SAVE COLLEGE CHANGES",save_college),
                  self.action("DEACTIVATE COLLEGE",deactivate_college),edit_status]
         result_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
@@ -491,7 +496,6 @@ class IPSGMMobileApp(App):
         college = self.picker(college_map, "Select college")
         pin, name = self.field("PIN number"), self.field("Participant full name")
         gender = self.picker(("Male", "Female", "Other"), "Gender")
-        dob, branch, mobile = self.field("Date of birth (YYYY-MM-DD)"), self.field("Year / branch"), self.field("Mobile")
         search = self.field("Search participant name or PIN")
         status = self.line("Participants", 46)
         def create(*_):
@@ -502,13 +506,12 @@ class IPSGMMobileApp(App):
                     StudentService(db).create_student({
                         "college_id": college_map[college.text], "pin_number": pin.text,
                         "participant_name": name.text, "gender": gender.text if gender.text != "Gender" else "",
-                        "date_of_birth": dob.text, "year_or_branch": branch.text, "mobile": mobile.text,
                     })
                 status.text = "Participant added."
                 self.show_students()
             except Exception as exc:
                 self.report_error(status, exc)
-        widgets = [self.line("Add participant", 40, 17), college, pin, name, gender, dob, branch, mobile,
+        widgets = [self.line("Add participant", 40, 17), college, pin, name, gender,
                    self.action("ADD PARTICIPANT", create), status, search]
         result_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
         result_box.bind(minimum_height=result_box.setter("height"))
@@ -533,18 +536,12 @@ class IPSGMMobileApp(App):
         selected=self.picker(student_map,"Select participant to edit or deactivate")
         edit_name=self.field("Participant name")
         edit_gender=self.picker(("Male","Female","Other"),"Gender")
-        edit_dob=self.field("Date of birth (YYYY-MM-DD)")
-        edit_branch=self.field("Year / branch")
-        edit_mobile=self.field("Mobile")
         edit_status=self.line("PIN and college remain unchanged to preserve assignment history.",48)
         def load_student(*_):
             row=student_map.get(selected.text)
             if not row: return
             edit_name.text=row.get("participant_name") or ""
             edit_gender.text=row.get("gender") or "Gender"
-            edit_dob.text=row.get("date_of_birth") or ""
-            edit_branch.text=row.get("year_or_branch") or ""
-            edit_mobile.text=row.get("mobile") or ""
         selected.bind(text=load_student)
         def save_student(*_):
             try:
@@ -553,8 +550,6 @@ class IPSGMMobileApp(App):
                 with get_connection() as db:
                     StudentService(db).update_student(row["id"],{
                         "participant_name":edit_name.text,"gender":edit_gender.text if edit_gender.text in ("Male","Female","Other") else "",
-                        "date_of_birth":edit_dob.text,"year_or_branch":edit_branch.text,
-                        "mobile":edit_mobile.text,
                         "regular_student":row.get("regular_student"),
                         "industrial_training":row.get("industrial_training"),
                         "industrial_training_in_academic_schedule":row.get("industrial_training_in_academic_schedule"),
@@ -567,12 +562,12 @@ class IPSGMMobileApp(App):
                 row=student_map.get(selected.text)
                 if not row: raise ValueError("Select a participant to deactivate.")
                 with get_connection() as db:
-                    StudentService(db).deactivate_student(row["id"])
+                    StudentService(db).students.deactivate(row["id"])
                 edit_status.text="Participant deactivated."
                 self.show_students()
             except Exception as exc: self.report_error(edit_status,exc)
         widgets += [self.line("Edit / deactivate participant",42,17),selected,edit_name,
-                    edit_gender,edit_dob,edit_branch,edit_mobile,
+                    edit_gender,
                     self.action("SAVE PARTICIPANT CHANGES",save_student),
                     self.action("DEACTIVATE PARTICIPANT",deactivate_student),edit_status]
         self.set_screen("Participants", widgets)
@@ -607,7 +602,7 @@ class IPSGMMobileApp(App):
         widgets = [self.line("Assign participant to event", 42, 17), student, event, level,
                    self.action("ASSIGN TO EVENT", assign), status, self.line("Current assignments", 42, 17)]
         assignments = self.rows(
-            "SELECT s.participant_name,e.event_name,a.chest_number,cl.name AS level FROM event_assignments a "
+            "SELECT s.participant_name,e.event_name,s.chest_number,cl.name AS level FROM event_assignments a "
             "JOIN students s ON s.id=a.student_id JOIN events e ON e.id=a.event_id "
             "JOIN competition_levels cl ON cl.id=a.competition_level_id WHERE a.is_active=1 "
             "ORDER BY a.assigned_at DESC LIMIT 100"
@@ -729,9 +724,9 @@ class IPSGMMobileApp(App):
                     raise ValueError("Choose host, participating college and level.")
                 with get_connection() as db:
                     service=RoomAllocationService(db)
-                    rid=service.create_room(host_college_id=cmap[host.text],room_number=number.text,capacity=int(capacity.text))
+                    rid=service.create_room(host_college_id=cmap[host.text],room_number=number.text,student_capacity=int(capacity.text))
                     service.allocate_room(room_id=rid,participant_college_id=cmap[participant.text],
-                                           competition_level=level.text,allocated_beds=int(beds.text))
+                                           competition_level=level.text,allocated_students=int(beds.text))
                 status.text="Room created and beds allocated."
                 self.show_rooms()
             except Exception as exc: self.report_error(status,exc)
@@ -751,9 +746,13 @@ class IPSGMMobileApp(App):
                 if selected.text not in allocation_map:
                     raise ValueError("Choose a room allocation.")
                 with get_connection() as db:
-                    RoomAllocationService(db).set_occupancy(
-                        allocation_map[selected.text]["id"],int(occupied.text)
+                    count = int(occupied.text)
+                    result = db.execute(
+                        "UPDATE room_allocations SET occupied_beds=? WHERE id=? AND ? BETWEEN 0 AND allocated_beds",
+                        (count, allocation_map[selected.text]["id"], count),
                     )
+                    if result.rowcount != 1:
+                        raise ValueError("Occupied beds must be between zero and the allocated capacity.")
                 status.text="Room occupancy updated."
                 self.show_rooms()
             except Exception as exc: self.report_error(status,exc)
@@ -767,25 +766,23 @@ class IPSGMMobileApp(App):
         cmap={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
         college=self.picker(cmap,"Choose college")
         name=self.field("Faculty full name")
-        category=self.picker(("PARTICIPATING_FACULTY","OFFICIATING"),"Staff category")
         gender=self.picker(("Male","Female","Other"),"Gender")
-        designation=self.field("Designation")
         status=self.line("College-supplied staff records.",48)
         def add(*_):
             try:
-                if college.text not in cmap or category.text not in ("PARTICIPATING_FACULTY","OFFICIATING"):
-                    raise ValueError("Choose college and staff category.")
+                if college.text not in cmap:
+                    raise ValueError("Choose a college.")
                 with get_connection() as db:
                     StaffService(db).create_staff(college_id=cmap[college.text],full_name=name.text,
-                        staff_category=category.text,gender=gender.text if gender.text in ("Male","Female","Other") else None,
-                        designation=designation.text)
+                        gender=gender.text if gender.text in ("Male","Female","Other") else None)
                 status.text="Staff member added."
                 self.show_staff()
             except Exception as exc: self.report_error(status,exc)
-        widgets=[self.line("Add staff",42,17),college,name,category,gender,designation,
+        widgets=[self.line("Add staff",42,17),college,name,gender,
                  self.action("ADD STAFF",add),status]
         staff=self.rows("SELECT s.id,s.full_name,s.staff_category,s.gender,c.college_code FROM staff_members s JOIN colleges c ON c.id=s.college_id WHERE s.is_active=1 ORDER BY s.full_name LIMIT 100")
-        staff_map={f"{r['full_name']} • {r['college_code']} • {r['staff_category']}":r for r in staff}
+        staff_map={f"{r['full_name']} • {r['college_code']} • #{r['id']}":r for r in staff
+                   if r["staff_category"] == "PARTICIPATING_FACULTY"}
         staff_picker=self.picker(staff_map,"Select participating faculty")
         events=self.rows("SELECT id,event_name,gender_category FROM staff_events WHERE is_active=1 ORDER BY event_name")
         event_map={f"{r['event_name']} • {r['gender_category']}":r['id'] for r in events}
@@ -809,7 +806,7 @@ class IPSGMMobileApp(App):
         widgets += [self.line("Assign participating faculty to staff event",44,16),
                     staff_picker,event_picker,level_picker,
                     self.action("ASSIGN STAFF EVENT",assign_staff)]
-        widgets.extend(self.line(f"{r['full_name']} • {r['staff_category'].replace('_',' ').title()} • {r['college_code']}",52) for r in staff)
+        widgets.extend(self.line(f"{r['full_name']} • {r['college_code']}",52) for r in staff)
         self.set_screen("Staff management",widgets)
 
     def show_backup(self, *_):

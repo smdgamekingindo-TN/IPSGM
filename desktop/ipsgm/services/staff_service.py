@@ -99,7 +99,7 @@ class StaffService:
             )
 
 
-    def create_staff(self, *, college_id: int, full_name: str, staff_category: str,
+    def create_staff(self, *, college_id: int, full_name: str, staff_category: str = "PARTICIPATING_FACULTY",
                      gender: str | None = None, staff_code: str | None = None,
                      designation: str | None = None, mobile: str | None = None,
                      date_of_birth: str | None = None) -> int:
@@ -135,8 +135,8 @@ class StaffService:
             params.append(college_id)
         if search.strip():
             term = f"%{search.strip()}%"
-            sql += " AND (s.full_name LIKE ? OR s.staff_code LIKE ? OR s.mobile LIKE ?)"
-            params.extend([term, term, term])
+            sql += " AND (s.full_name LIKE ? OR s.staff_code LIKE ?)"
+            params.extend([term, term])
         return self.connection.execute(sql + " ORDER BY c.college_code, s.full_name COLLATE NOCASE", params).fetchall()
 
     def list_staff_events(self, gender: str | None = None):
@@ -449,15 +449,15 @@ class StaffService:
             raise
 
     def update_staff(self, staff_id: int, *, college_id: int, full_name: str,
-                     staff_category: str, gender: str | None = None,
+                     staff_category=_UNCHANGED, gender: str | None = None,
                      staff_code: str | None = None, designation=_UNCHANGED,
-                     mobile: str | None = None) -> bool:
+                     mobile=_UNCHANGED) -> bool:
         name = " ".join(str(full_name or "").split())
-        category = str(staff_category or "").strip().upper()
+        category = None if staff_category is _UNCHANGED else str(staff_category or "").strip().upper()
         normalized_gender = str(gender or "").strip().title() or None
         if not name:
             raise ValueError("Staff name is required.")
-        if category not in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
+        if category is not None and category not in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
             raise ValueError("Staff category must be Participating Faculty or Officiating.")
         if normalized_gender not in {None, "Male", "Female", "Other"}:
             raise ValueError("Staff gender must be Male, Female or Other.")
@@ -470,10 +470,12 @@ class StaffService:
             """UPDATE staff_members
                SET college_id=?, staff_code=?, full_name=?, gender=?,
                    designation=CASE WHEN ? THEN designation ELSE ? END,
-                   mobile=?, staff_category=?, updated_at=CURRENT_TIMESTAMP
+                   mobile=CASE WHEN ? THEN mobile ELSE ? END,
+                   staff_category=COALESCE(?, staff_category), updated_at=CURRENT_TIMESTAMP
                WHERE id=? AND is_active=1""",
             (college_id, staff_code, name, normalized_gender,
-             designation is _UNCHANGED, None if designation is _UNCHANGED else designation, mobile,
+             designation is _UNCHANGED, None if designation is _UNCHANGED else designation,
+             mobile is _UNCHANGED, None if mobile is _UNCHANGED else mobile,
              category, int(staff_id)),
         )
         if cursor.rowcount != 1:

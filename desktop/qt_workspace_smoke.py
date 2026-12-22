@@ -140,15 +140,17 @@ def main() -> None:
 
         students, staff = dialogs[:2]
         assert not any(hasattr(students, key) for key in ("dob", "branch", "mobile"))
-        assert not hasattr(staff, "designation") and hasattr(staff, "mobile")
+        assert not any(hasattr(staff, key) for key in ("designation", "mobile", "category"))
+        assert staff.table.columnCount() == 5
+        assert "Staff mobile" not in fees.HEADERS
         assert students.table.columnCount() == 7
         assert students.table.item(0, 6).text() == "APPROVED"
         students._load_selected_form(0, 0)
         students.clear_form()
         assert not {"DOB", "Date of Birth", "Branch", "Mobile"}.intersection(TEMPLATES["Students"])
         assert not {"date_of_birth", "year_or_branch", "mobile"}.intersection(DATASETS["Students"][1])
-        assert "Designation" not in TEMPLATES["Staff"]
-        assert "designation" not in DATASETS["Staff"][1]
+        assert not {"Designation", "Mobile", "Staff Category"}.intersection(TEMPLATES["Staff"])
+        assert not {"designation", "mobile", "staff_category"}.intersection(DATASETS["Staff"][1])
 
         QMessageBox.warning = QMessageBox.critical
         for dataset in TEMPLATES:
