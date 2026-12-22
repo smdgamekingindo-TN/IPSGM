@@ -12,9 +12,8 @@ from ipsgm.ui.qt_import_dialog import QtImportDialog
 TEMPLATES = {
     "Colleges": ("College Code", "College Name", "District", "Student Strength",
                  "Coordinator", "Contact Phone"),
-    "Students": ("College Code", "PIN Number", "Participant Name", "Gender", "Date of Birth",
-                 "Branch", "Mobile", "Sports", "Games"),
-    "Staff": ("College Code", "Staff Name", "Staff Code", "Gender", "Designation",
+    "Students": ("College Code", "PIN Number", "Participant Name", "Gender", "Sports", "Games"),
+    "Staff": ("College Code", "Staff Name", "Staff Code", "Gender",
               "Mobile", "Staff Category", "Games"),
     "Rooms": ("Room Number", "Capacity", "Room Type"),
 }

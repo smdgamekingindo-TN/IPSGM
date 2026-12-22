@@ -13,13 +13,15 @@ from ipsgm.services.college_service import CollegeService
 from ipsgm.ui.management_windows import FeeSummaryWindow, EventPreferenceReviewWindow, RoomManagementWindow, EventResultsWindow, StaffManagementWindow, StudentManagementWindow, ChestNumberAllocatorWindow, CollegeParticipantsWindow
 from ipsgm.services.participant_workbook_parser import ParticipantWorkbookParser
 from ipsgm.services.participant_data_validator import ParticipantDataValidator
-from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS
+from ipsgm.services.participant_mapping_service import ParticipantMappingService, FIELD_LABELS as ALL_FIELDS
 from ipsgm.services.participant_import_service import ParticipantImportService
 from ipsgm.database.connection import get_connection
 from ipsgm.config import get_database_path
 from ipsgm.services.database_backup_service import DatabaseBackupService
 from ipsgm.ui.import_center import ImportCenterWindow
 from ipsgm.ui.window_utils import fit_window, set_app_icon
+
+FIELD_LABELS = {k: v for k, v in ALL_FIELDS.items() if k not in {"date_of_birth", "year_or_branch", "mobile"}}
 
 COLLEGE_FORM_FIELDS = (
     ("college_code", "College code"),

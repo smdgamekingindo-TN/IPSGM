@@ -18,7 +18,7 @@ from ipsgm.services.payment_service import PaymentService
 class QtMoneyCalculatorDialog(QDialog):
     """Shows per-person balances and records full selected-person payments."""
 
-    HEADERS = ("PIN / Staff ID", "Name", "College", "Mobile", "Sports", "Games", "Due (₹)", "Paid (₹)", "Balance (₹)", "Status")
+    HEADERS = ("PIN / Staff ID", "Name", "College", "Staff mobile", "Sports", "Games", "Due (₹)", "Paid (₹)", "Balance (₹)", "Status")
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -81,7 +81,7 @@ class QtMoneyCalculatorDialog(QDialog):
 
         filters = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search by name, ID, phone or college")
+        self.search.setPlaceholderText("Search by name, ID, staff phone or college")
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Find a participant")
         filters.addWidget(self.search, 2)
@@ -188,7 +188,7 @@ class QtMoneyCalculatorDialog(QDialog):
 
                 students = connection.execute(
                     """SELECT s.id, s.college_id, s.pin_number AS person_code,
-                              s.participant_name AS person_name, s.mobile,
+                              s.participant_name AS person_name,
                               COALESCE(c.name, 'College record unavailable') AS college_name,
                               GROUP_CONCAT(DISTINCT CASE
                                 WHEN lower(COALESCE(e.sport_type,''))='athletics'
@@ -247,7 +247,7 @@ class QtMoneyCalculatorDialog(QDialog):
                     "college_id": int(row["college_id"]), "charge": f"STUDENT_{level}",
                     "level": level, "marker": marker, "code": row["person_code"],
                     "name": row["person_name"], "college": row["college_name"],
-                    "mobile": row["mobile"] or "", "sports": row["sports"] or "—",
+                    "mobile": "", "sports": row["sports"] or "—",
                     "games": row["games"] or "—", "due": student_rate, "paid": paid,
                 }
             for row in staff:

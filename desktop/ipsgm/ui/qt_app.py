@@ -602,14 +602,14 @@ class _ParticipantLoadWorker(QRunnable):
                 room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS full_name,
-                              gender, date_of_birth, year_or_branch AS branch, mobile,
+                              gender, NULL AS mobile,
                               id, 'STUDENT' AS kind
                        FROM students WHERE college_id=? AND is_active=1""",
                     (self.college_id,),
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'') AS person_code, full_name,
-                              gender, date_of_birth, '' AS branch, mobile,
+                              gender, mobile,
                               id, 'STAFF' AS kind
                        FROM staff_members
                        WHERE college_id=? AND is_active=1
@@ -671,8 +671,6 @@ class _ParticipantLoadWorker(QRunnable):
                     person["person_code"] or "—",
                     person["full_name"],
                     person["gender"] or "—",
-                    person["date_of_birth"] or "—",
-                    person["branch"] or "—",
                     person["mobile"] or "—",
                     room_text,
                     statuses["REGIONAL"],
@@ -687,8 +685,7 @@ class CollegeParticipantsDialog(QDialog):
     """Searchable combined student and participating-faculty roster."""
 
     HEADERS = (
-        "PIN / CFMS ID", "Name", "Gender", "Date of Birth", "Year / Branch",
-        "Mobile", "Room Numbers", "Regional Payment", "State Payment",
+        "PIN / CFMS ID", "Name", "Gender", "Staff mobile", "Room Numbers", "Regional Payment", "State Payment",
     )
 
     def __init__(self, parent: QWidget, college_id: int, college_label: str) -> None:
@@ -707,7 +704,7 @@ class CollegeParticipantsDialog(QDialog):
         layout.addWidget(heading)
         toolbar = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search ID, name, gender, DOB, branch, mobile, room or payment…")
+        self.search.setPlaceholderText("Search ID, name, gender, staff mobile, room or payment…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
         toolbar.addWidget(self.search, 1)
@@ -805,21 +802,22 @@ def registration_fields(fields):
     grid = QGridLayout()
     for i, (caption, widget) in enumerate(fields):
         row, column = divmod(i, 4)
-        span = 2 if i == 6 else 1
+        span = 4 - column if i == len(fields) - 1 else 1
         label = QLabel(caption)
         label.setObjectName("muted")
         label.setBuddy(widget)
         widget.setAccessibleName(caption)
         grid.addWidget(label, row * 2, column, 1, span)
         grid.addWidget(widget, row * 2 + 1, column, 1, span)
-        grid.setColumnStretch(column, 1)
+    for column in range(4):
+        grid.setColumnStretch(column, 2 if column == 3 else 1)
     return grid
 
 
 class StaffManagementDialog(QDialog):
     """Qt staff management using StaffService and existing staff-event assignments."""
 
-    HEADERS = ("Staff Name", "College", "Gender", "Category", "Designation",
+    HEADERS = ("Staff Name", "College", "Gender", "Category",
                "Mobile", "Games", "Approval")
 
     def __init__(self, parent: QWidget) -> None:
@@ -850,8 +848,6 @@ class StaffManagementDialog(QDialog):
         self.name.setPlaceholderText("Staff full name")
         self.code = QLineEdit()
         self.code.setPlaceholderText("Staff code / CFMS ID")
-        self.designation = QLineEdit()
-        self.designation.setPlaceholderText("Designation")
         self.mobile = QLineEdit()
         self.mobile.setPlaceholderText("Mobile")
         self.gender = QComboBox()
@@ -865,7 +861,7 @@ class StaffManagementDialog(QDialog):
         self.college.setCurrentIndex(-1)
         root.addLayout(registration_fields((
             ("Full name *", self.name), ("Staff code / CFMS ID", self.code),
-            ("Designation", self.designation), ("Phone", self.mobile),
+            ("Phone", self.mobile),
             ("Gender", self.gender), ("Role", self.category), ("College *", self.college),
         )))
 
@@ -963,14 +959,14 @@ class StaffManagementDialog(QDialog):
                 category = str(row["staff_category"] or "").replace("_", " ").title()
                 values = (
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
-                    row["gender"] or "", category, row["designation"] or "",
+                    row["gender"] or "", category,
                     row["mobile"] or "", ", ".join(game_labels.get(sid, [])) or "—", status,
                 )
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
                     if column == 0:
                         item.setData(Qt.ItemDataRole.UserRole, sid)
-                    if column == 7:
+                    if column == self.HEADERS.index("Approval"):
                         colors = {"APPROVED": ("#dcfce7", "#166534"),
                                   "PENDING": ("#fef3c7", "#92400e"),
                                   "REJECTED": ("#fee2e2", "#991b1b")}
@@ -1006,7 +1002,6 @@ class StaffManagementDialog(QDialog):
             self.selected_staff_id = staff_id
             self.name.setText(str(row["full_name"] or ""))
             self.code.setText(str(row["staff_code"] or ""))
-            self.designation.setText(str(row["designation"] or ""))
             self.mobile.setText(str(row["mobile"] or ""))
             self.gender.setCurrentText(str(row["gender"] or "Male"))
             self.category.setCurrentText(
@@ -1034,7 +1029,6 @@ class StaffManagementDialog(QDialog):
                     "college_id": college_id,
                     "full_name": self.name.text().strip(),
                     "staff_code": self.code.text().strip() or None,
-                    "designation": self.designation.text().strip() or None,
                     "mobile": self.mobile.text().strip() or None,
                     "gender": self.gender.currentText(),
                     "staff_category": category,
@@ -1055,7 +1049,7 @@ class StaffManagementDialog(QDialog):
 
     def clear_form(self) -> None:
         self.selected_staff_id = None
-        for field in (self.name, self.code, self.designation, self.mobile):
+        for field in (self.name, self.code, self.mobile):
             field.clear()
         self.gender.setCurrentIndex(0)
         self.category.setCurrentIndex(0)
@@ -1252,8 +1246,7 @@ class StaffManagementDialog(QDialog):
 class StudentManagementDialog(QDialog):
     """Qt participant management backed by the existing student services and schema."""
 
-    HEADERS = ("PIN", "Participant", "College", "Gender", "DOB", "Year / Branch",
-               "Mobile", "Sports", "Games", "Approval")
+    HEADERS = ("PIN", "Participant", "College", "Gender", "Sports", "Games", "Approval")
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -1278,12 +1271,6 @@ class StudentManagementDialog(QDialog):
         self.pin.setPlaceholderText("PIN number")
         self.name = QLineEdit()
         self.name.setPlaceholderText("Participant name")
-        self.dob = QLineEdit()
-        self.dob.setPlaceholderText("DOB (YYYY-MM-DD)")
-        self.branch = QLineEdit()
-        self.branch.setPlaceholderText("Year / Branch")
-        self.mobile = QLineEdit()
-        self.mobile.setPlaceholderText("Mobile")
         self.gender = QComboBox()
         self.gender.addItems(["Male", "Female", "Other"])
         self.college = QComboBox()
@@ -1292,8 +1279,7 @@ class StudentManagementDialog(QDialog):
         self.college.setPlaceholderText("Choose a college")
         self.college.setCurrentIndex(-1)
         root.addLayout(registration_fields((
-            ("PIN *", self.pin), ("Student name *", self.name), ("Date of birth", self.dob),
-            ("Year / branch", self.branch), ("Phone", self.mobile),
+            ("PIN *", self.pin), ("Student name *", self.name),
             ("Gender", self.gender), ("College *", self.college),
         )))
 
@@ -1404,8 +1390,7 @@ class StudentManagementDialog(QDialog):
                 status = str(row["approval_status"] or "PENDING").upper()
                 values = (
                     row["pin_number"], row["participant_name"], row["college_name"],
-                    row["gender"] or "", row["date_of_birth"] or "",
-                    row["year_or_branch"] or "", row["mobile"] or "",
+                    row["gender"] or "",
                     ", ".join(labels.get(sid, {}).get("sports", [])) or "—",
                     ", ".join(labels.get(sid, {}).get("games", [])) or "—", status,
                 )
@@ -1413,7 +1398,7 @@ class StudentManagementDialog(QDialog):
                     item = QTableWidgetItem(str(value))
                     if column == 0:
                         item.setData(Qt.ItemDataRole.UserRole, sid)
-                    if column == 9:
+                    if column == self.HEADERS.index("Approval"):
                         colors = {"APPROVED": ("#dcfce7", "#166534"),
                                   "PENDING": ("#fef3c7", "#92400e"),
                                   "REJECTED": ("#fee2e2", "#991b1b")}
@@ -1450,11 +1435,7 @@ class StudentManagementDialog(QDialog):
             self.pin.setText(str(row["pin_number"]))
             self.pin.setEnabled(False)
             self.college.setEnabled(False)
-            self.dob.setEnabled(False)
             self.name.setText(str(row["participant_name"] or ""))
-            self.dob.setText(str(row["date_of_birth"] or ""))
-            self.branch.setText(str(row["year_or_branch"] or ""))
-            self.mobile.setText(str(row["mobile"] or ""))
             self.gender.setCurrentText(str(row["gender"] or "Male"))
             self.college.setCurrentText(next(
                 (label for label, cid in self.college_ids.items() if cid == int(row["college_id"])), ""
@@ -1468,9 +1449,6 @@ class StudentManagementDialog(QDialog):
             payload = {
                 "participant_name": self.name.text().strip(),
                 "gender": self.gender.currentText(),
-                "date_of_birth": self.dob.text().strip(),
-                "year_or_branch": self.branch.text().strip(),
-                "mobile": self.mobile.text().strip(),
             }
             with get_connection() as connection:
                 service = StudentService(connection)
@@ -1495,9 +1473,8 @@ class StudentManagementDialog(QDialog):
     def clear_form(self) -> None:
         self.selected_student_id = None
         self.pin.setEnabled(True)
-        self.dob.setEnabled(True)
         self.college.setEnabled(True)
-        for field in (self.pin, self.name, self.dob, self.branch, self.mobile):
+        for field in (self.pin, self.name):
             field.clear()
         self.gender.setCurrentIndex(0)
         self.save_button.setText("Add Student")

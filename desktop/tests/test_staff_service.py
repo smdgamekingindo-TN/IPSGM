@@ -35,6 +35,15 @@ class StaffServiceTests(unittest.TestCase):
             gender="Male",
         )
 
+    def test_edit_preserves_legacy_designation_when_omitted(self):
+        fields = dict(college_id=self.college_id, staff_category="PARTICIPATING_FACULTY")
+        staff_id = self.service.create_staff(**fields, full_name="Original", designation="Lecturer")
+        self.service.update_staff(staff_id, **fields, full_name="Updated", mobile="9876543210")
+        row = self.connection.execute(
+            "SELECT full_name, designation, mobile FROM staff_members WHERE id=?", (staff_id,)
+        ).fetchone()
+        self.assertEqual(tuple(row), ("Updated", "Lecturer", "9876543210"))
+
     def test_staff_can_be_approved_or_marked_not_approved(self):
         approved_id = self.create_staff("Approved Staff")
         rejected_id = self.create_staff("Rejected Staff")

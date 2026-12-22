@@ -707,11 +707,9 @@ class StaffManagementWindow(WorkspaceWindow):
         form.pack(fill="x", padx=20, pady=(0, 10))
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Staff full name", width=220)
         self.code_entry = ctk.CTkEntry(form, placeholder_text="Staff code (optional)", width=150)
-        self.designation_entry = ctk.CTkEntry(form, placeholder_text="Designation", width=150)
         self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile", width=140)
         self.name_entry.grid(row=0, column=0, padx=6, pady=10)
         self.code_entry.grid(row=0, column=1, padx=6, pady=10)
-        self.designation_entry.grid(row=0, column=2, padx=6, pady=10)
         self.mobile_entry.grid(row=0, column=3, padx=6, pady=10)
         self.gender_var = tk.StringVar(value="Male")
         self.category_var = tk.StringVar(value="Participating Faculty")
@@ -835,7 +833,6 @@ class StaffManagementWindow(WorkspaceWindow):
                     "college_id": college_id,
                     "full_name": self.name_entry.get(),
                     "staff_code": self.code_entry.get() or None,
-                    "designation": self.designation_entry.get() or None,
                     "mobile": self.mobile_entry.get() or None,
                     "gender": self.gender_var.get(),
                     "staff_category": category,
@@ -869,7 +866,6 @@ class StaffManagementWindow(WorkspaceWindow):
             for entry, value in (
                 (self.name_entry, row["full_name"]),
                 (self.code_entry, row["staff_code"]),
-                (self.designation_entry, row["designation"]),
                 (self.mobile_entry, row["mobile"]),
             ):
                 entry.delete(0, "end")
@@ -884,7 +880,7 @@ class StaffManagementWindow(WorkspaceWindow):
     def clear_staff_form(self):
         self.selected_staff_id = None
         self.selected_staff_college_id = None
-        for entry in (self.name_entry, self.code_entry, self.designation_entry, self.mobile_entry):
+        for entry in (self.name_entry, self.code_entry, self.mobile_entry):
             entry.delete(0, "end")
         for item in self.table.selection():
             self.table.selection_remove(item)
@@ -1263,7 +1259,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.college_id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, s.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
+                          NULL AS mobile, s.gender, COALESCE(c.name, 'College record unavailable') AS college_name,
                           GROUP_CONCAT(DISTINCT
                             CASE WHEN lower(COALESCE(e.sport_type, ''))='athletics'
                                  OR lower(p.source_event_name) LIKE 'sports:%'
@@ -2168,7 +2164,7 @@ class CollegeParticipantsWindow(WorkspaceWindow):
 
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS full_name,
-                              gender, date_of_birth, year_or_branch AS branch, mobile,
+                              gender,
                               id, 'STUDENT' AS kind
                        FROM students
                        WHERE college_id=? AND is_active=1""",
@@ -2176,7 +2172,7 @@ class CollegeParticipantsWindow(WorkspaceWindow):
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'') AS person_code, full_name,
-                              gender, date_of_birth, '' AS branch, mobile,
+                              gender,
                               id, 'STAFF' AS kind
                        FROM staff_members
                        WHERE college_id=? AND is_active=1

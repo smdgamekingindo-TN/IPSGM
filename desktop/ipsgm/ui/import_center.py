@@ -315,7 +315,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     full_name=str(name),
                     staff_code=str(staff_code).strip() if staff_code else None,
                     gender=normalized_gender,
-                    designation=str(_value(row, "designation") or "") or None,
                     mobile=str(_value(row, "mobile", "phone") or "") or None,
                     date_of_birth=str(_value(row, "date of birth", "dob", "birth date") or "") or None,
                     staff_category=normalized_category,

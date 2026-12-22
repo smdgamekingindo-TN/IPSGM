@@ -25,8 +25,8 @@ from ipsgm.services.staff_service import StaffService
 
 DATASETS = {
     "Colleges": ("colleges", ("college_code", "name", "district", "student_strength", "contact_person", "contact_phone")),
-    "Students": ("students", ("college_code", "college_name", "district", "pin_number", "participant_name", "gender", "date_of_birth", "year_or_branch", "sports", "games", "mobile", "regular_student", "industrial_training", "industrial_training_in_academic_schedule")),
-    "Staff": ("staff", ("college_code", "college_name", "district", "full_name", "staff_code", "gender", "designation", "mobile", "date_of_birth", "staff_category", "games")),
+    "Students": ("students", ("college_code", "college_name", "district", "pin_number", "participant_name", "gender", "sports", "games", "regular_student", "industrial_training", "industrial_training_in_academic_schedule")),
+    "Staff": ("staff", ("college_code", "college_name", "district", "full_name", "staff_code", "gender", "mobile", "date_of_birth", "staff_category", "games")),
     "Rooms": ("rooms", ("room_number", "capacity", "room_type")),
     "Points": ("points", ("college_code", "college_name", "pin_number", "event_name", "score")),
 }
@@ -428,7 +428,7 @@ class QtImportDialog(QDialog):
                     raise ValueError(f"Row {number}: Gender must be Male, Female or Other.")
                 staff_id = service.create_staff(
                     college_id=int(college["id"]), full_name=name, staff_code=staff_code,
-                    gender=gender, designation=str(row.get("designation") or "") or None,
+                    gender=gender,
                     mobile=str(row.get("mobile") or "") or None,
                     date_of_birth=str(row.get("date_of_birth") or "") or None,
                     staff_category=category,

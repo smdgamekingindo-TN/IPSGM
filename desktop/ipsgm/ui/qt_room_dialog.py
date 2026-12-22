@@ -474,7 +474,7 @@ class QtCollegeRoomOverviewDialog(QDialog):
             with get_connection() as connection:
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS person_name,
-                              mobile, gender, approval_status
+                              NULL AS mobile, gender, approval_status
                        FROM students WHERE college_id=? AND is_active=1
                        ORDER BY participant_name COLLATE NOCASE""",
                     (college_id,),
@@ -504,7 +504,7 @@ class QtCollegeRoomOverviewDialog(QDialog):
             heading.setObjectName("sectionTitle")
             root.addWidget(heading)
             roster = QTableWidget(0, 6)
-            roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Mobile", "Gender", "Approval"))
+            roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Staff mobile", "Gender", "Approval"))
             QtRoomAllocationDialog._configure_table(roster)
             for kind, records in (("Student", students), ("Staff", staff)):
                 for person in records:

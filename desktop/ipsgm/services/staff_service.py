@@ -42,6 +42,9 @@ from ipsgm.database.record_deletion import delete_record_tree
 from ipsgm.database.migrations import run_migrations
 
 
+_UNCHANGED = object()
+
+
 class StaffService:
     """Maintains college-supplied faculty records and their event assignments."""
 
@@ -447,7 +450,7 @@ class StaffService:
 
     def update_staff(self, staff_id: int, *, college_id: int, full_name: str,
                      staff_category: str, gender: str | None = None,
-                     staff_code: str | None = None, designation: str | None = None,
+                     staff_code: str | None = None, designation=_UNCHANGED,
                      mobile: str | None = None) -> bool:
         name = " ".join(str(full_name or "").split())
         category = str(staff_category or "").strip().upper()
@@ -465,10 +468,12 @@ class StaffService:
             raise ValueError("Select an active college.")
         cursor = self.connection.execute(
             """UPDATE staff_members
-               SET college_id=?, staff_code=?, full_name=?, gender=?, designation=?,
+               SET college_id=?, staff_code=?, full_name=?, gender=?,
+                   designation=CASE WHEN ? THEN designation ELSE ? END,
                    mobile=?, staff_category=?, updated_at=CURRENT_TIMESTAMP
                WHERE id=? AND is_active=1""",
-            (college_id, staff_code, name, normalized_gender, designation, mobile,
+            (college_id, staff_code, name, normalized_gender,
+             designation is _UNCHANGED, None if designation is _UNCHANGED else designation, mobile,
              category, int(staff_id)),
         )
         if cursor.rowcount != 1:

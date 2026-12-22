@@ -136,6 +136,19 @@ def main() -> None:
         from pathlib import Path
         from openpyxl import load_workbook
         from ipsgm.ui.qt_import_center import TEMPLATES, save_template
+        from ipsgm.ui.qt_import_dialog import DATASETS
+
+        students, staff = dialogs[:2]
+        assert not any(hasattr(students, key) for key in ("dob", "branch", "mobile"))
+        assert not hasattr(staff, "designation") and hasattr(staff, "mobile")
+        assert students.table.columnCount() == 7
+        assert students.table.item(0, 6).text() == "APPROVED"
+        students._load_selected_form(0, 0)
+        students.clear_form()
+        assert not {"DOB", "Date of Birth", "Branch", "Mobile"}.intersection(TEMPLATES["Students"])
+        assert not {"date_of_birth", "year_or_branch", "mobile"}.intersection(DATASETS["Students"][1])
+        assert "Designation" not in TEMPLATES["Staff"]
+        assert "designation" not in DATASETS["Staff"][1]
 
         QMessageBox.warning = QMessageBox.critical
         for dataset in TEMPLATES:
