@@ -107,7 +107,8 @@ class PaymentService:
         payments = self.list_payments(college_id=college_id, competition_level=level)
         paid_by_charge = {}
         for row in payments:
-            paid_by_charge[row["charge_code"]] = paid_by_charge.get(row["charge_code"], 0) + row["amount_paise"]
+            if not row.get("is_voided"):
+                paid_by_charge[row["charge_code"]] = paid_by_charge.get(row["charge_code"], 0) + row["amount_paise"]
         lines = []
         for code, due_paise in dues.items():
             paid_paise = paid_by_charge.get(code, 0)
@@ -148,6 +149,49 @@ class PaymentService:
         ).fetchall()
         return [dict(row) for row in rows]
 
+
+    def get_receipt(self, receipt_number: str) -> dict | None:
+        """Return a receipt record joined to its college, or None if unknown."""
+        receipt = str(receipt_number or "").strip().upper()
+        if not receipt:
+            return None
+        row = self.connection.execute(
+            """SELECT p.*, c.college_code, c.name AS college_name,
+                      fr.description AS charge_description
+               FROM payment_records p
+               JOIN colleges c ON c.id=p.college_id
+               JOIN fee_rules fr ON fr.charge_code=p.charge_code
+               WHERE upper(p.receipt_number)=?""",
+            (receipt,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_all_payments(self) -> list[dict]:
+        """Return receipt records for all colleges, including voided audit history."""
+        rows = self.connection.execute(
+            """SELECT p.*, c.college_code, c.name AS college_name,
+                      fr.description AS charge_description
+               FROM payment_records p
+               JOIN colleges c ON c.id=p.college_id
+               JOIN fee_rules fr ON fr.charge_code=p.charge_code
+               ORDER BY c.college_code, p.paid_on, p.id"""
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_person_unpaid(self, college_id: int, marker: str) -> int:
+        """Void a person's active payment rows without deleting receipt history."""
+        if not str(marker or "").startswith("PERSON_PAYMENT|"):
+            raise ValueError("A valid individual payment marker is required.")
+        with self.connection:
+            cursor = self.connection.execute(
+                """UPDATE payment_records
+                   SET is_voided=1, voided_at=CURRENT_TIMESTAMP,
+                       void_reason='Individual payment status reset to unpaid'
+                   WHERE college_id=? AND notes=? AND COALESCE(is_voided,0)=0""",
+                (int(college_id), str(marker)),
+            )
+        return int(cursor.rowcount)
+
     def _current_due_paise(self, college_id: int, charge_code: str, level_code: str | None) -> int:
         if charge_code == "INSTITUTION_CONTRIBUTION":
             row = self.connection.execute(
@@ -168,7 +212,7 @@ class PaymentService:
         row = self.connection.execute(
             """SELECT COALESCE(SUM(amount_paise),0) AS total
                FROM payment_records
-               WHERE college_id=? AND charge_code=? AND level_code IS ?""",
+               WHERE college_id=? AND charge_code=? AND level_code IS ? AND COALESCE(is_voided,0)=0""",
             (college_id, charge_code, level_code),
         ).fetchone()
         return int(row["total"])
