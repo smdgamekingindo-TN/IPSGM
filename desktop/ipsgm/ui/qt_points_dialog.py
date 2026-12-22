@@ -7,10 +7,11 @@ from PySide6.QtCore import Qt, QTimer
 from openpyxl import Workbook
 from PySide6.QtWidgets import (
     QFileDialog,
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
+    QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.event_service import EventService
@@ -56,16 +57,16 @@ class QtPointsEntryDialog(QDialog):
         ))
 
         filters = QHBoxLayout()
-        self.level = QComboBox()
+        self.level = Dropdown()
         self.level.addItems(["Regional", "State"])
-        self.category = QComboBox()
+        self.category = Dropdown()
         self.category.addItems(["Sports", "Games"])
-        self.college = QComboBox()
+        self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
-        self.participant_type = QComboBox()
+        self.participant_type = Dropdown()
         self.participant_type.addItems(["Students", "Staff"])
-        self.event = QComboBox()
-        self.mode = QComboBox()
+        self.event = Dropdown()
+        self.mode = Dropdown()
         self.mode.addItems(["Individual", "Team"])
         for label, widget in (
             ("Level", self.level), ("Category", self.category),
@@ -95,7 +96,7 @@ class QtPointsEntryDialog(QDialog):
         root.addWidget(self.participant_table, 3)
 
         actions = QHBoxLayout()
-        self.position = QComboBox()
+        self.position = Dropdown()
         self.position.addItems(["1st", "2nd", "3rd", "Tie"])
         actions.addWidget(QLabel("Finishing position"))
         actions.addWidget(self.position)
@@ -454,11 +455,11 @@ class QtWinningsDialog(QDialog):
         title.setObjectName("sectionTitle")
         root.addWidget(title)
         filters = QHBoxLayout()
-        self.level = QComboBox()
+        self.level = Dropdown()
         self.level.addItems(["Regional", "State"])
-        self.college = QComboBox()
+        self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
-        self.event = QComboBox()
+        self.event = Dropdown()
         self.event.addItems(list(self.event_options))
         for label, widget in (("Competition level", self.level), ("College", self.college), ("Event", self.event)):
             column = QVBoxLayout()

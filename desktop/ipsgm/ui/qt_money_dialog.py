@@ -6,10 +6,11 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QLineEdit, QFrame,
+    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QLineEdit, QFrame,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.payment_service import PaymentService
@@ -45,13 +46,13 @@ class QtMoneyCalculatorDialog(QDialog):
         ))
 
         toolbar = QHBoxLayout()
-        self.college_filter = QComboBox()
+        self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
         self.college_filter.currentIndexChanged.connect(self.calculate)
         toolbar.addWidget(QLabel("College"))
         toolbar.addWidget(self.college_filter, 2)
-        self.level_filter = QComboBox()
+        self.level_filter = Dropdown()
         self.level_filter.addItems(["Regional", "State"])
         self.level_filter.currentIndexChanged.connect(self.calculate)
         toolbar.addWidget(QLabel("Competition"))
@@ -85,7 +86,7 @@ class QtMoneyCalculatorDialog(QDialog):
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Find a participant")
         filters.addWidget(self.search, 2)
-        self.payment_filter = QComboBox()
+        self.payment_filter = Dropdown()
         self.payment_filter.addItems(["All statuses", "Unpaid", "Partial", "Paid", "No event"])
         filters.addWidget(self.payment_filter)
         self.summary = QLabel()
@@ -112,7 +113,7 @@ class QtMoneyCalculatorDialog(QDialog):
         actions.addWidget(self.selection_label)
         actions.addStretch(1)
         actions.addWidget(QLabel("Payment method"))
-        self.method = QComboBox()
+        self.method = Dropdown()
         for method in PaymentService.METHODS:
             self.method.addItem(method.replace("_", " "), method)
         self.method.setCurrentIndex(self.method.findData("UPI"))

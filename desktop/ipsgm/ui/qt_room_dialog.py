@@ -6,11 +6,12 @@ from typing import Any
 from openpyxl import Workbook
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout,
+    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox,
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.room_allocation_service import (
@@ -55,7 +56,7 @@ class QtRoomAllocationDialog(QDialog):
         self.capacity = QSpinBox()
         self.capacity.setRange(1, 100000)
         self.capacity.setValue(30)
-        self.room_type = QComboBox()
+        self.room_type = Dropdown()
         self.room_type.addItem("Mixed", "MIXED")
         self.room_type.addItem("Students only", "STUDENT")
         self.room_type.addItem("Staff only", "STAFF")
@@ -81,16 +82,16 @@ class QtRoomAllocationDialog(QDialog):
         root.addWidget(self.room_table, 2)
 
         controls = QHBoxLayout()
-        self.college_filter = QComboBox()
+        self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
         controls.addWidget(QLabel("Participating college"))
         controls.addWidget(self.college_filter, 2)
-        self.level_filter = QComboBox()
+        self.level_filter = Dropdown()
         self.level_filter.addItems(["Regional", "State"])
         controls.addWidget(QLabel("Competition"))
         controls.addWidget(self.level_filter)
-        self.mode_filter = QComboBox()
+        self.mode_filter = Dropdown()
         self.mode_filter.addItem("Mixed rooms", "MIXED")
         self.mode_filter.addItem("Separate student / staff rooms", "SEPARATE")
         controls.addWidget(QLabel("Allocation mode"))
@@ -327,16 +328,31 @@ class QtRoomAllocationDialog(QDialog):
                 f'· capacity {room["student_capacity"]} · used {room["allocated_students"]}'
                 for room in rooms
             ]
-            choice, ok = QInputDialog.getItem(self, "Manual room allocation", "Room:", options, 0, False)
-            if not ok:
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Manual room allocation")
+            form = QFormLayout(dialog)
+            picker = Dropdown()
+            picker.addItems(options)
+            picker.setAccessibleName("Room")
+            participants = QSpinBox()
+            participants.setRange(1, 100000)
+            note = QLineEdit()
+            note.setPlaceholderText("Optional")
+            form.addRow("Room", picker)
+            form.addRow("Participants", participants)
+            form.addRow("Note", note)
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
+                                       QDialogButtonBox.StandardButton.Cancel)
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Assign room")
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            form.addRow(buttons)
+            accepted = dialog.exec()
+            room = rooms[picker.currentIndex()]
+            choice, amount, notes = picker.currentText(), participants.value(), note.text()
+            dialog.deleteLater()
+            if not accepted:
                 return
-            amount, ok = QInputDialog.getInt(self, "Manual room allocation", "Number of participants:", 1, 1, 100000)
-            if not ok:
-                return
-            notes, ok = QInputDialog.getText(self, "Manual room allocation", "Note (optional):")
-            if not ok:
-                return
-            room = rooms[options.index(choice)]
             with get_connection() as connection:
                 RoomAllocationService(connection).allocate_room(
                     room_id=int(room["id"]), participant_college_id=targets[0][1],
@@ -411,7 +427,7 @@ class QtCollegeRoomOverviewDialog(QDialog):
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         toolbar = QHBoxLayout()
-        self.level = QComboBox()
+        self.level = Dropdown()
         self.level.addItems(["Regional", "State"])
         self.level.currentIndexChanged.connect(self.refresh)
         toolbar.addWidget(QLabel("Competition"))

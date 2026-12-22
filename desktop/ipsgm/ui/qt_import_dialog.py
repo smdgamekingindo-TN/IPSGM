@@ -6,11 +6,12 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QAbstractItemView, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
     QVBoxLayout,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.repositories.college_repository import CollegeRepository
 from ipsgm.services.college_service import CollegeService
@@ -50,7 +51,7 @@ class QtImportDialog(QDialog):
         self.parser = ParticipantWorkbookParser()
         self.path: str | None = None
         self.inspection: dict[str, Any] | None = None
-        self.mapping_controls: dict[int, QComboBox] = {}
+        self.mapping_controls: dict[int, Dropdown] = {}
         self._build()
 
     def _build(self):
@@ -64,21 +65,21 @@ class QtImportDialog(QDialog):
         ))
 
         self.options = form = QFormLayout()
-        self.dataset = QComboBox()
+        self.dataset = Dropdown()
         self.dataset.addItems(DATASETS)
         self.dataset.currentTextChanged.connect(self._dataset_changed)
         form.addRow("Import type", self.dataset)
         form.setRowVisible(self.dataset, False)
 
-        self.level = QComboBox()
+        self.level = Dropdown()
         self.level.addItems(["REGIONAL", "STATE"])
         form.addRow("Competition level", self.level)
 
-        self.room_mode = QComboBox()
+        self.room_mode = Dropdown()
         self.room_mode.addItems(["MIXED", "SEPARATE"])
         form.addRow("Room allocation mode", self.room_mode)
 
-        self.default_college = QComboBox()
+        self.default_college = Dropdown()
         self.default_college.addItem("— Use college details from workbook —", None)
         self.college_labels: dict[str, int] = {}
         for row in CollegeService().list_colleges():
@@ -98,7 +99,7 @@ class QtImportDialog(QDialog):
         root.addLayout(file_row)
 
         sheet_row = QHBoxLayout()
-        self.sheet = QComboBox()
+        self.sheet = Dropdown()
         self.sheet.currentTextChanged.connect(self._select_sheet)
         self.header_row = QLineEdit()
         self.header_row.setMaximumWidth(90)
@@ -248,7 +249,7 @@ class QtImportDialog(QDialog):
                 index = int(column["index"])
                 header = str(column.get("header") or f"Column {index + 1}")
                 self.mapping_table.setItem(row_index, 0, QTableWidgetItem(header))
-                picker = QComboBox()
+                picker = Dropdown()
                 picker.addItem("Skip", "")
                 for field in fields:
                     picker.addItem(field.replace("_", " ").title(), field)

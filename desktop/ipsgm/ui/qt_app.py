@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QShortcut, QKeySequence
 from PySide6.QtWidgets import QTableView, QGridLayout
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.ui.qt_chest import ChestNumberAllocatorDialog
 from ipsgm.ui.qt_guide import MeetGuide
 from ipsgm.ui.directory import CollegeRow, COLUMNS
@@ -17,7 +18,7 @@ from ipsgm.ui.qt_directory import DirectoryModel, CollegeEditor
 from ipsgm.ui.qt_theme import nav_icon
 from openpyxl import Workbook
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
+    QApplication, QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout,
     QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
@@ -247,7 +248,7 @@ class IPSGMQtApplication(QMainWindow):
         self.search_input.setAccessibleName("Search colleges")
         self.search_input.setMaximumWidth(430)
         toolbar.addWidget(self.search_input, 1)
-        self.group = QComboBox()
+        self.group = Dropdown()
         self.group.addItems(["All colleges", "No rooms", "No students"])
         toolbar.addWidget(self.group)
         self.welcome = QWidget()
@@ -850,13 +851,13 @@ class StaffManagementDialog(QDialog):
         self.code.setPlaceholderText("Staff code / CFMS ID")
         self.mobile = QLineEdit()
         self.mobile.setPlaceholderText("Mobile")
-        self.gender = QComboBox()
+        self.gender = Dropdown()
         self.gender.addItems(["Male", "Female", "Other"])
-        self.category = QComboBox()
+        self.category = Dropdown()
         self.category.addItems(["Participating Faculty", "Officiating"])
-        self.college = QComboBox()
+        self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
-        self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.college.setSizeAdjustPolicy(Dropdown.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college.setPlaceholderText("Choose a college")
         self.college.setCurrentIndex(-1)
         root.addLayout(registration_fields((
@@ -895,12 +896,12 @@ class StaffManagementDialog(QDialog):
         self.search_timer.timeout.connect(self.refresh_staff)
         self.search.textChanged.connect(lambda: self.search_timer.start())
         filters.addWidget(self.search, 2)
-        self.college_filter = QComboBox()
+        self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
         self.college_filter.currentIndexChanged.connect(self.refresh_staff)
         filters.addWidget(self.college_filter, 2)
-        self.approval_filter = QComboBox()
+        self.approval_filter = Dropdown()
         self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
         self.approval_filter.setAccessibleName("Approval status")
         self.approval_filter.currentIndexChanged.connect(self.refresh_staff)
@@ -1271,11 +1272,11 @@ class StudentManagementDialog(QDialog):
         self.pin.setPlaceholderText("PIN number")
         self.name = QLineEdit()
         self.name.setPlaceholderText("Participant name")
-        self.gender = QComboBox()
+        self.gender = Dropdown()
         self.gender.addItems(["Male", "Female", "Other"])
-        self.college = QComboBox()
+        self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
-        self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.college.setSizeAdjustPolicy(Dropdown.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college.setPlaceholderText("Choose a college")
         self.college.setCurrentIndex(-1)
         root.addLayout(registration_fields((
@@ -1313,16 +1314,16 @@ class StudentManagementDialog(QDialog):
         self.search_timer.timeout.connect(self.refresh_students)
         self.search.textChanged.connect(lambda: self.search_timer.start())
         filters.addWidget(self.search, 2)
-        self.college_filter = QComboBox()
+        self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
         self.college_filter.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.college_filter, 2)
-        self.level = QComboBox()
+        self.level = Dropdown()
         self.level.addItems(["Regional", "State"])
         self.level.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.level)
-        self.approval_filter = QComboBox()
+        self.approval_filter = Dropdown()
         self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
         self.approval_filter.setAccessibleName("Approval status")
         self.approval_filter.currentIndexChanged.connect(self.refresh_students)

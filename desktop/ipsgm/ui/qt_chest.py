@@ -5,10 +5,11 @@ from openpyxl import Workbook
 from PySide6.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, QModelIndex, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QComboBox, QDialog, QFileDialog, QHeaderView,
+    QAbstractItemView, QButtonGroup, QDialog, QFileDialog, QHeaderView,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableView, QVBoxLayout,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.services.chest_roster import athletics_roster
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
@@ -103,8 +104,8 @@ class ChestNumberAllocatorDialog(QDialog):
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Search athletics participants")
         filters.addWidget(self.search, 2)
-        self.college_filter = QComboBox()
-        self.college_filter.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.college_filter = Dropdown()
+        self.college_filter.setSizeAdjustPolicy(Dropdown.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college_filter.setAccessibleName("College")
         filters.addWidget(self.college_filter, 1)
         reset = QPushButton("Reset filters")

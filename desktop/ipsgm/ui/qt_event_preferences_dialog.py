@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QLabel,
+    QAbstractItemView, QDialog, QHBoxLayout, QLabel,
     QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QHeaderView,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.services.event_service import EventService
 from ipsgm.services.participant_import_service import ParticipantImportService
@@ -42,10 +43,10 @@ class QtEventPreferenceReviewDialog(QDialog):
             "until an operator links them to an official IPSGM event."
         ))
         filters = QHBoxLayout()
-        self.status = QComboBox()
+        self.status = Dropdown()
         self.status.addItems(["All", "UNMATCHED", "MATCHED", "ASSIGNED"])
         self.status.currentIndexChanged.connect(self.refresh_preferences)
-        self.event = QComboBox()
+        self.event = Dropdown()
         self.event.addItems(list(self.event_ids) or ["No active events"])
         filters.addWidget(QLabel("Match status"))
         filters.addWidget(self.status)

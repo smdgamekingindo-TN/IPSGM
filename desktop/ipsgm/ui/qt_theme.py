@@ -80,10 +80,35 @@ def apply_theme(theme: str | None = None) -> str:
         QFrame#statCard, QFrame#panel, QFrame#importCard {{
             background: {surface}; border: 1px solid {border}; border-radius: 8px;
         }}
-        QLineEdit, QComboBox, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit {{
+        QLineEdit, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit {{
             background: {field}; color: {text}; border: 1px solid {border};
             border-radius: 6px; padding: 6px;
         }}
+        Dropdown {{
+            background: {field}; color: {text};
+            border: 1px solid {"#50617B" if selected == "dark" else "#C5D1E1"};
+            border-radius: 8px; padding: 5px 32px 5px 10px; min-height: 21px;
+        }}
+        Dropdown:hover {{ background: {alternate}; border-color: #6894DA; }}
+        Dropdown:focus, Dropdown:on {{
+            background: {field}; border-color: {"#82B6FF" if selected == "dark" else "#2059CE"};
+        }}
+        Dropdown:disabled {{ color: {muted}; background: {disabled_bg}; border-color: {border}; }}
+        Dropdown::drop-down {{ border: none; width: 0px; background: transparent; }}
+        Dropdown::down-arrow {{ image: none; width: 0px; height: 0px; }}
+        QListView#dropdownList {{
+            background: {surface}; color: {text}; border: 1px solid {border};
+            padding: 4px; outline: none;
+        }}
+        QListView#dropdownList QScrollBar:vertical {{
+            background: {surface}; width: 10px; margin: 2px;
+        }}
+        QListView#dropdownList QScrollBar::handle:vertical {{
+            background: {"#65768C" if selected == "dark" else "#A5B5C9"};
+            min-height: 26px; border-radius: 3px;
+        }}
+        QListView#dropdownList QScrollBar::add-line:vertical,
+        QListView#dropdownList QScrollBar::sub-line:vertical {{ height: 0px; }}
         QTableView, QTreeWidget, QListWidget {{
             background: {surface}; alternate-background-color: {alternate};
             color: {text}; border: 1px solid {border}; gridline-color: {border};
@@ -104,7 +129,7 @@ def apply_theme(theme: str | None = None) -> str:
         QPushButton#dangerButton:hover {{ background: #AD293D; }}
         QPushButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
         QPushButton#primaryButton:disabled, QPushButton#dangerButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
-        QLineEdit:focus, QComboBox:focus, QPushButton:focus {{ border: 1px solid #4485EE; }}
+        QLineEdit:focus, QPushButton:focus {{ border: 1px solid #4485EE; }}
         QTableView::item {{ padding: 4px; }}
         QTableView::item:selected {{ background: {selection}; color: {text}; }}
         QStatusBar {{ color: {muted}; }}

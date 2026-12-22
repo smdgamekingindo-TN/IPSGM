@@ -1,7 +1,8 @@
 """Settings dialog for the meet year and application appearance."""
 from __future__ import annotations
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QVBoxLayout
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.app_settings import load_app_settings, save_app_settings
 
 class QtSettingsDialog(QDialog):
@@ -23,7 +24,7 @@ class QtSettingsDialog(QDialog):
         self.year.setRange(2000, 2100)
         self.year.setValue(int(settings["meet_year"]))
         form.addRow("IPSGM starting year", self.year)
-        self.theme = QComboBox()
+        self.theme = Dropdown()
         self.theme.addItem("Light", "light")
         self.theme.addItem("Dark", "dark")
         self.theme.setCurrentIndex(max(0, self.theme.findData(settings["theme"])))
@@ -72,10 +73,10 @@ class StaffEventSettings(QDialog):
         with get_connection() as connection:
             self.events = StaffService(connection).list_staff_event_settings()
         form = QFormLayout()
-        self.event = QComboBox()
+        self.event = Dropdown()
         for row in self.events:
             self.event.addItem(f'{row["event_name"]} · {row["gender_category"]}')
-        self.format = QComboBox()
+        self.format = Dropdown()
         self.format.addItems(["Individual", "Team"])
         self.players = QSpinBox()
         self.players.setRange(1, 30)

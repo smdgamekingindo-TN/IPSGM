@@ -4,11 +4,12 @@ from __future__ import annotations
 import csv
 
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout,
+    QAbstractItemView, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.payment_service import PaymentService
 from ipsgm.database.connection import get_connection
@@ -46,9 +47,9 @@ class QtPaymentManagementDialog(QDialog):
         ))
 
         filters = QHBoxLayout()
-        self.college = QComboBox()
+        self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
-        self.level = QComboBox()
+        self.level = Dropdown()
         self.level.addItems(["Regional", "State"])
         self.college.currentIndexChanged.connect(self.refresh_summary)
         self.level.currentIndexChanged.connect(self.refresh_summary)
@@ -73,11 +74,11 @@ class QtPaymentManagementDialog(QDialog):
         root.addWidget(self.summary)
 
         form = QFormLayout()
-        self.charge = QComboBox()
+        self.charge = Dropdown()
         self.charge.addItems(list(self.charge_codes))
         self.amount = QLineEdit()
         self.amount.setPlaceholderText("e.g. 2500.00")
-        self.method = QComboBox()
+        self.method = Dropdown()
         self.method.addItems(list(PaymentService.METHODS))
         self.reference = QLineEdit()
         self.reference.setPlaceholderText("Transaction / cheque reference (optional)")

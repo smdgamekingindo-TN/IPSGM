@@ -187,8 +187,37 @@ def main() -> None:
             app.processEvents()
             assert dialog.findChild(QScrollArea).widget().layout() is not None
             dialog.hide()
-        apply_theme('dark')
-        apply_theme('light')
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QComboBox
+        from ipsgm.ui.qt_dropdown import Dropdown
+
+        controls = [box for dialog in dialogs for box in dialog.findChildren(QComboBox)]
+        assert controls and all(isinstance(box, Dropdown) for box in controls)
+        picker = Dropdown()
+        picker.addItem("Regional", 1)
+        picker.addItem("State", 2)
+        picker.addItem("College with a much longer name than the available field", 3)
+        picker.setFixedWidth(150)
+        for theme in ("dark", "light"):
+            apply_theme(theme)
+            picker.setCurrentIndex(0)
+            picker.show()
+            app.processEvents()
+            assert not picker.grab().isNull()
+            picker.showPopup()
+            app.processEvents()
+            menu = picker.view()
+            assert menu.isVisible() and menu.minimumWidth() > picker.width()
+            assert menu.sizeHintForRow(0) >= 34
+            assert not menu.grab().isNull()
+            picker.hidePopup()
+            QTest.keyClick(picker, Qt.Key.Key_Down)
+            assert picker.currentData() == 2
+            picker.setEnabled(False)
+            assert not picker.grab().isNull()
+            picker.setEnabled(True)
+        picker.close()
         for dialog in dialogs:
             dialog.close()
         app.processEvents()
