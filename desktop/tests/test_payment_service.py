@@ -162,6 +162,24 @@ class PaymentServiceTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["amount_paise"], 10000)
 
+    def test_mark_person_unpaid_voids_payment_but_keeps_receipt_verifiable(self):
+        self._add_participant()
+        marker = "PERSON_PAYMENT|STUDENT|1|REGIONAL"
+        receipt = self.service.record_payment(
+            college_id=self.college_id, charge_code="STUDENT_REGIONAL",
+            level_code="REGIONAL", amount=400, notes=marker,
+        )
+        self.assertEqual(self.service.mark_person_unpaid(self.college_id, marker), 1)
+        stored = self.service.get_receipt(receipt["receipt_number"])
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored["is_voided"], 1)
+        summary = self.service.college_summary(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        student_line = next(x for x in summary["lines"] if x["charge_code"] == "STUDENT_REGIONAL")
+        self.assertEqual(student_line["paid"], 0.0)
+        self.assertEqual(student_line["balance"], 400.0)
+
 
 if __name__ == "__main__":
     unittest.main()
