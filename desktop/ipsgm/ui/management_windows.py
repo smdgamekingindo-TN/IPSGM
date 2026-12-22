@@ -1331,6 +1331,18 @@ class FeeSummaryWindow(WorkspaceWindow):
             })
         self.person_records = {person["iid"]: person for person in people}
         self._apply_person_filters()
+        total = sum(person["fee_amount"] for person in people)
+        paid = sum(person["paid_amount"] for person in people)
+        student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
+        staff_count = sum(1 for person in people if person["iid"].startswith("STAFF-"))
+        self.person_stat_values["students"].configure(text=str(student_count))
+        self.person_stat_values["staff"].configure(text=str(staff_count))
+        self.person_stat_values["total"].configure(text=f"₹{total / 100:,.2f}")
+        self.person_stat_values["paid"].configure(text=f"₹{paid / 100:,.2f}")
+        self.person_stat_values["balance"].configure(
+            text=f"₹{max(total - paid, 0) / 100:,.2f}",
+            text_color=("#B42318", "#FCA5A5") if total > paid else ("#167344", "#86EFAC"),
+        )
 
     def _apply_person_filters(self):
         if not hasattr(self, "person_table"):
@@ -1359,18 +1371,6 @@ class FeeSummaryWindow(WorkspaceWindow):
             ))
             visible += 1
         self.person_filter_count.configure(text=f"{visible} people")
-        total = sum(person["fee_amount"] for person in people)
-        paid = sum(person["paid_amount"] for person in people)
-        student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
-        staff_count = sum(1 for person in people if person["iid"].startswith("STAFF-"))
-        self.person_stat_values["students"].configure(text=str(student_count))
-        self.person_stat_values["staff"].configure(text=str(staff_count))
-        self.person_stat_values["total"].configure(text=f"₹{total / 100:,.2f}")
-        self.person_stat_values["paid"].configure(text=f"₹{paid / 100:,.2f}")
-        self.person_stat_values["balance"].configure(
-            text=f"₹{max(total - paid, 0) / 100:,.2f}",
-            text_color=("#B42318", "#FCA5A5") if total > paid else ("#167344", "#86EFAC"),
-        )
 
     def select_all_people(self):
         self.person_table.selection_set(self.person_table.get_children())
