@@ -164,7 +164,8 @@ class PaymentServiceTests(unittest.TestCase):
 
     def test_mark_person_unpaid_voids_payment_but_keeps_receipt_verifiable(self):
         self._add_participant()
-        marker = "PERSON_PAYMENT|STUDENT|1|REGIONAL"
+        student_id = self.connection.execute("SELECT id FROM students WHERE college_id=?", (self.college_id,)).fetchone()["id"]
+        marker = f"PERSON_PAYMENT|STUDENT|{student_id}|REGIONAL"
         receipt = self.service.record_payment(
             college_id=self.college_id, charge_code="STUDENT_REGIONAL",
             level_code="REGIONAL", amount=400, notes=marker,
