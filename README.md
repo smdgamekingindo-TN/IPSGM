@@ -4,8 +4,8 @@ Offline-first management application for the Inter Polytechnic Sports and Games 
 
 ## Platforms
 
-- **Windows:** responsive CustomTkinter desktop interface; CI packages a single-file `IPSGM.exe`.
-- **Linux:** responsive CustomTkinter desktop interface; CI packages a single-file `IPSGM` executable.
+- **Windows:** PySide6 (Qt 6) desktop interface; CI packages a single-file `IPSGM.exe`.
+- **Linux:** PySide6 (Qt 6) desktop interface; CI packages a single-file `IPSGM` executable.
 - **Android:** touch-first Kivy interface; CI builds an installable APK.
 
 All platforms use the same Python domain logic and SQLite schema where supported. The database is stored in each platform's app-specific writable data directory. No Python installation or database server is required by the packaged artifacts.

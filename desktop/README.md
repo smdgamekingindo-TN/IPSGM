@@ -27,7 +27,7 @@ The official guidelines specify the fee amounts, not a receipt format or payment
 
 ## Stack
 - Python 3.11+
-- CustomTkinter
+- PySide6 (Qt 6), with CustomTkinter available in legacy mode
 - openpyxl for `.xlsx` and `.xlsm` workbook reading
 - SQLite via Python's built-in sqlite3 module
 - No remote database or database server
@@ -136,3 +136,9 @@ pyinstaller --clean --noconfirm IPSGM.spec
 ```
 
 The PyInstaller spec bundles CustomTkinter resources and the SQL migration directory. The application fails with a clear startup error if migration files are missing instead of silently creating an incomplete database. A Linux-built executable is not a substitute for a Windows build. The Windows executable still requires a real Windows GUI smoke test before release.
+
+## Qt desktop
+
+Run `python main.py` or open the packaged executable. Search with Ctrl+F, add a college with Ctrl+N and refresh from SQLite with F5. Select a column heading to sort. Double-click a college for participants. Filters affect the directory only. Settings controls the theme and displayed season. Changing the season does not change eligibility rules.
+
+For the earlier gender-specific import forms, staff team settings or legacy payment workflows, run `python main.py --legacy` or start the packaged executable with `--legacy`. Both interfaces share the same local database. Close one before opening the other.

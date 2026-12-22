@@ -1,0 +1,141 @@
+"""IPSGM desktop theme and navigation icons."""
+from __future__ import annotations
+
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication
+
+from ipsgm.app_settings import load_app_settings
+
+
+def apply_theme(theme: str | None = None) -> str:
+    selected = (theme or load_app_settings()["theme"]).lower()
+    if selected not in {"light", "dark"}:
+        selected = "light"
+
+    app = QApplication.instance()
+    if app is None:
+        return selected
+
+    app.setStyle("Fusion")
+    palette = QPalette()
+    if selected == "dark":
+        window, surface, alternate = "#111827", "#1F2937", "#263244"
+        text, muted, border = "#F3F4F6", "#AAB7CA", "#374151"
+        field, selection = "#101827", "#2A3B57"
+        button, button_text = "#25344C", "#FFFFFF"
+        disabled_text, disabled_bg = "#6B7280", "#1F2937"
+        sidebar = "#101827"
+    else:
+        window, surface, alternate = "#F4F6FA", "#FFFFFF", "#F7F9FC"
+        text, muted, border = "#17243A", "#566780", "#D9E0EA"
+        field, selection = "#FFFFFF", "#DCEBFF"
+        button, button_text = "#2059CE", "#FFFFFF"
+        disabled_text, disabled_bg = "#9CA3AF", "#E5E7EB"
+        sidebar = "#102341"
+
+    roles = {
+        QPalette.ColorRole.Window: window,
+        QPalette.ColorRole.WindowText: text,
+        QPalette.ColorRole.Base: field,
+        QPalette.ColorRole.AlternateBase: alternate,
+        QPalette.ColorRole.ToolTipBase: "#17243A" if selected == "light" else "#0B1220",
+        QPalette.ColorRole.ToolTipText: "#FFFFFF",
+        QPalette.ColorRole.Text: text,
+        QPalette.ColorRole.Button: button,
+        QPalette.ColorRole.ButtonText: button_text,
+        QPalette.ColorRole.Highlight: selection,
+        QPalette.ColorRole.HighlightedText: text,
+        QPalette.ColorRole.PlaceholderText: muted,
+        QPalette.ColorRole.Mid: border,
+        QPalette.ColorRole.Dark: border,
+        QPalette.ColorRole.Shadow: "#000000",
+    }
+    for role, color in roles.items():
+        palette.setColor(role, QColor(color))
+    for role in (QPalette.ColorGroup.Disabled,):
+        palette.setColor(role, QPalette.ColorRole.Text, QColor(disabled_text))
+        palette.setColor(role, QPalette.ColorRole.ButtonText, QColor(disabled_text))
+        palette.setColor(role, QPalette.ColorRole.Button, QColor(disabled_bg))
+        palette.setColor(role, QPalette.ColorRole.WindowText, QColor(disabled_text))
+    app.setPalette(palette)
+
+    # Avoid a blanket QWidget background rule: it paints every child control
+    # with the window colour and was the source of the mismatched Qt colours.
+    app.setStyleSheet(f"""
+        QMainWindow, QDialog {{ background: {window}; color: {text}; }}
+        QFrame#sidebar {{ background: {sidebar}; border: none; }}
+        QLabel#brand {{ color: #FFFFFF; font-size: 25px; font-weight: 800; }}
+        QLabel#groupLabel {{ color: #97B1D8; font-size: 10px; font-weight: 700;
+                            padding: 13px 8px 3px; letter-spacing: 1px; }}
+        QLabel#pageTitle, QLabel#metric {{ font-size: 26px; font-weight: 700; }}
+        QLabel#sectionTitle {{ font-size: 17px; font-weight: 600; }}
+        QLabel#muted {{ color: {muted}; }}
+        QLabel#error {{ color: {"#FFA7AD" if selected == "dark" else "#AF233D"}; }}
+        QLabel#sidebarFoot {{ color: #ACBFE0; font-size: 12px; padding: 3px; }}
+        QPushButton#navButton {{
+            color: #E8EEF7; background: transparent; border: none;
+            text-align: left; padding: 9px 8px; border-radius: 8px;
+        }}
+        QPushButton#navButton:hover {{ background: {'#25344C' if selected == 'dark' else '#2A3B57'}; }}
+        QFrame#statCard, QFrame#panel, QFrame#importCard {{
+            background: {surface}; border: 1px solid {border}; border-radius: 8px;
+        }}
+        QLineEdit, QComboBox, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit {{
+            background: {field}; color: {text}; border: 1px solid {border};
+            border-radius: 6px; padding: 6px;
+        }}
+        QTableView, QTreeWidget, QListWidget {{
+            background: {surface}; alternate-background-color: {alternate};
+            color: {text}; border: 1px solid {border}; gridline-color: {border};
+        }}
+        QHeaderView::section {{
+            background: {alternate}; color: {text}; border: none;
+            padding: 7px; font-weight: 600;
+        }}
+        QPushButton {{
+            color: {button_text}; background: {alternate}; color: {text}; border: 1px solid {border};
+            border-radius: 8px; padding: 7px 12px;
+        }}
+        QPushButton#primaryButton {{ background: #2059CE; color: #FFFFFF; }}
+        QPushButton#dangerButton {{ background: #8F1D2C; color: #FFFFFF; }}
+        QPushButton:hover {{ background: {selection}; color: {text}; }}
+        QPushButton#primaryButton:hover {{ background: #1545AA; }}
+        QPushButton#dangerButton:hover {{ background: #AD293D; }}
+        QPushButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
+        QPushButton#dangerButton:disabled {{ background: {disabled_bg}; color: {disabled_text}; }}
+        QLineEdit:focus, QComboBox:focus, QPushButton:focus {{ border: 1px solid #4485EE; }}
+        QTableView::item {{ padding: 4px; }}
+        QTableView::item:selected {{ background: {selection}; color: {text}; }}
+        QStatusBar {{ color: {muted}; }}
+        QToolTip {{ background: #17243A; color: #FFFFFF; border: 1px solid #405775; }}
+    """)
+    return selected
+
+
+def nav_icon(name):
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    from PySide6.QtCore import Qt
+
+    paths = {
+        "import": "M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5",
+        "person": "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
+        "badge": "M3 5h18v16H3zM12 2v6M7 13h10M7 17h6",
+        "list": "M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1",
+        "number": "M10 3 6 21M18 3l-4 18M3 8h18M3 16h18",
+        "bed": "M3 4v17m0-5h18v5M6 16V9h12q3 0 3 3v4",
+        "points": "M3 20v-9h6V4h6v10h6v6zM9 11v9m6-6v6",
+        "calculator": "M5 2h14v20H5zM8 6h8M9 11h1m4 0h1M9 15h1m4 0h1M9 18h1m4 0h1",
+        "card": "M2 5h20v14H2zM2 10h20M6 15h5",
+        "backup": "M3 3h14l4 4v14H3zM7 21v-9h10v9M8 3v5h7V3",
+        "settings": "M3 6h4m4 0h10M3 17h10m4 0h4M7 4h4v4H7zM13 15h4v4h-4z",
+    }
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+           f'<path d="{paths[name]}" stroke="#D3E3FF" stroke-width="1.8" '
+           'stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>')
+    pixmap = QPixmap(48, 48)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    QSvgRenderer(svg.encode()).render(painter)
+    painter.end()
+    return QIcon(pixmap)
