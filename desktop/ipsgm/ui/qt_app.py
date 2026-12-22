@@ -9,7 +9,8 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QShortcut, QKeySequence
-from PySide6.QtWidgets import QTableView
+from PySide6.QtWidgets import QTableView, QGridLayout
+from ipsgm.ui.qt_guide import MeetGuide
 from ipsgm.ui.directory import CollegeRow, COLUMNS
 from ipsgm.ui.qt_directory import DirectoryModel, CollegeEditor
 from ipsgm.ui.qt_theme import nav_icon
@@ -187,6 +188,11 @@ class IPSGMQtApplication(QMainWindow):
         self._update_meet_year_labels()
         titles.addWidget(self.meet_subtitle)
         top.addLayout(titles, 1)
+        guide = QPushButton("Getting started")
+        guide.setShortcut("F1")
+        guide.setToolTip("Open the meet guide (F1)")
+        guide.clicked.connect(self.open_guide)
+        top.addWidget(guide)
         refresh = QPushButton("Refresh")
         refresh.setShortcut("F5")
         refresh.setToolTip("Reload meet data (F5)")
@@ -242,7 +248,34 @@ class IPSGMQtApplication(QMainWindow):
         self.group = QComboBox()
         self.group.addItems(["All colleges", "No rooms", "No students"])
         toolbar.addWidget(self.group)
-        layout.addLayout(toolbar)
+        self.welcome = QWidget()
+        first = QVBoxLayout(self.welcome)
+        first.addStretch()
+        heading = QLabel("Start with a college")
+        heading.setObjectName("sectionTitle")
+        first.addWidget(heading, 0, Qt.AlignmentFlag.AlignHCenter)
+        hint = QLabel("Enter a code and name, or bring in a list from Excel.")
+        hint.setObjectName("muted")
+        first.addWidget(hint, 0, Qt.AlignmentFlag.AlignHCenter)
+        options = QHBoxLayout()
+        options.addStretch()
+        for label, action in (("Add first college", lambda: self.edit_college(False)),
+                              ("Import Excel", self.open_import_center),
+                              ("View guide", self.open_guide)):
+            button = QPushButton(label)
+            if label == "Add first college":
+                button.setObjectName("primaryButton")
+            button.clicked.connect(action)
+            options.addWidget(button)
+        options.addStretch()
+        first.addLayout(options)
+        first.addStretch()
+        layout.addWidget(self.welcome, 1)
+        self.welcome.hide()
+        self.toolbar = QWidget()
+        self.toolbar.setLayout(toolbar)
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.toolbar)
 
         self.model = DirectoryModel(self)
         self.table = QTableView()
@@ -281,7 +314,14 @@ class IPSGMQtApplication(QMainWindow):
                 button.setObjectName("dangerButton")
             self.row_buttons.append(button)
             footer.addWidget(button)
-        layout.addLayout(footer)
+        self.footer = QWidget()
+        footer.setContentsMargins(0, 0, 0, 0)
+        self.footer.setLayout(footer)
+        layout.addWidget(self.footer)
+        self.reset_filters = QPushButton("Clear search and filters")
+        self.reset_filters.clicked.connect(self.reset_directory)
+        layout.addWidget(self.reset_filters, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.reset_filters.hide()
         self.model.modelReset.connect(self.update_directory)
         self.table.selectionModel().selectionChanged.connect(self.update_selection)
         self.search_input.textChanged.connect(self.filter_directory)
@@ -289,6 +329,19 @@ class IPSGMQtApplication(QMainWindow):
         QShortcut(QKeySequence.Find, self, activated=self.focus_search)
         self.statusBar().showMessage("Ctrl+F to search   ·   Ctrl+N to add a college")
         self._refresh_pending = False
+
+    def open_guide(self):
+        dialog = MeetGuide(self)
+        dialog.exec()
+        action = dialog.action
+        dialog.deleteLater()
+        if action:
+            action()
+
+    def reset_directory(self):
+        self.search_input.clear()
+        self.group.setCurrentIndex(0)
+        self.focus_search()
 
     def focus_search(self):
         self.search_input.setFocus()
@@ -307,9 +360,12 @@ class IPSGMQtApplication(QMainWindow):
         visible = len(self.model.rows)
         total = len(self.model.records)
         self.table.setVisible(bool(visible))
-        self.empty.setVisible(not visible)
-        self.empty.setText("No matches. Clear the search or change the filter." if total
-                           else "Add your first college or import an Excel workbook to get started.")
+        self.welcome.setVisible(not total)
+        self.toolbar.setVisible(bool(total))
+        self.footer.setVisible(bool(visible))
+        self.empty.setVisible(bool(total and not visible))
+        self.reset_filters.setVisible(bool(total and not visible))
+        self.empty.setText("No colleges match your search and filter.")
         self.result_count.setText(f"{visible} of {total} colleges")
         self.update_selection()
 
@@ -444,7 +500,10 @@ class IPSGMQtApplication(QMainWindow):
         self.model.rebuild()
         for label, value in zip(self.stat_labels, data["totals"]):
             label.setText(f"{value:,}")
-        self.statusBar().showMessage("Ctrl+F to search   ·   Double-click a college to view participants")
+        self.statusBar().showMessage(
+            "Double-click a college for participants   ·   Ctrl+F to search   ·   F1 for help"
+            if records else "Your records are saved on this computer. Use Backup & restore to keep a copy."
+        )
 
     def _show_load_error(self, message):
         if self._finish_load():
@@ -514,6 +573,10 @@ class IPSGMQtApplication(QMainWindow):
             self._workspace(CollegeParticipantsDialog(self, row.id, f"{row.code} · {row.name}"))
 
     def _workspace(self, dialog):
+        if not isinstance(dialog, QtImportCenterDialog):
+            back = QPushButton("←  Dashboard")
+            back.clicked.connect(dialog.reject)
+            dialog.layout().insertWidget(0, back, 0, Qt.AlignmentFlag.AlignLeft)
         dialog.exec()
         dialog.deleteLater()
         self.refresh_dashboard()
@@ -737,6 +800,22 @@ class CollegeParticipantsDialog(QDialog):
 
 
 
+def registration_fields(fields):
+    """Keep labels visible after data entry and give the college picker extra space."""
+    grid = QGridLayout()
+    for i, (caption, widget) in enumerate(fields):
+        row, column = divmod(i, 4)
+        span = 2 if i == 6 else 1
+        label = QLabel(caption)
+        label.setObjectName("muted")
+        label.setBuddy(widget)
+        widget.setAccessibleName(caption)
+        grid.addWidget(label, row * 2, column, 1, span)
+        grid.addWidget(widget, row * 2 + 1, column, 1, span)
+        grid.setColumnStretch(column, 1)
+    return grid
+
+
 class StaffManagementDialog(QDialog):
     """Qt staff management using StaffService and existing staff-event assignments."""
 
@@ -760,9 +839,8 @@ class StaffManagementDialog(QDialog):
         heading = QLabel("Faculty & Staff Management")
         heading.setObjectName("sectionTitle")
         root.addWidget(heading)
-        root.addWidget(QLabel("Manage participating faculty and officiating staff supplied by each college."))
+        root.addWidget(QLabel("Fill in the required fields (*) to add staff. Select a row to edit it. Clear Form starts a new entry."))
 
-        form = QHBoxLayout()
         self.name = QLineEdit()
         self.name.setPlaceholderText("Staff full name")
         self.code = QLineEdit()
@@ -777,10 +855,14 @@ class StaffManagementDialog(QDialog):
         self.category.addItems(["Participating Faculty", "Officiating"])
         self.college = QComboBox()
         self.college.addItems(list(self.college_ids))
-        for widget in (self.name, self.code, self.designation, self.mobile,
-                       self.gender, self.category, self.college):
-            form.addWidget(widget, 1)
-        root.addLayout(form)
+        self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.college.setPlaceholderText("Choose a college")
+        self.college.setCurrentIndex(-1)
+        root.addLayout(registration_fields((
+            ("Full name *", self.name), ("Staff code / CFMS ID", self.code),
+            ("Designation", self.designation), ("Phone", self.mobile),
+            ("Gender", self.gender), ("Role", self.category), ("College *", self.college),
+        )))
 
         actions = QHBoxLayout()
         self.save_button = QPushButton("Add Staff")
@@ -855,6 +937,7 @@ class StaffManagementDialog(QDialog):
                 if label not in target:
                     target.append(label)
             self.table.setUpdatesEnabled(False)
+            self.table.clearSelection()
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
@@ -958,7 +1041,7 @@ class StaffManagementDialog(QDialog):
             field.clear()
         self.gender.setCurrentIndex(0)
         self.category.setCurrentIndex(0)
-        self.college.setCurrentIndex(0)
+        self.college.setCurrentIndex(-1)
         self.save_button.setText("Add Staff")
         self.table.clearSelection()
 
@@ -1171,9 +1254,8 @@ class StudentManagementDialog(QDialog):
         heading = QLabel("Student Management")
         heading.setObjectName("sectionTitle")
         root.addWidget(heading)
-        root.addWidget(QLabel("Review registrations, manage sports and games, and check eligibility."))
+        root.addWidget(QLabel("Fill in the required fields (*). Select a row to edit, or double-click to check eligibility. Clear Form starts a new entry."))
 
-        form = QHBoxLayout()
         self.pin = QLineEdit()
         self.pin.setPlaceholderText("PIN number")
         self.name = QLineEdit()
@@ -1188,10 +1270,14 @@ class StudentManagementDialog(QDialog):
         self.gender.addItems(["Male", "Female", "Other"])
         self.college = QComboBox()
         self.college.addItems(list(self.college_ids))
-        for widget in (self.pin, self.name, self.dob, self.branch, self.mobile,
-                       self.gender, self.college):
-            form.addWidget(widget, 1)
-        root.addLayout(form)
+        self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.college.setPlaceholderText("Choose a college")
+        self.college.setCurrentIndex(-1)
+        root.addLayout(registration_fields((
+            ("PIN *", self.pin), ("Student name *", self.name), ("Date of birth", self.dob),
+            ("Year / branch", self.branch), ("Phone", self.mobile),
+            ("Gender", self.gender), ("College *", self.college),
+        )))
 
         actions = QHBoxLayout()
         self.save_button = QPushButton("Add Student")
@@ -1285,6 +1371,7 @@ class StudentManagementDialog(QDialog):
                 if label and label not in target:
                     target.append(label)
             self.table.setUpdatesEnabled(False)
+            self.table.clearSelection()
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
@@ -1336,6 +1423,8 @@ class StudentManagementDialog(QDialog):
             self.selected_student_id = student_id
             self.pin.setText(str(row["pin_number"]))
             self.pin.setEnabled(False)
+            self.college.setEnabled(False)
+            self.dob.setEnabled(False)
             self.name.setText(str(row["participant_name"] or ""))
             self.dob.setText(str(row["date_of_birth"] or ""))
             self.branch.setText(str(row["year_or_branch"] or ""))
@@ -1380,6 +1469,8 @@ class StudentManagementDialog(QDialog):
     def clear_form(self) -> None:
         self.selected_student_id = None
         self.pin.setEnabled(True)
+        self.dob.setEnabled(True)
+        self.college.setEnabled(True)
         for field in (self.pin, self.name, self.dob, self.branch, self.mobile):
             field.clear()
         self.gender.setCurrentIndex(0)

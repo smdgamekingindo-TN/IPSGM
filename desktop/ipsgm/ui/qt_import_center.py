@@ -1,109 +1,110 @@
-"""PySide6 translation of the original CustomTkinter ImportCenterWindow layout."""
-from __future__ import annotations
-
+"""Choose a workbook category or prepare an empty Excel template."""
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-    QVBoxLayout, QWidget,
+    QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QMessageBox, QPushButton, QVBoxLayout,
 )
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
 
 from ipsgm.ui.qt_import_dialog import QtImportDialog
 
 
-IMPORT_TYPES = (
-    ("Colleges", "Import college master records", "Colleges"),
-    ("Students", "Import student PINs and participant details", "Students"),
-    ("Staff", "Import participating faculty and officiating staff", "Staff"),
-    ("Rooms", "Import room inventory and automatically allocate participants", "Rooms"),
-)
+TEMPLATES = {
+    "Colleges": ("College Code", "College Name", "District", "Student Strength",
+                 "Coordinator", "Contact Phone"),
+    "Students": ("College Code", "PIN Number", "Participant Name", "Gender", "Date of Birth",
+                 "Branch", "Mobile", "Sports", "Games"),
+    "Staff": ("College Code", "Staff Name", "Staff Code", "Gender", "Designation",
+              "Mobile", "Staff Category", "Games"),
+    "Rooms": ("Room Number", "Capacity", "Room Type"),
+}
+
+
+def save_template(dataset, path):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = dataset
+    sheet.freeze_panes = "A2"
+    sheet.append(TEMPLATES[dataset])
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="2059CE")
+        column = sheet.column_dimensions[cell.column_letter]
+        column.width = max(20, len(cell.value) + 6)
+        if cell.value in {"College Code", "PIN Number", "Staff Code", "Mobile", "Contact Phone", "Room Number"}:
+            column.number_format = "@"
+    book.save(path)
 
 
 class QtImportCenterDialog(QDialog):
-    """Keep the original category-card order, text, alignment and spacing."""
-
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("IPSGM · Import Centre")
-        self.resize(1180, 760)
-        self.setMinimumSize(760, 560)
-        self._import_dialogs = []
-
+        self.setWindowTitle("Import from Excel · IPSGM")
+        self.resize(880, 560)
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        root.addWidget(scroll)
-
-        content = QWidget()
-        scroll.setWidget(content)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(24, 12, 24, 18)
-        layout.setSpacing(0)
-
-        top_bar = QHBoxLayout()
-        back = QPushButton("← Back to Dashboard")
-        back.setFixedSize(175, 36)
+        root.setContentsMargins(24, 20, 24, 20)
+        root.setSpacing(14)
+        bar = QHBoxLayout()
+        back = QPushButton("←  Dashboard")
         back.clicked.connect(self.reject)
-        top_bar.addWidget(back)
-        top_bar.addStretch(1)
-        title = QLabel("Import Centre")
+        bar.addWidget(back)
+        bar.addStretch()
+        title = QLabel("Import from Excel")
         title.setObjectName("pageTitle")
-        top_bar.addWidget(title)
-        layout.addLayout(top_bar)
-        layout.addSpacing(12)
-
-        intro = QLabel(
-            "Import each data type from its own Excel file. Each option opens a separate "
-            "file picker and validates only that data type."
-        )
+        bar.addWidget(title)
+        root.addLayout(bar)
+        intro = QLabel("Choose one type of record at a time. Use your own workbook or save a blank template and fill it in from row 2.")
         intro.setWordWrap(True)
-        layout.addWidget(intro)
-        layout.addSpacing(12)
-
-        for title_text, description, dataset in IMPORT_TYPES:
+        root.addWidget(intro)
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        root.addLayout(grid, 1)
+        descriptions = {
+            "Colleges": "Start here. Give each college a unique code and a name. Use the same code in other files.",
+            "Students": "Include the student’s PIN, name and college code. Add sports and games in separate columns.",
+            "Staff": "Include the staff member’s name and college code. Use Participating Faculty or Officiating for the category.",
+            "Rooms": "Enter a room number and capacity. In separate mode, set Room Type to STUDENT or STAFF. Import also allocates rooms.",
+        }
+        for index, (dataset, description) in enumerate(descriptions.items()):
             card = QFrame()
             card.setObjectName("importCard")
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(14, 10, 14, 12)
-            card_layout.setSpacing(3)
-
-            heading = QLabel(title_text)
-            heading.setObjectName("sectionTitle")
-            card_layout.addWidget(heading)
-
+            grid.addWidget(card, *divmod(index, 2))
+            box = QVBoxLayout(card)
+            box.setContentsMargins(16, 16, 16, 16)
+            label = QLabel(dataset)
+            label.setObjectName("sectionTitle")
+            box.addWidget(label)
             detail = QLabel(description)
+            detail.setWordWrap(True)
             detail.setObjectName("muted")
-            card_layout.addWidget(detail)
-
+            box.addWidget(detail, 1)
             actions = QHBoxLayout()
-            actions.addStretch(1)
-            choose = QPushButton(f"Choose {title_text} Excel file")
-            choose.setFixedWidth(190)
-            choose.clicked.connect(
-                lambda _checked=False, value=dataset: self._open_import(value)
-            )
+            template = QPushButton("Save template")
+            template.clicked.connect(lambda checked=False, key=dataset: self.export_template(key))
+            actions.addWidget(template)
+            choose = QPushButton(f"Import {dataset.lower()}")
+            choose.setObjectName("primaryButton")
+            choose.clicked.connect(lambda checked=False, key=dataset: self.open_import(key))
             actions.addWidget(choose)
-            card_layout.addLayout(actions)
+            box.addLayout(actions)
+        note = QLabel("Before importing a large file, save a copy of your database using Backup & restore.")
+        note.setWordWrap(True)
+        root.addWidget(note)
 
-            layout.addWidget(card)
-            layout.addSpacing(6)
-
-        footer = QLabel(
-            "Choose the data category you want to import. Each category uses its own "
-            "Excel file and validation workflow."
+    def export_template(self, dataset):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save blank template", f"IPSGM-{dataset}.xlsx", "Excel workbook (*.xlsx)"
         )
-        footer.setObjectName("muted")
-        footer.setWordWrap(True)
-        layout.addSpacing(8)
-        layout.addWidget(footer)
-        layout.addStretch(1)
+        if path:
+            try:
+                save_template(dataset, path if path.lower().endswith(".xlsx") else path + ".xlsx")
+            except Exception as exc:
+                QMessageBox.critical(self, "Template could not be saved", str(exc))
 
-    def _open_import(self, dataset: str) -> None:
+    def open_import(self, dataset):
         dialog = QtImportDialog(self)
-        index = dialog.dataset.findText(dataset)
-        if index >= 0:
-            dialog.dataset.setCurrentIndex(index)
+        dialog.dataset.setCurrentText(dataset)
         dialog.dataset.setEnabled(False)
-        self._import_dialogs.append(dialog)
         if dialog.exec():
             self.accept()
+        dialog.deleteLater()

@@ -41,19 +41,29 @@ def main() -> None:
         errors = []
         QMessageBox.critical = lambda _, title, message, *args: errors.append((title, message))
         service = CollegeService()
-        key = service.create_college(dict(college_code="C1", name="Example", student_strength=0))
         dashboard = IPSGMQtApplication()
         dashboard.show()
         assert dashboard.thread_pool.waitForDone(10000)
         app.processEvents()
+        assert dashboard.welcome.isVisible(), errors
+        from ipsgm.ui.qt_guide import MeetGuide
+        guide = MeetGuide(dashboard)
+        guide.choose(dashboard.open_student_management)
+        assert guide.action == dashboard.open_student_management
+        key = service.create_college(dict(college_code="C1", name="Example", student_strength=0))
+        dashboard.refresh_dashboard()
+        assert dashboard.thread_pool.waitForDone(10000)
+        app.processEvents()
         assert dashboard.model.rowCount() == 1, errors
+        assert not dashboard.welcome.isVisible()
         dashboard.table.selectRow(0)
         assert dashboard._selected_id() == key
         dashboard.search_input.setText("missing")
         assert dashboard._selected_id() is None
         assert dashboard.model.rowCount() == 0
         assert dashboard.stat_labels[0].text() == "1"
-        dashboard.search_input.clear()
+        assert dashboard.reset_filters.isVisible()
+        dashboard.reset_filters.click()
         assert dashboard.model.rowCount() == 1
         editor = CollegeEditor(dashboard, service, service.get_college(key))
         assert editor.fields["student_strength"].text() == "0"
@@ -75,6 +85,28 @@ def main() -> None:
             QtWinningsDialog(None),
             QtDatabaseBackupDialog(None),
         ]
+        from pathlib import Path
+        from openpyxl import load_workbook
+        from ipsgm.ui.qt_import_center import TEMPLATES, save_template
+
+        QMessageBox.warning = QMessageBox.critical
+        for dataset in TEMPLATES:
+            path = Path(data_dir) / f"{dataset}.xlsx"
+            save_template(dataset, path)
+            book = load_workbook(path)
+            book.active.append(["001", "Example", "Test"])
+            book.save(path)
+            book.close()
+            importer = QtImportDialog(None)
+            importer.dataset.setCurrentText(dataset)
+            importer.path = str(path)
+            importer.inspection = importer.parser.inspect(path)
+            importer.sheet.addItem(dataset)
+            assert importer.import_button.isEnabled(), (dataset, importer.status.text(), errors)
+            if dataset == "Students":
+                importer.mapping_controls[1].setCurrentIndex(0)
+                assert not importer.import_button.isEnabled()
+            importer.close()
         apply_theme('dark')
         apply_theme('light')
         for dialog in dialogs:

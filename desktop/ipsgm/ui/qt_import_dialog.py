@@ -6,7 +6,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QAbstractItemView, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
     QVBoxLayout,
 )
@@ -55,7 +55,7 @@ class QtImportDialog(QDialog):
 
     def _build(self):
         root = QVBoxLayout(self)
-        title = QLabel("Import Centre")
+        self.title = title = QLabel("Import from Excel")
         title.setObjectName("sectionTitle")
         root.addWidget(title)
         root.addWidget(QLabel(
@@ -63,15 +63,16 @@ class QtImportDialog(QDialog):
             "review the suggested column mapping and preview before importing."
         ))
 
-        form = QFormLayout()
+        self.options = form = QFormLayout()
         self.dataset = QComboBox()
         self.dataset.addItems(DATASETS)
         self.dataset.currentTextChanged.connect(self._dataset_changed)
         form.addRow("Import type", self.dataset)
+        form.setRowVisible(self.dataset, False)
 
         self.level = QComboBox()
         self.level.addItems(["REGIONAL", "STATE"])
-        form.addRow("Competition level (staff)", self.level)
+        form.addRow("Competition level", self.level)
 
         self.room_mode = QComboBox()
         self.room_mode.addItems(["MIXED", "SEPARATE"])
@@ -99,7 +100,7 @@ class QtImportDialog(QDialog):
         sheet_row = QHBoxLayout()
         self.sheet = QComboBox()
         self.sheet.currentTextChanged.connect(self._select_sheet)
-        self.header_row = QLineEdit("1")
+        self.header_row = QLineEdit()
         self.header_row.setMaximumWidth(90)
         self.header_row.setPlaceholderText("Header row")
         map_button = QPushButton("Load / Refresh Mapping")
@@ -113,6 +114,10 @@ class QtImportDialog(QDialog):
 
         root.addWidget(QLabel("Column mapping — set unused columns to Skip."))
         self.mapping_table = QTableWidget(0, 3)
+        self.mapping_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.mapping_table.setColumnWidth(0, 205)
+        self.mapping_table.setColumnWidth(1, 260)
+        self.mapping_table.verticalHeader().setDefaultSectionSize(40)
         self.mapping_table.setHorizontalHeaderLabels(["Excel column", "Map to IPSGM field", "Sample"])
         self.mapping_table.horizontalHeader().setStretchLastSection(True)
         self.mapping_table.setAlternatingRowColors(True)
@@ -121,6 +126,7 @@ class QtImportDialog(QDialog):
         root.addWidget(QLabel("Data preview (first 8 records)"))
         self.preview = QTableWidget(0, 0)
         self.preview.setAlternatingRowColors(True)
+        self.preview.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         root.addWidget(self.preview, 2)
 
         actions = QHBoxLayout()
@@ -136,15 +142,52 @@ class QtImportDialog(QDialog):
         actions.addWidget(self.import_button)
         actions.addWidget(close)
         root.addLayout(actions)
+        self.room_mode.currentIndexChanged.connect(self.update_readiness)
+        self.default_college.currentIndexChanged.connect(self.update_readiness)
+        self.header_row.textEdited.connect(self.header_changed)
         self._dataset_changed(self.dataset.currentText())
 
     def _dataset_changed(self, _value):
         kind = DATASETS[self.dataset.currentText()][0]
-        self.level.setEnabled(kind in {"staff", "rooms"})
-        self.room_mode.setEnabled(kind == "rooms")
+        self.title.setText(f"Import {kind} from Excel")
+        self.options.setRowVisible(self.level, kind in {"staff", "rooms"})
+        self.options.setRowVisible(self.room_mode, kind == "rooms")
+        self.options.setRowVisible(self.default_college, kind in {"students", "staff", "points"})
         self.import_button.setEnabled(False)
         if self.inspection:
             self.load_mapping()
+
+    def header_changed(self):
+        self.import_button.setEnabled(False)
+        self.status.setText("Click Load / Refresh Mapping to use the new header row.")
+
+    def update_readiness(self):
+        if not self.inspection:
+            return
+        if self.header_row.isModified():
+            self.header_changed()
+            return
+        kind = DATASETS[self.dataset.currentText()][0]
+        fields = [picker.currentData() for picker in self.mapping_controls.values() if picker.currentData()]
+        required = REQUIRED[kind] - {"college_code"} if kind == "points" else set(REQUIRED[kind])
+        if kind == "rooms" and self.room_mode.currentText() == "SEPARATE":
+            required.add("room_type")
+        missing = sorted(required - set(fields))
+        problems = []
+        if missing:
+            problems.append("Choose columns for " + ", ".join(key.replace("_", " ") for key in missing) + ".")
+        if kind in {"students", "staff", "points"} and not self._default_college_id() and not (
+            {"college_name", "college_code"} & set(fields)
+        ):
+            problems.append("Map a college code or name, or choose a default college.")
+        if len(fields) != len(set(fields)):
+            problems.append("Each field can only be used once. Skip duplicate columns.")
+        sheet = next(item for item in self.inspection["sheets"] if item["sheet"] == self.sheet.currentText())
+        count = len(sheet.get("source_rows", []))
+        if not count:
+            problems.append("No data rows found. Check the worksheet and header row.")
+        self.status.setText(" ".join(problems) or f"{count} rows found. Check the preview before importing.")
+        self.import_button.setEnabled(not problems)
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -157,16 +200,18 @@ class QtImportDialog(QDialog):
             self.path = path
             self.inspection = result
             self.file_label.setText(Path(path).name)
+            self.sheet.blockSignals(True)
             self.sheet.clear()
             for item in result["sheets"]:
                 self.sheet.addItem(item["sheet"])
-            self.status.setText(f'Found {len(result["sheets"])} worksheet(s). Select a sheet and review its header row.')
-            self.load_mapping()
+            self.sheet.blockSignals(False)
+            self._select_sheet(self.sheet.currentText())
         except Exception as exc:
             QMessageBox.critical(self, "Workbook inspection failed", str(exc))
 
     def _select_sheet(self, _name):
         if self.inspection:
+            self.header_row.clear()
             self.load_mapping()
 
     def load_mapping(self):
@@ -184,8 +229,11 @@ class QtImportDialog(QDialog):
                 )
                 sheet = next(item for item in self.inspection["sheets"] if item["sheet"] == name)
             self.header_row.setText(str(sheet.get("header_row") or row_number))
+            self.header_row.setModified(False)
             self.mapping_controls = {}
-            columns = sheet.get("source_columns", [])
+            columns = list(sheet.get("source_columns", []))
+            while columns and not columns[-1].get("header"):
+                columns.pop()
             kind = DATASETS[self.dataset.currentText()][0]
             suggested = LocalMappingAssistant._fallback_sheet_analysis(
                 columns, dataset_type=kind
@@ -209,18 +257,15 @@ class QtImportDialog(QDialog):
                 picker.setCurrentIndex(selected_index if selected_index >= 0 else 0)
                 self.mapping_table.setCellWidget(row_index, 1, picker)
                 self.mapping_controls[index] = picker
+                picker.currentIndexChanged.connect(self.update_readiness)
                 sample = next(
                     (str(values[index]) for values in sheet.get("source_rows", [])
                      if index < len(values) and values[index] not in (None, "")),
                     "",
                 )
                 self.mapping_table.setItem(row_index, 2, QTableWidgetItem(sample[:160]))
-            self._render_preview(sheet)
-            self.import_button.setEnabled(bool(columns) and bool(sheet.get("source_rows")))
-            self.status.setText(
-                f'{sheet.get("record_count", len(sheet.get("source_rows", [])))} source row(s). '
-                "Check the mapping before importing."
-            )
+            self._render_preview({**sheet, "source_columns": columns})
+            self.update_readiness()
         except Exception as exc:
             self.import_button.setEnabled(False)
             QMessageBox.warning(self, "Header / mapping error", str(exc))
