@@ -16,6 +16,7 @@ from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
 from ipsgm.services.payment_service import PaymentService
+from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
 from ipsgm.services.room_allocation_service import RoomAllocationService, ensure_default_host_college
 from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.ui.window_utils import fit_window, set_app_icon
@@ -1537,7 +1538,10 @@ class PaymentManagementWindow(WorkspaceWindow):
             width=130, command=lambda _v: self.refresh_summary(),
         ).pack(side="left", padx=8)
 
-        ctk.CTkButton(toolbar, text="Export Receipt History CSV", command=self.export_payment_history, width=190).pack(side="left", padx=8)
+        ctk.CTkButton(toolbar, text="Export College Receipts PDF", command=self.export_college_receipts_pdf, width=185).pack(side="left", padx=5)
+        ctk.CTkButton(toolbar, text="Export All Colleges PDF", command=self.export_all_receipts_pdf, width=170).pack(side="left", padx=5)
+        ctk.CTkButton(toolbar, text="Verify Receipt", command=self.open_receipt_verification, width=125).pack(side="left", padx=5)
+        ctk.CTkButton(toolbar, text="Export Receipt History CSV", command=self.export_payment_history, width=190).pack(side="left", padx=5)
 
         form = ctk.CTkFrame(self)
         form.pack(fill="x", padx=20, pady=(0, 10))
@@ -1636,11 +1640,68 @@ class PaymentManagementWindow(WorkspaceWindow):
             for row in summary["payments"]:
                 self.receipt_table.insert("", "end", iid=str(row["id"]), values=(
                     row["receipt_number"], row["paid_on"], row["charge_description"],
-                    row["payment_method"], f'{row["amount_paise"] / 100:,.2f}',
+                    row["payment_method"] + (" · VOID" if row.get("is_voided") else ""), f'{row["amount_paise"] / 100:,.2f}',
                     row["reference_number"] or "",
                 ))
         except Exception as exc:
             messagebox.showerror("Payment summary failed", str(exc), parent=self)
+
+    def export_college_receipts_pdf(self):
+        college_id = self._selected_college_id()
+        if college_id is None:
+            messagebox.showwarning("Select college", "Select a college first.", parent=self)
+            return
+        destination = filedialog.asksaveasfilename(parent=self, title="Export college receipts", defaultextension=".pdf", filetypes=[("PDF files", "*.pdf")], initialfile="IPSGM_College_Receipts.pdf")
+        if not destination:
+            return
+        try:
+            with get_connection() as connection:
+                rows = PaymentService(connection).list_payments(college_id=college_id, competition_level=self.level_var.get())
+                count = PaymentReceiptPDFService.export(connection, rows, destination)
+            messagebox.showinfo("PDF exported", f"Exported {count} receipt page(s) to:\n{destination}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Receipt export failed", str(exc), parent=self)
+
+    def export_all_receipts_pdf(self):
+        destination = filedialog.asksaveasfilename(parent=self, title="Export all college receipts", defaultextension=".pdf", filetypes=[("PDF files", "*.pdf")], initialfile="IPSGM_All_Colleges_Receipts.pdf")
+        if not destination:
+            return
+        try:
+            with get_connection() as connection:
+                rows = PaymentService(connection).list_all_payments()
+                count = PaymentReceiptPDFService.export(connection, rows, destination)
+            messagebox.showinfo("Combined PDF exported", f"Exported {count} receipt page(s) across all colleges to:\n{destination}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Combined export failed", str(exc), parent=self)
+
+    def open_receipt_verification(self):
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Receipt Verification")
+        fit_window(dialog, 560, 390, 480, 340)
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text="Verify Payment Receipt", font=ctk.CTkFont(size=21, weight="bold")).pack(anchor="w", padx=20, pady=(18, 8))
+        ctk.CTkLabel(dialog, text="Enter the exact receipt number printed on the PDF.").pack(anchor="w", padx=20, pady=(0, 8))
+        receipt_entry = ctk.CTkEntry(dialog, placeholder_text="IPSGM-XXXXXXXXXXXX", width=510)
+        receipt_entry.pack(padx=20, pady=(0, 12))
+        result_box = ctk.CTkFrame(dialog, corner_radius=8)
+        result_box.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        result_label = ctk.CTkLabel(result_box, text="Receipt details will appear here.", justify="left", anchor="w")
+        result_label.pack(fill="both", expand=True, padx=16, pady=14)
+
+        def verify():
+            try:
+                with get_connection() as connection:
+                    row = PaymentService(connection).get_receipt(receipt_entry.get())
+                if row is None:
+                    result_label.configure(text="INVALID RECEIPT\nNo matching receipt number exists in this database.", text_color="#DC2626")
+                    return
+                status = "VOIDED / NOT VALID" if row.get("is_voided") else "VALID RECEIPT"
+                result_label.configure(text=(f"Status: {status}\n\nReceipt number: {row['receipt_number']}\nCollege name: {row['college_name']}\nCollege code: {row['college_code']}\nPayment date: {row['paid_on']}\nAmount: ₹{row['amount_paise']/100:,.2f}\nCharge: {row['charge_description']}\nMethod: {row['payment_method']}\nReference: {row.get('reference_number') or '—'}"), text_color="#DC2626" if row.get("is_voided") else "#16834A")
+            except Exception as exc:
+                messagebox.showerror("Verification failed", str(exc), parent=dialog)
+
+        ctk.CTkButton(dialog, text="Verify Receipt Number", command=verify, width=510).pack(padx=20, pady=(0, 16))
 
     def export_payment_history(self):
         college_id = self._selected_college_id()
