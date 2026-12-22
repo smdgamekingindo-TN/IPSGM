@@ -18,7 +18,9 @@ concurrency:
 jobs:
   linux:
     name: Linux desktop
-    runs-on: ubuntu-latest
+    # Build on glibc 2.35. A newer runner can silently raise the minimum
+    # glibc required by bundled native libraries.
+    runs-on: ubuntu-22.04
     defaults:
       run:
         working-directory: desktop
@@ -36,7 +38,7 @@ jobs:
       - name: Install Linux GUI build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk tk-dev tcl-dev libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-image0 libxcb-render-util0
+          sudo apt-get install -y xvfb xauth python3-tk tk-dev tcl-dev libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-image0 libxcb-render-util0
 
       - name: Install Python dependencies
         run: |
@@ -51,6 +53,17 @@ jobs:
 
       - name: Build standalone executable
         run: pyinstaller --clean --noconfirm IPSGM.spec
+
+      - name: Verify the single file on an X11 display
+        run: |
+          set -eu
+          smoke_dir=$(mktemp -d)
+          install -m 755 dist/IPSGM "$smoke_dir/IPSGM"
+          cd "$smoke_dir"
+          export IPSGM_DATA_DIR="$smoke_dir/data"
+          QT_QPA_PLATFORM=xcb timeout 60s xvfb-run -a ./IPSGM --smoke-test
+          test -s data/ipsgm.sqlite3
+          stat -c 'IPSGM size %s bytes' IPSGM
 
       - name: Upload Linux executable
         uses: actions/upload-artifact@v4

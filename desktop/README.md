@@ -141,10 +141,23 @@ The PyInstaller spec bundles CustomTkinter resources and the SQL migration direc
 
 Run `python main.py` or open the packaged executable. Search with Ctrl+F, add a college with Ctrl+N and refresh from SQLite with F5. Select a column heading to sort. Double-click a college for participants. Filters affect the directory only. Settings controls the theme and displayed season. Changing the season does not change eligibility rules.
 
-For the earlier gender-specific import forms or legacy workflows, run `python main.py --legacy` or start the packaged executable with `--legacy`. Both interfaces share the same local database. Close one before opening the other.
+For the earlier gender-specific import forms or legacy workflows, run `python main.py --legacy` or start the packaged Windows executable with `--legacy`. Both interfaces share the same local database. Close one before opening the other.
 
 ### First meet
 
 Press F1 on the dashboard to open **Getting started**. Follow the task links or choose **Add first college** to register a college manually. **Import data** offers blank Excel templates for colleges, students, staff and rooms. Start with colleges, keep codes consistent, and review the column choices and preview before confirming. Room imports can allocate accommodation automatically.
 
 Use **Staff → Staff event rules** to choose individual or team events and set player and substitute limits. Choose **Fee calculator** for individual collections and reversals. Select a row under **Payments** to export a receipt PDF.
+
+
+### Portable Linux build
+
+Download the IPSGM-linux artifact, extract the single file and run
+`chmod +x IPSGM && ./IPSGM` from its directory. GitHub ZIP downloads may lose
+the executable permission. Python, Qt and the database migrations are bundled.
+The Linux binary uses Qt only. The legacy launcher remains available from source.
+
+The build targets x86-64 Linux with glibc 2.35 or newer and a graphical desktop.
+It uses the system display and graphics drivers and needs a writable temporary
+directory where programs can run. The SQLite database stays in the user data
+directory when the executable is replaced.

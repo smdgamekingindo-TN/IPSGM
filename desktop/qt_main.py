@@ -17,6 +17,22 @@ def main() -> int:
     app = create_application()
     window = IPSGMQtApplication()
     window.show()
+    if "--smoke-test" in sys.argv:
+        # Exercise the frozen Qt platform plugin, dashboard worker, and database.
+        from PySide6.QtCore import QTimer
+
+        def check_dashboard():
+            if window._load_worker is not None:
+                QTimer.singleShot(50, check_dashboard)
+                return
+            if not window.isVisible() or window.stat_labels[0].text() == "—":
+                app.exit(1)
+                return
+            print("IPSGM dashboard ready", app.platformName(), flush=True)
+            app.quit()
+
+        QTimer.singleShot(100, check_dashboard)
+        QTimer.singleShot(20000, lambda: app.exit(1))
     return app.exec()
 
 
