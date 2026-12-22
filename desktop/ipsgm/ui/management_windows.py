@@ -1538,6 +1538,7 @@ class PaymentManagementWindow(WorkspaceWindow):
             width=130, command=lambda _v: self.refresh_summary(),
         ).pack(side="left", padx=8)
 
+        ctk.CTkButton(toolbar, text="Export Selected Receipt PDF", command=self.export_selected_receipt_pdf, width=195).pack(side="left", padx=5)
         ctk.CTkButton(toolbar, text="Export College Receipts PDF", command=self.export_college_receipts_pdf, width=185).pack(side="left", padx=5)
         ctk.CTkButton(toolbar, text="Export All Colleges PDF", command=self.export_all_receipts_pdf, width=170).pack(side="left", padx=5)
         ctk.CTkButton(toolbar, text="Verify Receipt", command=self.open_receipt_verification, width=125).pack(side="left", padx=5)
@@ -1646,6 +1647,26 @@ class PaymentManagementWindow(WorkspaceWindow):
         except Exception as exc:
             messagebox.showerror("Payment summary failed", str(exc), parent=self)
 
+    def export_selected_receipt_pdf(self):
+        selected = self.receipt_table.selection()
+        if not selected:
+            messagebox.showwarning("Select receipt", "Select a receipt from the history table first.", parent=self)
+            return
+        college_id = self._selected_college_id()
+        try:
+            with get_connection() as connection:
+                rows = PaymentService(connection).list_payments(college_id=college_id, competition_level=self.level_var.get())
+                payment = next((row for row in rows if str(row["id"]) == str(selected[0])), None)
+                if payment is None:
+                    raise ValueError("The selected receipt could not be found. Refresh the history and try again.")
+                destination = filedialog.asksaveasfilename(parent=self, title="Export selected receipt", defaultextension=".pdf", filetypes=[("PDF files", "*.pdf")], initialfile=f"{payment['receipt_number']}.pdf")
+                if not destination:
+                    return
+                PaymentReceiptPDFService.export(connection, [payment], destination)
+            messagebox.showinfo("Receipt exported", f"Receipt {payment['receipt_number']} exported to:\n{destination}", parent=self)
+        except Exception as exc:
+            messagebox.showerror("Receipt export failed", str(exc), parent=self)
+
     def export_college_receipts_pdf(self):
         college_id = self._selected_college_id()
         if college_id is None:
@@ -1725,7 +1746,7 @@ class PaymentManagementWindow(WorkspaceWindow):
                 writer.writerow([
                     "Receipt Number", "College", "Charge", "Level",
                     "Amount (INR)", "Paid On", "Payment Method",
-                    "Reference Number", "Notes",
+                    "Reference Number", "Status", "Notes",
                 ])
                 for row in rows:
                     writer.writerow([
@@ -1733,7 +1754,7 @@ class PaymentManagementWindow(WorkspaceWindow):
                         row["charge_description"], row["level_code"] or "ONE-TIME",
                         f"{row['amount_paise'] / 100:.2f}", row["paid_on"],
                         row["payment_method"], row["reference_number"] or "",
-                        row["notes"] or "",
+                        "VOIDED" if row.get("is_voided") else "VALID", row["notes"] or "",
                     ])
             messagebox.showinfo(
                 "Export complete",
