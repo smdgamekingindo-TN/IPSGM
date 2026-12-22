@@ -59,7 +59,10 @@ class QtPaymentManagementDialog(QDialog):
         refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh_summary)
         filters.addWidget(refresh)
-        export = QPushButton("Export Receipt History CSV")
+        pdf = QPushButton("Save receipt PDF")
+        pdf.clicked.connect(self.export_receipt)
+        filters.addWidget(pdf)
+        export = QPushButton("Export CSV")
         export.clicked.connect(self.export_history)
         filters.addWidget(export)
         root.addLayout(filters)
@@ -211,6 +214,28 @@ class QtPaymentManagementDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Payment not recorded", str(exc))
 
+    def export_receipt(self):
+        from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
+
+        selected = self.receipts_table.selectionModel().selectedRows()
+        if not selected:
+            QMessageBox.information(self, "Choose a receipt", "Select a receipt in the history first.")
+            return
+        number = self.receipts_table.item(selected[0].row(), 0).text()
+        path, _ = QFileDialog.getSaveFileName(self, "Save receipt", f"{number}.pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        try:
+            with get_connection() as connection:
+                receipt = PaymentService(connection).get_receipt(number)
+                if not receipt:
+                    raise ValueError("Receipt not found. Refresh the history.")
+                PaymentReceiptPDFService.export(
+                    connection, [receipt], path if path.lower().endswith(".pdf") else path + ".pdf"
+                )
+        except Exception as exc:
+            QMessageBox.critical(self, "Receipt export failed", str(exc))
+
     def export_history(self) -> None:
         college_id = self._selected_college_id()
         if college_id is None:
@@ -235,7 +260,7 @@ class QtPaymentManagementDialog(QDialog):
                 writer.writerow([
                     "Receipt Number", "College", "Charge", "Level",
                     "Amount (INR)", "Paid On", "Payment Method",
-                    "Reference Number", "Notes",
+                    "Reference Number", "Notes", "Status",
                 ])
                 for row in rows:
                     writer.writerow([
@@ -243,7 +268,7 @@ class QtPaymentManagementDialog(QDialog):
                         row["charge_description"], row["level_code"] or "ONE-TIME",
                         f'{row["amount_paise"] / 100:.2f}', row["paid_on"],
                         row["payment_method"], row["reference_number"] or "",
-                        row["notes"] or "",
+                        row["notes"] or "", "Voided" if row["is_voided"] else "Paid",
                     ])
             QMessageBox.information(
                 self, "Export complete",

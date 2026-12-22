@@ -93,6 +93,9 @@ class QtMoneyCalculatorDialog(QDialog):
         select_all.clicked.connect(self.table.selectAll)
         actions.addWidget(select_all)
         actions.addStretch(1)
+        unpaid = QPushButton("Mark unpaid…")
+        unpaid.clicked.connect(self.mark_unpaid)
+        actions.addWidget(unpaid)
         mark_paid = QPushButton("Mark Selected as Paid")
         mark_paid.setObjectName("primaryButton")
         mark_paid.clicked.connect(self.mark_selected_paid)
@@ -312,3 +315,29 @@ class QtMoneyCalculatorDialog(QDialog):
             QMessageBox.information(self, "Payment result", message)
         except Exception as exc:
             QMessageBox.critical(self, "Payment not recorded", str(exc))
+
+    def mark_unpaid(self):
+        people = []
+        for index in self.table.selectionModel().selectedRows():
+            key = self.table.item(index.row(), 0).data(Qt.ItemDataRole.UserRole)
+            person = self.people.get(key)
+            if person and person["paid"]:
+                people.append(person)
+        if not people:
+            QMessageBox.information(self, "Select payments", "Select one or more paid people first.")
+            return
+        if QMessageBox.warning(
+            self, "Void payments",
+            f"Mark {len(people)} selected people unpaid? Their receipts will remain in history as voided.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            with get_connection() as connection:
+                service = PaymentService(connection)
+                for person in people:
+                    service.mark_person_unpaid(person["college_id"], person["marker"])
+        except Exception as exc:
+            QMessageBox.critical(self, "Payment update failed", str(exc))
+        self.calculate()

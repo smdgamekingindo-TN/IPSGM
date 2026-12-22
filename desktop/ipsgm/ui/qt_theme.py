@@ -93,7 +93,7 @@ def apply_theme(theme: str | None = None) -> str:
             padding: 7px; font-weight: 600;
         }}
         QPushButton {{
-            color: {button_text}; background: {alternate}; color: {text}; border: 1px solid {border};
+            background: {alternate}; color: {text}; border: 1px solid {border};
             border-radius: 8px; padding: 7px 12px;
         }}
         QPushButton#primaryButton {{ background: #2059CE; color: #FFFFFF; }}
