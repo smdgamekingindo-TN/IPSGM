@@ -1202,6 +1202,30 @@ class FeeSummaryWindow(WorkspaceWindow):
             value.pack(anchor="w", padx=9, pady=(0, 7))
             self.person_stat_values[key] = value
 
+        filter_bar = ctk.CTkFrame(self, fg_color="transparent")
+        filter_bar.pack(fill="x", padx=20, pady=(0, 6))
+        self.person_search_entry = ctk.CTkEntry(
+            filter_bar, placeholder_text="Search PIN / Staff ID / Name", width=300,
+        )
+        self.person_search_entry.pack(side="left", padx=(0, 6))
+        self.person_search_entry.bind(
+            "<KeyRelease>", lambda _event: self._apply_person_filters(),
+        )
+        self.person_gender_var = tk.StringVar(value="All Genders")
+        ctk.CTkOptionMenu(
+            filter_bar, values=["All Genders", "Male", "Female", "Other"],
+            variable=self.person_gender_var, width=135,
+            command=lambda _value: self._apply_person_filters(),
+        ).pack(side="left", padx=5)
+        self.person_payment_var = tk.StringVar(value="All Payments")
+        ctk.CTkOptionMenu(
+            filter_bar, values=["All Payments", "Paid", "Unpaid", "No Event"],
+            variable=self.person_payment_var, width=135,
+            command=lambda _value: self._apply_person_filters(),
+        ).pack(side="left", padx=5)
+        self.person_filter_count = ctk.CTkLabel(filter_bar, text="0 people")
+        self.person_filter_count.pack(side="right", padx=5)
+
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
         columns = ("id_label", "name", "college", "gender", "sports", "games", "amount", "status")
@@ -1306,13 +1330,35 @@ class FeeSummaryWindow(WorkspaceWindow):
                 "marker": marker, "paid": paid_amount >= fee_amount,
             })
         self.person_records = {person["iid"]: person for person in people}
+        self._apply_person_filters()
+
+    def _apply_person_filters(self):
+        if not hasattr(self, "person_table"):
+            return
+        query = self.person_search_entry.get().strip().casefold()
+        gender_filter = self.person_gender_var.get()
+        payment_filter = self.person_payment_var.get()
         self.person_table.delete(*self.person_table.get_children())
-        for person in people:
+        visible = 0
+        for person in self.person_records.values():
+            status = (
+                "NO EVENT" if int(person["fee_amount"]) == 0
+                else "PAID" if person["paid"] else "UNPAID"
+            )
+            searchable = f"{person['code']} {person['name']}".casefold()
+            if query and query not in searchable:
+                continue
+            if gender_filter != "All Genders" and str(person["gender"] or "").casefold() != gender_filter.casefold():
+                continue
+            if payment_filter != "All Payments" and status.casefold() != payment_filter.casefold():
+                continue
             self.person_table.insert("", "end", iid=person["iid"], values=(
                 person["code"], person["name"], person["college"], person["gender"],
                 person["sports"], person["games"], f"{person['amount'] / 100:,.2f}",
-                "NO EVENT" if int(person["fee_amount"]) == 0 else "PAID" if person["paid"] else "UNPAID",
+                status,
             ))
+            visible += 1
+        self.person_filter_count.configure(text=f"{visible} people")
         total = sum(person["fee_amount"] for person in people)
         paid = sum(person["paid_amount"] for person in people)
         student_count = sum(1 for person in people if person["iid"].startswith("STUDENT-"))
