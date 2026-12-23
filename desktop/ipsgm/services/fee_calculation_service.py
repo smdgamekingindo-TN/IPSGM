@@ -47,13 +47,13 @@ class FeeCalculationService:
             row["student_id"] for row in self.connection.execute(
                 """SELECT s.id AS student_id
                    FROM students s
-                   WHERE s.college_id=? AND s.is_active=1""",
+                   WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'""",
                 (college_id,),
             ).fetchall()
         ]
         faculty_count = int(self.connection.execute(
             """SELECT COUNT(DISTINCT s.id) FROM staff_members s
-               WHERE s.college_id=? AND s.is_active=1
+               WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'
                  AND s.staff_category='PARTICIPATING_FACULTY'
                  AND EXISTS (
                      SELECT 1 FROM staff_event_assignments a
