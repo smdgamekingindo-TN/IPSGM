@@ -333,7 +333,9 @@ class ParticipantImportService:
                         "student_id": int(student_id),
                         "pin_number": str(student_identity["pin_number"]) if student_identity else "",
                         "participant_name": str(student_identity["participant_name"]) if student_identity else "",
-                        "source_event_name": label,
+                        "source_event_name": re.sub(
+                            r"^(sports|games)\\s*:\\s*", "", label, flags=re.IGNORECASE
+                        ),
                         "event_name": str(matched["event_name"]) if matched else None,
                         "status": "MATCHED" if matched else "PENDING",
                         "reason": "" if matched else (
