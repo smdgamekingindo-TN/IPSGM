@@ -321,7 +321,18 @@ class QtRoomAllocationDialog(QDialog):
             return
         try:
             with get_connection() as connection:
+                people_count = int(connection.execute(
+                    "SELECT (SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1) + "
+                    "(SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1)",
+                    (targets[0][1], targets[0][1]),
+                ).fetchone()[0])
                 rooms = [dict(row) for row in RoomAllocationService(connection).list_rooms()]
+            if people_count <= 0:
+                QMessageBox.warning(
+                    self, "No participants",
+                    "This college has no active students or staff. Import participant data before allocating a room.",
+                )
+                return
             if not rooms:
                 QMessageBox.warning(self, "No rooms", "Add room inventory before allocating participants.")
                 return
