@@ -34,7 +34,7 @@ def import_excel(parent, kind):
         if QMessageBox.question(parent, f"Import {kind}", f"Import {count} rows from {len(files)} workbook(s)?\n\n{note}") != QMessageBox.Yes:
             return
         with get_connection() as db:
-            added, skipped, conflicts, unmatched = import_workbooks(db, kind, files)
+            added, skipped, conflicts, unmatched, pending_details = import_workbooks(db, kind, files)
     except Exception as exc:
         QMessageBox.warning(parent, "Import cancelled", f"No records were saved.\n\n{exc}")
         return
@@ -62,6 +62,13 @@ def import_excel(parent, kind):
         summary += f"\nSkipped {conflicts} PINs with different names or genders."
     if unmatched:
         summary += f"\n{unmatched} event choices need review in Students."
+        for detail in pending_details[:20]:
+            summary += (
+                f"\nPENDING · {detail.get('participant_name')} ({detail.get('pin_number')})"
+                f" · {detail.get('source_event_name')}: {detail.get('reason')}"
+            )
+        if len(pending_details) > 20:
+            summary += f"\n…and {len(pending_details) - 20} more pending event choices."
     QMessageBox.information(parent, f"{kind} imported", summary)
 
 
