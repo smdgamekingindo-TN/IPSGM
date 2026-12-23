@@ -29,6 +29,7 @@ def main() -> None:
         from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
         from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
         from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog, QtWinningsDialog
+        from ipsgm.ui.qt_event_selection_dialog import QtEventSelectionDialog
         from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 
         app = QApplication([])
@@ -111,9 +112,70 @@ def main() -> None:
         fees.payment_filter.setCurrentText("Unpaid")
         fees.table.selectAll()
         assert [person["code"] for person in fees.selected_people()] == ["PIN2"], errors
+        fees.type_filter.setCurrentText("Staff")
+        assert not list(fees.selected_people())
+        fees.type_filter.setCurrentText("Students")
         fees.search.setText("PIN0")
         assert not fees.collect_button.isEnabled()
         fees.close()
+        payments = QtPaymentManagementDialog(None)
+        assert not hasattr(payments, "balance_table")
+        assert not hasattr(payments, "receipts_table")
+        assert not hasattr(payments, "reference")
+        assert not hasattr(payments, "charge")
+        assert not hasattr(payments, "notes")
+        assert payments.amount.isReadOnly() and payments.paid_amount.isReadOnly()
+        payments.method.setCurrentText("CASH")
+        assert payments.transaction_id.isHidden()
+        payments.method.setCurrentText("UPI")
+        assert not payments.transaction_id.isHidden()
+        payments.close()
+        event_selection = QtEventSelectionDialog(None)
+        event_selection.college.setCurrentIndex(event_selection.college.findData(key))
+        event_selection.participant_type.setCurrentText("Students")
+        event_selection.event_type.setCurrentText("Sports")
+        event_selection.event.setCurrentIndex(event_selection.event.findData(event_id))
+        assert event_selection.table.rowCount() == 3, errors
+        assert not event_selection.table.isColumnHidden(0)
+        assert event_selection.table.columnCount() == 5
+        assert event_selection.table.horizontalHeaderItem(1).text() == "PIN"
+        with get_connection() as connection:
+            pending_id = connection.execute(
+                """INSERT INTO students (college_id,pin_number,participant_name,approval_status)
+                   VALUES (?,?,?,'PENDING')""", (key, "PIN_PEND", "Pending Athlete")
+            ).lastrowid
+            connection.execute(
+                """INSERT INTO participant_event_preferences
+                   (student_id,import_batch_id,source_event_name,event_id,match_status)
+                   VALUES (?,'test-batch','Sports: Track',?,'MATCHED')""", (pending_id, event_id)
+            )
+            staff_event_id = connection.execute(
+                "SELECT id FROM staff_events WHERE is_active=1 LIMIT 1"
+            ).fetchone()[0]
+            level_id = connection.execute(
+                "SELECT id FROM competition_levels WHERE code='REGIONAL'"
+            ).fetchone()[0]
+            staff_id = connection.execute(
+                """INSERT INTO staff_members (college_id,staff_code,full_name,staff_category,approval_status)
+                   VALUES (?,?,?,'PARTICIPATING_FACULTY','PENDING')""", (key, "CFMS123", "Faculty One")
+            ).lastrowid
+            connection.execute(
+                """INSERT INTO staff_event_assignments (staff_id,staff_event_id,competition_level_id)
+                   VALUES (?,?,?)""", (staff_id, staff_event_id, level_id)
+            )
+        event_selection.refresh_participants()
+        assert event_selection.table.rowCount() == 4, errors
+        event_selection.event_type.setCurrentText("Games")
+        assert event_selection.table.isColumnHidden(0)
+        assert event_selection.table.rowCount() == 0, errors
+        event_selection.participant_type.setCurrentText("Staff")
+        assert event_selection.event_type_wrap.isHidden()
+        assert event_selection.table.isColumnHidden(0)
+        assert event_selection.table.horizontalHeaderItem(1).text() == "CFMS ID"
+        event_selection.event.setCurrentIndex(event_selection.event.findData(staff_event_id))
+        assert event_selection.table.rowCount() == 1, errors
+        assert event_selection.table.item(0, 1).text() == "CFMS123"
+        event_selection.close()
         # Room allocation provisions the configured host college through the existing service.
         dialogs = [
             StudentManagementDialog(None),
@@ -126,6 +188,7 @@ def main() -> None:
             QtPointsEntryDialog(None),
             QtWinningsDialog(None),
             QtDatabaseBackupDialog(None),
+            QtEventSelectionDialog(None),
         ]
         from pathlib import Path
         from openpyxl import load_workbook

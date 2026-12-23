@@ -38,6 +38,7 @@ from ipsgm.app_settings import load_app_settings
 from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
 from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog
+from ipsgm.ui.qt_event_selection_dialog import QtEventSelectionDialog
 from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
 from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
 
@@ -149,6 +150,7 @@ class IPSGMQtApplication(QMainWindow):
                 ("Staff", "badge", self.open_staff_management),
             )),
             ("MEET DAY", (
+                ("Event Selection", "list", self.open_event_selection),
                 ("Chest numbers", "number", self.open_chest_allocator),
                 ("Room allocation", "bed", self.open_room_allocation),
                 ("Points & results", "points", self.open_points_entry),
@@ -390,6 +392,9 @@ class IPSGMQtApplication(QMainWindow):
         self._update_meet_year_labels()
         self.statusBar().showMessage("Settings saved", 4000)
         self.refresh_dashboard()
+
+    def open_event_selection(self) -> None:
+        self._workspace(QtEventSelectionDialog(self))
 
     def open_chest_allocator(self) -> None:
         self._workspace(ChestNumberAllocatorDialog(self))

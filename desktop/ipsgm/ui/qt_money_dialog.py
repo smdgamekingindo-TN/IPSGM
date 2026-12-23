@@ -46,17 +46,31 @@ class QtMoneyCalculatorDialog(QDialog):
         ))
 
         toolbar = QHBoxLayout()
+        toolbar.setSpacing(10)
         self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
+        self.college_filter.setMinimumWidth(200)
+        self.college_filter.setMaximumWidth(340)
         self.college_filter.currentIndexChanged.connect(self.calculate)
         toolbar.addWidget(QLabel("College"))
         toolbar.addWidget(self.college_filter, 2)
         self.level_filter = Dropdown()
         self.level_filter.addItems(["Regional", "State"])
+        self.level_filter.setMinimumWidth(120)
         self.level_filter.currentIndexChanged.connect(self.calculate)
         toolbar.addWidget(QLabel("Competition"))
-        toolbar.addWidget(self.level_filter)
+        toolbar.addWidget(self.level_filter, 1)
+        self.type_filter = Dropdown()
+        self.type_filter.addItems(["All participants", "Students", "Staff"])
+        self.type_filter.setMinimumWidth(140)
+        toolbar.addWidget(QLabel("Participants"))
+        toolbar.addWidget(self.type_filter, 1)
+        self.payment_filter = Dropdown()
+        self.payment_filter.addItems(["All statuses", "Unpaid", "Partial", "Paid", "No event"])
+        self.payment_filter.setMinimumWidth(120)
+        toolbar.addWidget(QLabel("Status"))
+        toolbar.addWidget(self.payment_filter, 1)
         refresh = QPushButton("Calculate / Refresh")
         refresh.clicked.connect(self.calculate)
         toolbar.addWidget(refresh)
@@ -85,10 +99,7 @@ class QtMoneyCalculatorDialog(QDialog):
         self.search.setPlaceholderText("Search by name, ID or college")
         self.search.setClearButtonEnabled(True)
         self.search.setAccessibleName("Find a participant")
-        filters.addWidget(self.search, 2)
-        self.payment_filter = Dropdown()
-        self.payment_filter.addItems(["All statuses", "Unpaid", "Partial", "Paid", "No event"])
-        filters.addWidget(self.payment_filter)
+        filters.addWidget(self.search, 1)
         self.summary = QLabel()
         self.summary.setObjectName("muted")
         filters.addWidget(self.summary)
@@ -106,7 +117,7 @@ class QtMoneyCalculatorDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
 
         actions = QHBoxLayout()
-        select_all = QPushButton("Select visible")
+        select_all = QPushButton("Select all")
         select_all.clicked.connect(self.table.selectAll)
         actions.addWidget(select_all)
         self.selection_label = QLabel()
@@ -118,28 +129,34 @@ class QtMoneyCalculatorDialog(QDialog):
             self.method.addItem(method.replace("_", " "), method)
         self.method.setCurrentIndex(self.method.findData("UPI"))
         actions.addWidget(self.method)
-        unpaid = QPushButton("Mark unpaid…")
+        unpaid = QPushButton("Mark as unpaid")
         unpaid.clicked.connect(self.mark_unpaid)
         actions.addWidget(unpaid)
-        mark_paid = QPushButton("Mark Selected as Paid")
+        mark_paid = QPushButton("Mark as paid")
         mark_paid.setObjectName("primaryButton")
         mark_paid.clicked.connect(self.mark_selected_paid)
         actions.addWidget(mark_paid)
         self.collect_button = mark_paid
         self.reverse_button = unpaid
-        root.addWidget(self.table, 1)
         root.addLayout(actions)
+        root.addWidget(self.table, 1)
         self.search.textChanged.connect(self.filter_people)
+        self.type_filter.currentIndexChanged.connect(self.filter_people)
         self.payment_filter.currentIndexChanged.connect(self.filter_people)
         self.table.itemSelectionChanged.connect(self.selection_changed)
 
     def filter_people(self):
         self.table.clearSelection()
         term = self.search.text().strip().casefold()
+        kind = self.type_filter.currentIndex()
         status = self.payment_filter.currentText().upper()
         count = 0
         for row in range(self.table.rowCount()):
-            matches = (not self.payment_filter.currentIndex() or self.table.item(row, self.HEADERS.index("Status")).text() == status)
+            key = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole) or ""
+            matches = (
+                (kind == 0 or (kind == 1 and key.startswith("STUDENT-")) or (kind == 2 and key.startswith("STAFF-")))
+                and (not self.payment_filter.currentIndex() or self.table.item(row, self.HEADERS.index("Status")).text() == status)
+            )
             if term and matches:
                 matches = any(term in self.table.item(row, col).text().casefold() for col in range(3))
             self.table.setRowHidden(row, not matches)
@@ -207,6 +224,7 @@ class QtMoneyCalculatorDialog(QDialog):
                        LEFT JOIN participant_event_preferences p ON p.student_id=s.id
                        LEFT JOIN events e ON e.id=p.event_id
                        WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1
+                         AND upper(COALESCE(s.approval_status,''))='APPROVED'
                        GROUP BY s.id ORDER BY s.participant_name COLLATE NOCASE""",
                     (selected_college, selected_college),
                 ).fetchall()
@@ -221,6 +239,7 @@ class QtMoneyCalculatorDialog(QDialog):
                          ON a.staff_id=f.id AND a.competition_level_id=?
                        LEFT JOIN staff_events e ON e.id=a.staff_event_id
                        WHERE (? IS NULL OR f.college_id=?) AND f.is_active=1
+                         AND upper(COALESCE(f.approval_status,''))='APPROVED'
                          AND f.staff_category='PARTICIPATING_FACULTY'
                        GROUP BY f.id ORDER BY f.full_name COLLATE NOCASE""",
                     (level_id, selected_college, selected_college),

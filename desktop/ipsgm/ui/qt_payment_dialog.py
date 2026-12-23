@@ -1,39 +1,36 @@
-"""PySide6 fee collection and receipt-history workspace."""
+"""PySide6 fee collection workspace."""
 from __future__ import annotations
 
 import csv
 
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QFileDialog, QFormLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
+    QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+    QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
 )
 
-from ipsgm.ui.qt_dropdown import Dropdown
+from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.payment_service import PaymentService
-from ipsgm.database.connection import get_connection
+from ipsgm.ui.qt_dropdown import Dropdown
 
 
 class QtPaymentManagementDialog(QDialog):
-    """Collect college fees with partial-payment validation and receipt history."""
+    """Collect college fees using automatically fetched balances."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Fee Collection & Receipts · IPSGM")
-        self.resize(1320, 850)
-        self.setMinimumSize(980, 650)
+        self.resize(980, 500)
+        self.setMinimumSize(760, 420)
         self.colleges = CollegeService().list_colleges()
         self.college_ids = {
             f'{row["college_code"]} · {row["name"]}': int(row["id"])
             for row in self.colleges
         }
-        self.charge_codes = {
-            "Student participation fee": "STUDENT",
-            "Participating faculty participation fee (one-time per staff)": "FACULTY_EVENT",
-            "Institution contribution (one-time)": "INSTITUTION_CONTRIBUTION",
-        }
+        self._summary_lines: list[dict] = []
+        self._payments: list[dict] = []
         self._build()
+        self._update_payment_method()
         self.refresh_summary()
 
     def _build(self) -> None:
@@ -42,8 +39,8 @@ class QtPaymentManagementDialog(QDialog):
         title.setObjectName("sectionTitle")
         root.addWidget(title)
         root.addWidget(QLabel(
-            "Record actual collections against calculated college dues. Partial payments are allowed; "
-            "the payment service rejects collections above the outstanding balance."
+            "Select a college and competition level to automatically fetch the total paid and "
+            "remaining amounts."
         ))
 
         filters = QHBoxLayout()
@@ -54,9 +51,9 @@ class QtPaymentManagementDialog(QDialog):
         self.college.currentIndexChanged.connect(self.refresh_summary)
         self.level.currentIndexChanged.connect(self.refresh_summary)
         filters.addWidget(QLabel("College"))
-        filters.addWidget(self.college, 3)
+        filters.addWidget(self.college, 2)
         filters.addWidget(QLabel("Competition"))
-        filters.addWidget(self.level)
+        filters.addWidget(self.level, 1)
         refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh_summary)
         filters.addWidget(refresh)
@@ -73,72 +70,45 @@ class QtPaymentManagementDialog(QDialog):
         self.summary.setObjectName("sectionTitle")
         root.addWidget(self.summary)
 
-        form = QFormLayout()
-        self.charge = Dropdown()
-        self.charge.addItems(list(self.charge_codes))
+        self.form = QFormLayout()
+        self.paid_amount = QLineEdit()
+        self.paid_amount.setReadOnly(True)
         self.amount = QLineEdit()
-        self.amount.setPlaceholderText("e.g. 2500.00")
+        self.amount.setReadOnly(True)
         self.method = Dropdown()
         self.method.addItems(list(PaymentService.METHODS))
-        self.reference = QLineEdit()
-        self.reference.setPlaceholderText("Transaction / cheque reference (optional)")
-        self.notes = QLineEdit()
-        self.notes.setPlaceholderText("Notes (optional)")
-        form.addRow("Charge", self.charge)
-        form.addRow("Amount (₹)", self.amount)
-        form.addRow("Payment method", self.method)
-        form.addRow("Reference", self.reference)
-        form.addRow("Notes", self.notes)
-        root.addLayout(form)
+        self.method.currentIndexChanged.connect(self._update_payment_method)
+        self.transaction_id = QLineEdit()
+        self.transaction_id.setPlaceholderText("Enter UPI transaction ID")
+        self.form.addRow("Total paid (₹)", self.paid_amount)
+        self.form.addRow("Remaining amount (₹)", self.amount)
+        self.form.addRow("Payment method", self.method)
+        self.form.addRow("Transaction ID", self.transaction_id)
+        root.addLayout(self.form)
+
         record = QPushButton("Record Payment & Generate Receipt")
         record.setObjectName("primaryButton")
         record.clicked.connect(self.record_payment)
         root.addWidget(record)
-
-        root.addWidget(QLabel("Charge balances"))
-        self.balance_table = QTableWidget(0, 4)
-        self.balance_table.setHorizontalHeaderLabels(
-            ["Charge", "Due (₹)", "Paid (₹)", "Outstanding (₹)"]
-        )
-        self._configure_table(self.balance_table)
-        self.balance_table.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
-        )
-        root.addWidget(self.balance_table, 1)
-
-        root.addWidget(QLabel("Receipt history"))
-        self.receipts_table = QTableWidget(0, 8)
-        self.receipts_table.setHorizontalHeaderLabels([
-            "Receipt number", "Paid on", "Charge", "Level",
-            "Method", "Amount (₹)", "Reference", "Status",
-        ])
-        self._configure_table(self.receipts_table)
-        self.receipts_table.horizontalHeader().setSectionResizeMode(
-            2, QHeaderView.ResizeMode.Stretch
-        )
-        self.receipts_table.horizontalHeader().setSectionResizeMode(
-            6, QHeaderView.ResizeMode.Stretch
-        )
-        root.addWidget(self.receipts_table, 2)
-
-    @staticmethod
-    def _configure_table(table: QTableWidget) -> None:
-        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setAlternatingRowColors(True)
-        table.verticalHeader().setVisible(False)
-        table.horizontalHeader().setStretchLastSection(True)
+        root.addStretch(1)
 
     def _selected_college_id(self) -> int | None:
         return self.college_ids.get(self.college.currentText())
+
+    def _update_payment_method(self, *_args) -> None:
+        is_upi = self.method.currentText().strip().upper() == "UPI"
+        self.form.setRowVisible(self.transaction_id, is_upi)
+        if not is_upi:
+            self.transaction_id.clear()
 
     def refresh_summary(self, *_args) -> None:
         college_id = self._selected_college_id()
         if college_id is None:
             self.summary.setText("No active colleges are available.")
-            self.balance_table.setRowCount(0)
-            self.receipts_table.setRowCount(0)
+            self._summary_lines = []
+            self._payments = []
+            self.paid_amount.setText("0.00")
+            self.amount.setText("0.00")
             return
         try:
             with get_connection() as connection:
@@ -146,14 +116,10 @@ class QtPaymentManagementDialog(QDialog):
                     college_id=college_id,
                     competition_level=self.level.currentText(),
                 )
-            self.balance_table.setRowCount(len(summary["lines"]))
-            for index, line in enumerate(summary["lines"]):
-                values = (
-                    line["description"], f'{line["due"]:,.2f}',
-                    f'{line["paid"]:,.2f}', f'{line["balance"]:,.2f}',
-                )
-                for column, value in enumerate(values):
-                    self.balance_table.setItem(index, column, QTableWidgetItem(str(value)))
+            self._summary_lines = summary["lines"]
+            self._payments = summary["payments"]
+            self.paid_amount.setText(f'{summary["total_paid"]:.2f}')
+            self.amount.setText(f'{summary["total_balance"]:.2f}')
             if summary["complete"]:
                 self.summary.setText(
                     f'{summary["college_name"]} · {summary["competition_level"]}  |  '
@@ -166,17 +132,6 @@ class QtPaymentManagementDialog(QDialog):
                     f'{summary["college_name"]} · {summary["competition_level"]}  |  '
                     "Institution contribution cannot be calculated until total student strength is entered."
                 )
-            payments = summary["payments"]
-            self.receipts_table.setRowCount(len(payments))
-            for index, row in enumerate(payments):
-                values = (
-                    row["receipt_number"], row["paid_on"], row["charge_description"],
-                    row["level_code"] or "ONE-TIME", row["payment_method"],
-                    f'{row["amount_paise"] / 100:,.2f}', row["reference_number"] or "",
-                    "Voided" if row.get("is_voided") else "Paid",
-                )
-                for column, value in enumerate(values):
-                    self.receipts_table.setItem(index, column, QTableWidgetItem(str(value)))
         except Exception as exc:
             QMessageBox.critical(self, "Payment summary failed", str(exc))
 
@@ -185,32 +140,36 @@ class QtPaymentManagementDialog(QDialog):
         if college_id is None:
             QMessageBox.warning(self, "Select college", "Select a college first.")
             return
-        charge = self.charge_codes[self.charge.currentText()]
-        if charge == "STUDENT":
-            charge = f"STUDENT_{self.level.currentText().upper()}"
-        raw_amount = self.amount.text().strip()
-        if not raw_amount:
-            QMessageBox.warning(self, "Amount required", "Enter the amount collected.")
+        outstanding = [line for line in self._summary_lines if float(line["balance"]) > 0]
+        if not outstanding:
+            QMessageBox.warning(self, "Nothing to pay", "There is no remaining amount for this college.")
             return
+        is_upi = self.method.currentText().strip().upper() == "UPI"
+        transaction_id = self.transaction_id.text().strip() if is_upi else ""
         try:
+            receipts = []
+            total = 0.0
             with get_connection() as connection:
-                receipt = PaymentService(connection).record_payment(
-                    college_id=college_id,
-                    charge_code=charge,
-                    level_code=None if charge == "INSTITUTION_CONTRIBUTION" else self.level.currentText(),
-                    amount=raw_amount,
-                    payment_method=self.method.currentText(),
-                    reference_number=self.reference.text(),
-                    notes=self.notes.text(),
-                )
-            self.amount.clear()
-            self.reference.clear()
-            self.notes.clear()
+                service = PaymentService(connection)
+                for line in outstanding:
+                    code = line["charge_code"]
+                    receipt = service.record_payment(
+                        college_id=college_id,
+                        charge_code=code,
+                        level_code=None if code == "INSTITUTION_CONTRIBUTION" else self.level.currentText(),
+                        amount=f'{line["balance"]:.2f}',
+                        payment_method=self.method.currentText(),
+                        reference_number=transaction_id,
+                    )
+                    receipts.append(receipt)
+                    total += float(receipt["amount"])
+            self.transaction_id.clear()
             self.refresh_summary()
+            numbers = ", ".join(r["receipt_number"] for r in receipts)
             QMessageBox.information(
                 self, "Payment recorded",
-                f'Payment saved successfully.\n\nReceipt: {receipt["receipt_number"]}\n'
-                f'Amount: ₹{receipt["amount"]:,.2f}\nDate: {receipt["paid_on"]}',
+                f'Payment saved successfully.\n\nReceipt(s): {numbers}\n'
+                f'Total amount: ₹{total:,.2f}\nDate: {receipts[0]["paid_on"]}',
             )
         except Exception as exc:
             QMessageBox.critical(self, "Payment not recorded", str(exc))
@@ -218,11 +177,10 @@ class QtPaymentManagementDialog(QDialog):
     def export_receipt(self):
         from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
 
-        selected = self.receipts_table.selectionModel().selectedRows()
-        if not selected:
-            QMessageBox.information(self, "Choose a receipt", "Select a receipt in the history first.")
+        if not self._payments:
+            QMessageBox.information(self, "No receipts", "No receipts are available for the selected college.")
             return
-        number = self.receipts_table.item(selected[0].row(), 0).text()
+        number = self._payments[0]["receipt_number"]
         path, _ = QFileDialog.getSaveFileName(self, "Save receipt", f"{number}.pdf", "PDF (*.pdf)")
         if not path:
             return
@@ -230,7 +188,7 @@ class QtPaymentManagementDialog(QDialog):
             with get_connection() as connection:
                 receipt = PaymentService(connection).get_receipt(number)
                 if not receipt:
-                    raise ValueError("Receipt not found. Refresh the history.")
+                    raise ValueError("Receipt not found. Refresh and try again.")
                 PaymentReceiptPDFService.export(
                     connection, [receipt], path if path.lower().endswith(".pdf") else path + ".pdf"
                 )
