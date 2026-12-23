@@ -180,6 +180,52 @@ class RoomAllocationService:
         ).fetchone()
         if college is None:
             raise ValueError("Active participating college not found.")
+
+        # Manual allocations must be backed by active people in the selected
+        # room category; do not allow empty colleges or phantom headcounts.
+        room_type = str(room["room_type"] or "MIXED").strip().upper()
+        if room_type == "STUDENT":
+            available_people = int(self.connection.execute(
+                "SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1",
+                (participant_college_id,),
+            ).fetchone()[0])
+        elif room_type == "STAFF":
+            available_people = int(self.connection.execute(
+                "SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1",
+                (participant_college_id,),
+            ).fetchone()[0])
+        else:
+            available_people = int(self.connection.execute(
+                "SELECT (SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1) + "
+                "(SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1)",
+                (participant_college_id, participant_college_id),
+            ).fetchone()[0])
+        if available_people <= 0:
+            raise ValueError(
+                "This college has no active people eligible for this room type. "
+                "Import students or staff first."
+            )
+
+        already_allocated = int(self.connection.execute(
+            """SELECT COALESCE(SUM(a.allocated_beds), 0)
+               FROM room_allocations a
+               JOIN accommodation_rooms existing_room ON existing_room.id=a.room_id
+               WHERE a.participant_college_id=? AND a.competition_level_id=?
+                 AND existing_room.room_type=?""",
+            (participant_college_id, level, room_type),
+        ).fetchone()[0])
+        remaining_people = available_people - already_allocated
+        if remaining_people <= 0:
+            raise ValueError(
+                "All active people in this college are already allocated "
+                "for this competition level."
+            )
+        if int(allocated_students) > remaining_people:
+            raise ValueError(
+                f"Cannot allocate {int(allocated_students)} people: only {remaining_people} "
+                f"unallocated active people remain for this college and room type."
+            )
+
         other_college = self.connection.execute(
             """SELECT c.name FROM room_allocations a
                JOIN colleges c ON c.id=a.participant_college_id
