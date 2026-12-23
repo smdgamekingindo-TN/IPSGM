@@ -77,7 +77,7 @@ class MeetExcelTests(unittest.TestCase):
             sub={"D": "Singles", "F": "Singles", "G": "Doubles"},
         )
         self.assertEqual(
-            form[1][0][1]["games"],
+            form[1][0][1][0]["games"],
             ["Table Tennis Singles", "Table Tennis Doubles"],
         )
 
