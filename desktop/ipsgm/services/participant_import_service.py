@@ -150,8 +150,9 @@ class ParticipantImportService:
         matches = self._matching_event_rows(label)
         if not matches:
             return (
-                f"'{label}' does not match any active official event name, code, "
-                "or chest code. Check the Excel heading and Events setup."
+                f"No exact active official event matches '{label}' for "
+                f"{expected_gender or 'unspecified gender'} by event name, code, or chest code. "
+                "Check the Excel heading and Events setup."
             )
         same_gender = [row for row in matches if row["gender_category"] == expected_gender]
         if len(same_gender) > 1:
