@@ -184,6 +184,20 @@ class RoomAllocationService:
         # Manual allocations must be backed by active people in the selected
         # room category; do not allow empty colleges or phantom headcounts.
         room_type = str(room["room_type"] or "MIXED").strip().upper()
+        existing_types = {
+            row["room_type"] for row in self.connection.execute(
+                """SELECT DISTINCT r.room_type FROM room_allocations a
+                   JOIN accommodation_rooms r ON r.id=a.room_id
+                   WHERE a.participant_college_id=? AND a.competition_level_id=?""",
+                (participant_college_id, level),
+            ).fetchall()
+        }
+        allowed_types = {"MIXED"} if room_type == "MIXED" else {"STUDENT", "STAFF"}
+        if existing_types and not existing_types.issubset(allowed_types):
+            raise ValueError(
+                "This college already has allocations using a different room mode. "
+                "Do not mix Mixed rooms with separate Student/Staff rooms."
+            )
         if room_type == "STUDENT":
             available_people = int(self.connection.execute(
                 "SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1",
