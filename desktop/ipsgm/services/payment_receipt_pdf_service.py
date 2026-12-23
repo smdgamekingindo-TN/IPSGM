@@ -15,22 +15,24 @@ class PaymentReceiptPDFService:
 
     @staticmethod
     def _participant_summary(connection, college_id: int, level: str) -> dict:
-        students = int(connection.execute(
-            "SELECT COUNT(*) FROM students WHERE college_id=? AND is_active=1 AND approval_status='APPROVED'",
+        approved_student_ids = {int(row[0]) for row in connection.execute(
+            "SELECT id FROM students WHERE college_id=? AND is_active=1 AND approval_status='APPROVED'",
             (college_id,),
-        ).fetchone()[0])
+        ).fetchall()}
+        students = len(approved_student_ids)
         level_row = connection.execute(
             "SELECT id FROM competition_levels WHERE code=?", (level,),
         ).fetchone()
-        staff = 0
+        approved_staff_ids = set()
         if level_row:
-            staff = int(connection.execute(
-                """SELECT COUNT(DISTINCT s.id) FROM staff_members s
+            approved_staff_ids = {int(row[0]) for row in connection.execute(
+                """SELECT DISTINCT s.id FROM staff_members s
                    JOIN staff_event_assignments a ON a.staff_id=s.id
                    WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'
                      AND s.staff_category='PARTICIPATING_FACULTY' AND a.competition_level_id=?""",
                 (college_id, int(level_row['id'])),
-            ).fetchone()[0])
+            ).fetchall()}
+        staff = len(approved_staff_ids)
         markers = connection.execute(
             """SELECT notes, SUM(amount_paise) AS paid FROM payment_records
                WHERE college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'
@@ -44,10 +46,24 @@ class PaymentReceiptPDFService:
         faculty_rate = int(connection.execute(
             "SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'",
         ).fetchone()[0])
-        paid_students = sum(1 for marker, amount in paid_by_marker.items()
-                           if marker.startswith('PERSON_PAYMENT|STUDENT|') and amount >= student_rate)
-        paid_staff = sum(1 for marker, amount in paid_by_marker.items()
-                         if marker.startswith('PERSON_PAYMENT|STAFF|') and amount >= faculty_rate)
+        paid_students = sum(
+            1 for marker, amount in paid_by_marker.items()
+            if len(marker.split('|')) == 4
+            and marker.split('|')[1] == 'STUDENT'
+            and marker.split('|')[2].isdigit()
+            and int(marker.split('|')[2]) in approved_student_ids
+            and marker.split('|')[3] == level
+            and amount >= student_rate
+        )
+        paid_staff = sum(
+            1 for marker, amount in paid_by_marker.items()
+            if len(marker.split('|')) == 4
+            and marker.split('|')[1] == 'STAFF'
+            and marker.split('|')[2].isdigit()
+            and int(marker.split('|')[2]) in approved_staff_ids
+            and marker.split('|')[3] == level
+            and amount >= faculty_rate
+        )
         paid_count = min(students, paid_students) + min(staff, paid_staff)
         total = students + staff
         return {'students': students, 'staff': staff, 'paid': paid_count,
