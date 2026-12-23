@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ipsgm.ui.qt_dropdown import Dropdown
+from ipsgm.ui.qt_excel import add_excel_actions
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.room_allocation_service import (
@@ -72,6 +73,7 @@ class QtRoomAllocationDialog(QDialog):
         edit_room.clicked.connect(self.edit_room)
         inventory_actions.addWidget(edit_room)
         inventory_actions.addStretch(1)
+        add_excel_actions(self, inventory_actions, "Rooms")
         root.addLayout(inventory_actions)
 
         root.addWidget(QLabel("Registered Rooms"))
@@ -112,7 +114,7 @@ class QtRoomAllocationDialog(QDialog):
         overview = QPushButton("College Allocation Overview")
         overview.clicked.connect(self.open_overview)
         allocation_actions.addWidget(overview)
-        export = QPushButton("Export Excel")
+        export = QPushButton("Export Allocations")
         export.clicked.connect(self.export_allocations)
         allocation_actions.addWidget(export)
         allocation_actions.addStretch(1)

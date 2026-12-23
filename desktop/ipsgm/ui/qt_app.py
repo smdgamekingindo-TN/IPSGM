@@ -30,7 +30,7 @@ from ipsgm.services.student_service import StudentService
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
-from ipsgm.ui.qt_import_center import QtImportCenterDialog
+from ipsgm.ui.qt_excel import add_excel_actions
 from ipsgm.ui.qt_settings_dialog import QtSettingsDialog, StaffEventSettings
 from ipsgm.ui.qt_workspace import prepare_workspace
 from ipsgm.ui.qt_theme import apply_theme
@@ -40,7 +40,6 @@ from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog
 from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
 from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
-from ipsgm.ui.qt_event_preferences_dialog import QtEventPreferenceReviewDialog
 
 
 class _WorkerSignals(QObject):
@@ -145,10 +144,8 @@ class IPSGMQtApplication(QMainWindow):
         side.addWidget(self.meet_year_label)
         for section, links in (
             ("REGISTRATION", (
-                ("Import data", "import", self.open_import_center),
                 ("Students", "person", self.open_student_management),
                 ("Staff", "badge", self.open_staff_management),
-                ("Event choices", "list", self.open_event_preferences),
             )),
             ("MEET DAY", (
                 ("Chest numbers", "number", self.open_chest_allocator),
@@ -257,13 +254,13 @@ class IPSGMQtApplication(QMainWindow):
         heading = QLabel("Start with a college")
         heading.setObjectName("sectionTitle")
         first.addWidget(heading, 0, Qt.AlignmentFlag.AlignHCenter)
-        hint = QLabel("Enter a code and name, or bring in a list from Excel.")
+        hint = QLabel("Enter a college code and name, or import an entry form in Students.")
         hint.setObjectName("muted")
         first.addWidget(hint, 0, Qt.AlignmentFlag.AlignHCenter)
         options = QHBoxLayout()
         options.addStretch()
         for label, action in (("Add first college", lambda: self.edit_college(False)),
-                              ("Import Excel", self.open_import_center),
+                              ("Students", self.open_student_management),
                               ("View guide", self.open_guide)):
             button = QPushButton(label)
             if label == "Add first college":
@@ -393,9 +390,6 @@ class IPSGMQtApplication(QMainWindow):
         self.statusBar().showMessage("Settings saved", 4000)
         self.refresh_dashboard()
 
-    def open_import_center(self) -> None:
-        self._workspace(QtImportCenterDialog(self))
-
     def open_chest_allocator(self) -> None:
         self._workspace(ChestNumberAllocatorDialog(self))
 
@@ -455,9 +449,6 @@ class IPSGMQtApplication(QMainWindow):
 
     def open_payment_management(self) -> None:
         self._workspace(QtPaymentManagementDialog(self))
-
-    def open_event_preferences(self) -> None:
-        self._workspace(QtEventPreferenceReviewDialog(self))
 
     def open_database_backup(self) -> None:
         self._workspace(QtDatabaseBackupDialog(self))
@@ -576,8 +567,7 @@ class IPSGMQtApplication(QMainWindow):
             self._workspace(CollegeParticipantsDialog(self, row.id, f"{row.code} · {row.name}"))
 
     def _workspace(self, dialog):
-        if not isinstance(dialog, QtImportCenterDialog):
-            prepare_workspace(dialog)
+        prepare_workspace(dialog)
         dialog.exec()
         dialog.deleteLater()
         self.refresh_dashboard()
@@ -840,6 +830,7 @@ class StaffManagementDialog(QDialog):
         rules = QPushButton("Staff event rules")
         rules.clicked.connect(self.event_settings)
         header.addWidget(rules)
+        add_excel_actions(self, header, "Staff")
         root.addLayout(header)
         root.addWidget(QLabel("Fill in the required fields (*) to add staff. Select a row to edit it. Clear Form starts a new entry."))
 
@@ -1247,7 +1238,10 @@ class StudentManagementDialog(QDialog):
         root = QVBoxLayout(self)
         heading = QLabel("Student Management")
         heading.setObjectName("sectionTitle")
-        root.addWidget(heading)
+        header = QHBoxLayout()
+        header.addWidget(heading, 1)
+        add_excel_actions(self, header, "Students")
+        root.addLayout(header)
         root.addWidget(QLabel("Fill in the required fields (*). Select a row to edit, or double-click to check eligibility. Clear Form starts a new entry."))
 
         self.pin = QLineEdit()

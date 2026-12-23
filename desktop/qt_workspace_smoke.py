@@ -23,9 +23,6 @@ def main() -> None:
             StudentManagementDialog,
         )
         from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
-        from ipsgm.ui.qt_event_preferences_dialog import QtEventPreferenceReviewDialog
-        from ipsgm.ui.qt_import_dialog import QtImportDialog
-        from ipsgm.ui.qt_import_center import QtImportCenterDialog
         from ipsgm.ui.qt_settings_dialog import QtSettingsDialog, StaffEventSettings
         from ipsgm.ui.qt_workspace import prepare_workspace
         from ipsgm.ui.qt_theme import apply_theme
@@ -122,21 +119,16 @@ def main() -> None:
             StudentManagementDialog(None),
             StaffManagementDialog(None),
             ChestNumberAllocatorDialog(None),
-            QtImportDialog(None),
-            QtImportCenterDialog(None),
             QtSettingsDialog(None),
             QtRoomAllocationDialog(None),
             QtMoneyCalculatorDialog(None),
             QtPaymentManagementDialog(None),
-            QtEventPreferenceReviewDialog(None),
             QtPointsEntryDialog(None),
             QtWinningsDialog(None),
             QtDatabaseBackupDialog(None),
         ]
         from pathlib import Path
         from openpyxl import load_workbook
-        from ipsgm.ui.qt_import_center import TEMPLATES, save_template
-        from ipsgm.ui.qt_import_dialog import DATASETS
 
         students, staff = dialogs[:2]
         assert not any(hasattr(students, key) for key in ("dob", "branch", "mobile"))
@@ -147,29 +139,21 @@ def main() -> None:
         assert students.table.item(0, 6).text() == "APPROVED"
         students._load_selected_form(0, 0)
         students.clear_form()
-        assert not {"DOB", "Date of Birth", "Branch", "Mobile"}.intersection(TEMPLATES["Students"])
-        assert not {"date_of_birth", "year_or_branch", "mobile"}.intersection(DATASETS["Students"][1])
-        assert not {"Designation", "Mobile", "Staff Category"}.intersection(TEMPLATES["Staff"])
-        assert not {"designation", "mobile", "staff_category"}.intersection(DATASETS["Staff"][1])
-
-        QMessageBox.warning = QMessageBox.critical
-        for dataset in TEMPLATES:
-            path = Path(data_dir) / f"{dataset}.xlsx"
-            save_template(dataset, path)
+        from ipsgm.ui.qt_excel import visible_rows
+        from ipsgm.services.meet_excel import write_workbook
+        from PySide6.QtWidgets import QPushButton
+        assert not hasattr(dashboard, "open_import_center")
+        for kind, dialog in (("Students", students), ("Staff", staff), ("Rooms", dialogs[4])):
+            labels = {button.text() for button in dialog.findChildren(QPushButton)}
+            assert {f"Import {kind}", f"Export {kind}"} <= labels
+            path = Path(data_dir) / f"{kind}.xlsx"
+            write_workbook(path, kind, visible_rows(dialog, kind))
             book = load_workbook(path)
-            book.active.append(["001", "Example", "Test"])
-            book.save(path)
+            assert book.active.title == kind
+            assert not {"Mobile", "DOB", "Designation", "Staff Category"}.intersection(
+                cell.value for cell in book.active[1])
             book.close()
-            importer = QtImportDialog(None)
-            importer.dataset.setCurrentText(dataset)
-            importer.path = str(path)
-            importer.inspection = importer.parser.inspect(path)
-            importer.sheet.addItem(dataset)
-            assert importer.import_button.isEnabled(), (dataset, importer.status.text(), errors)
-            if dataset == "Students":
-                importer.mapping_controls[1].setCurrentIndex(0)
-                assert not importer.import_button.isEnabled()
-            importer.close()
+        QMessageBox.warning = QMessageBox.critical
         rules = StaffEventSettings()
         assert rules.events
         rules.format.setCurrentText("Team")
@@ -181,7 +165,7 @@ def main() -> None:
         assert rules.result() == 1, errors
         from PySide6.QtWidgets import QScrollArea
         for dialog in dialogs:
-            if isinstance(dialog, (QtSettingsDialog, QtImportCenterDialog, QtImportDialog, QtWinningsDialog)):
+            if isinstance(dialog, (QtSettingsDialog, QtWinningsDialog)):
                 continue
             prepare_workspace(dialog)
             dialog.resize(700, 480)

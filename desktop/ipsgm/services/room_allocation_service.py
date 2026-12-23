@@ -124,7 +124,7 @@ class RoomAllocationService:
 
     def list_rooms(self):
         return self.connection.execute(
-            """SELECT r.id, r.room_number, r.capacity AS student_capacity,
+            """SELECT r.id, r.room_number, r.room_type, r.capacity AS student_capacity,
                       h.name AS host_college,
                       (SELECT COUNT(*) FROM room_allocations a
                        WHERE a.room_id=r.id) AS allocation_count,
