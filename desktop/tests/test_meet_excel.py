@@ -60,13 +60,13 @@ class MeetExcelTests(unittest.TestCase):
         form = self.form(
             "Students",
             ["Badminton", None, "Table Tennis", None],
-            "FJ",
+            "FG",
             ["D7:E11", "F7:G11"],
             {"D": "Singles", "E": "Doubles", "F": "Singles", "G": "Doubles"},
         )
         self.assertEqual(
             form[1][0][1]["games"],
-            ["Badminton Doubles", "Table Tennis Doubles"],
+            ["Table Tennis Singles", "Table Tennis Doubles"],
         )
 
     def test_pending_event_report_identifies_student_and_event(self):
