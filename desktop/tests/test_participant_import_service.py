@@ -227,6 +227,30 @@ class ParticipantImportServiceTests(unittest.TestCase):
             ],
         )
 
+    def test_table_tennis_doubles_never_maps_to_badminton_doubles(self):
+        record = self.record("26010-CM-014", "Table Tennis Doubles Player")
+        record["games"] = "Table Tennis Doubles"
+        result = self.service.import_records(
+            college_id=self.college_id, source_file="college.xlsx",
+            source_sheet="Boys Games", records=[record],
+        )
+        self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
+        preference = self.service.list_event_preferences()[0]
+        self.assertEqual(preference["event_name"], "Table Tennis Doubles")
+        self.assertEqual(preference["event_preference"] if "event_preference" in preference.keys() else preference["event_code"], "game-b-table-tennis-doubles")
+
+    def test_unmatched_event_import_returns_a_specific_pending_reason(self):
+        record = self.record("26010-CM-015", "Pending Event Player")
+        record["games"] = "Unlisted Local Game"
+        result = self.service.import_records(
+            college_id=self.college_id, source_file="college.xlsx",
+            source_sheet="Boys Games", records=[record],
+        )
+        detail = result["event_preference_details"][0]
+        self.assertEqual(detail["status"], "PENDING")
+        self.assertIn("Unlisted Local Game", detail["reason"])
+        self.assertIn("Male", detail["reason"])
+
     def test_generic_racket_sport_import_defaults_to_singles(self):
         record = self.record("26010-CM-013", "Unspecified Player")
         record["games"] = "Table Tennis"
