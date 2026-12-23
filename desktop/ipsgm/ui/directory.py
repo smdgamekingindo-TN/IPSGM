@@ -40,7 +40,7 @@ def visible_rows(rows, query, group, column, descending):
 COLUMNS = (
     ("code", "Code", 86), ("name", "College", 265),
     ("students", "Students", 98), ("staff", "Staff", 74),
-    ("total", "Total", 76), ("rooms", "Rooms", 138),
+    ("total", "Total", 76), ("rooms", "Regional Rooms", 138),
     ("contact", "Coordinator", 170),
     ("district", "District", 135),
 )
