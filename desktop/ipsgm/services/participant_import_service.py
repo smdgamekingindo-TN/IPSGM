@@ -325,8 +325,14 @@ class ParticipantImportService:
                             (student_id, batch_id, label, values[0], values[1]),
                         )
                     preference_counts["matched" if matched else "unmatched"] += 1
+                    student_identity = self.connection.execute(
+                        "SELECT pin_number, participant_name FROM students WHERE id=?",
+                        (int(student_id),),
+                    ).fetchone()
                     preference_details.append({
                         "student_id": int(student_id),
+                        "pin_number": str(student_identity["pin_number"]) if student_identity else "",
+                        "participant_name": str(student_identity["participant_name"]) if student_identity else "",
                         "source_event_name": label,
                         "event_name": str(matched["event_name"]) if matched else None,
                         "status": "MATCHED" if matched else "PENDING",
