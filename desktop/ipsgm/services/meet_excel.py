@@ -36,6 +36,18 @@ def form_events(sheet, rows, header):
         if region.min_row == header + 1 and region.max_col > region.min_col:
             for col in range(region.min_col - 1, region.max_col):
                 groups[col] = clean(rows[header][region.min_col - 1])
+    group_last_sub = {}
+    for region in sheet.merged_cells.ranges:
+        if region.min_row == header + 1 and region.max_col > region.min_col:
+            subs = [
+                clean(rows[r][c - 1])
+                for c in range(region.min_col, region.max_col + 1)
+                for r in range(header + 1, min(len(rows), header + 7))
+                if key(rows[r][c - 1]) in {"singles", "doubles"}
+            ]
+            if subs:
+                for c in range(region.min_col - 1, region.max_col):
+                    group_last_sub[c] = subs[-1]
     previous = ""
     for col, cell in enumerate(rows[header]):
         if col < 2:
@@ -52,7 +64,8 @@ def form_events(sheet, rows, header):
                 columns[col] = previous.rstrip(".")
         elif heading:
             previous = heading
-            columns[col] = previous.rstrip(".")
+            suffix = group_last_sub.get(col, "")
+            columns[col] = (previous + " " + suffix if suffix else previous).rstrip(".")
         # A completely blank spacer column must not inherit the previous
         # event. Doing so made a tick in a spacer appear as the prior sport
         # (for example Badminton Doubles) during Qt Excel imports.
@@ -250,7 +263,10 @@ def import_workbooks(db, kind, files):
                 skipped += len(report["duplicates"])
                 conflicts += sum(d["reason"] == "identity_conflict" for d in report["duplicates"])
                 unmatched += report["event_preferences"]["unmatched"]
-                pending_event_details.extend(report.get("event_preference_details", []))
+                pending_event_details.extend(
+                    detail for detail in report.get("event_preference_details", [])
+                    if detail.get("status") == "PENDING"
+                )
     return added, skipped, conflicts, unmatched, pending_event_details
 
 
