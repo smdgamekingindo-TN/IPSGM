@@ -210,6 +210,7 @@ def import_workbooks(db, kind, files):
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     added = skipped = conflicts = unmatched = 0
+    pending_event_details = []
     if kind == "Rooms":
         host = ensure_default_host_college(db)
         rooms = RoomAllocationService(db)
@@ -244,7 +245,8 @@ def import_workbooks(db, kind, files):
                 skipped += len(report["duplicates"])
                 conflicts += sum(d["reason"] == "identity_conflict" for d in report["duplicates"])
                 unmatched += report["event_preferences"]["unmatched"]
-    return added, skipped, conflicts, unmatched
+                pending_event_details.extend(report.get("event_preference_details", []))
+    return added, skipped, conflicts, unmatched, pending_event_details
 
 
 def write_workbook(path, kind, rows):
