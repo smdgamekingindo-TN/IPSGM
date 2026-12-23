@@ -46,11 +46,16 @@ def form_events(sheet, rows, header):
         sub = next((clean(row[col]) for row in rows[header+1:header+7]
                     if key(row[col]) in {"singles", "doubles"}), "")
         if sub:
-            previous = re.sub(r" (Singles|Doubles)$", "", heading or previous, flags=re.I) + " " + sub
-        elif cell:
+            base_heading = heading or previous
+            if base_heading:
+                previous = re.sub(r" (Singles|Doubles)$", "", base_heading, flags=re.I) + " " + sub
+                columns[col] = previous.rstrip(".")
+        elif heading:
             previous = heading
-        if previous:
             columns[col] = previous.rstrip(".")
+        # A completely blank spacer column must not inherit the previous
+        # event. Doing so made a tick in a spacer appear as the prior sport
+        # (for example Badminton Doubles) during Qt Excel imports.
     return columns
 
 
