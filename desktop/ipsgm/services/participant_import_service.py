@@ -105,7 +105,7 @@ class ParticipantImportService:
         return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
     def _normalized_alias(self, label: str) -> str:
-        event_label = re.sub(r"^(sports|games)\\s*:\\s*", "", label, flags=re.IGNORECASE).strip()
+        event_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
         alias_key = self._normalize_event_label(event_label)
         aliases = {
             self._normalize_event_label(key): value
