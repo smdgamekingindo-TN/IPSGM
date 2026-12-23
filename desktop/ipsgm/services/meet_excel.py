@@ -147,6 +147,10 @@ def read_sheet(sheet, kind):
                   else get("staffname", "fullname", "facultyname", "nameoftheparticipant",
                            "nameofthestaff", "nameofthefaculty", "nameofthestaffmember"))
         pin = get("pin", "pinnumber") if kind == "Students" else get("staffcode", "cfmsid", "pin")
+        # Ignore clearly labelled test/sample/demo rows from college workbooks.
+        # Match whole words so legitimate names such as "Contest" are unaffected.
+        if re.search(r"\\b(?:test|sample|demo)\\b", f"{person} {pin}", re.IGNORECASE):
+            continue
         if not person and not pin:
             continue
         college = get("collegecode") or code
