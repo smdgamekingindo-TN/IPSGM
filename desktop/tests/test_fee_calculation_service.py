@@ -99,7 +99,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
         )
         rooms.allocate_room(
             room_id=room_id, participant_college_id=self.college_id,
-            competition_level="Regional", allocated_students=5, stay_days=3,
+            competition_level="Regional", allocated_students=3, stay_days=3,
         )
         result = self.fees.calculate_college(
             college_id=self.college_id,
