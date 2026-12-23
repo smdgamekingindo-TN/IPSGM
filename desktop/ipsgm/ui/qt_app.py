@@ -1594,6 +1594,11 @@ class StudentManagementDialog(QDialog):
                        WHERE student_id=? AND event_id IS NOT NULL
                          AND match_status IN ('MATCHED','ASSIGNED')""", (student_id,)
                 ).fetchall()
+                pending_preferences = connection.execute(
+                    """SELECT source_event_name FROM participant_event_preferences
+                       WHERE student_id=? AND (match_status='UNMATCHED' OR event_id IS NULL)
+                       ORDER BY id""", (student_id,)
+                ).fetchall()
                 assignments = connection.execute(
                     "SELECT DISTINCT event_id FROM event_assignments WHERE student_id=? AND is_active=1",
                     (student_id,),
@@ -1618,6 +1623,20 @@ class StudentManagementDialog(QDialog):
             dialog.resize(540, 650)
             layout = QVBoxLayout(dialog)
             layout.addWidget(QLabel(f'{student["participant_name"]} · {student["pin_number"]}'))
+            if pending_preferences:
+                pending_heading = QLabel("Imported event choices awaiting review")
+                pending_heading.setObjectName("sectionTitle")
+                layout.addWidget(pending_heading)
+                for pending in pending_preferences:
+                    pending_label = QLabel(
+                        f" PENDING · {pending['source_event_name']} — "
+                        f"No exact active official event matched this imported choice "
+                        f"for {student['gender'] or 'unspecified gender'}. "
+                        "Select the correct official event below."
+                    )
+                    pending_label.setWordWrap(True)
+                    pending_label.setObjectName("warning")
+                    layout.addWidget(pending_label)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             body = QWidget()
