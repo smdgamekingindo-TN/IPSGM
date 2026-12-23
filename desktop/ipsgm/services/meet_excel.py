@@ -168,12 +168,9 @@ def read_sheet(sheet, kind):
             item.update(participant_name=person, pin_number=re.sub(r"\s+", "", pin).upper(),
                         games=get("games"), sports=get("sports"))
             if detailed:
-                item.update(games=[], sports=[])
-                for label in events[number]:
-                    athletics = label[0].isdigit() or key(label) in {
-                        "longjump", "highjump", "triplejump", "shotput", "discus", "javelin"
-                    }
-                    item["sports" if athletics else "games"].append(label)
+                # Preserve source event headings; category is resolved from the
+                # official catalogue, not guessed from the event's display name.
+                item["event_name"] = ", ".join(events[number])
         result.append(item)
     return result
 
