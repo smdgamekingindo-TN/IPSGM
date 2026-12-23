@@ -261,7 +261,7 @@ class RoomAllocationServiceTests(unittest.TestCase):
                 "college_id": self.college_id,
                 "pin_number": f"26010-CM-{index + 1:03d}",
                 "participant_name": f"Host Student {index + 1}",
-                "gender": "Male", "regular_student": True,
+                "gender": "Male", "date_of_birth": "2007-05-01", "regular_student": True,
             })
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="EX-01", student_capacity=30
