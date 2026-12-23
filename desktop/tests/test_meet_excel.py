@@ -85,12 +85,12 @@ class MeetExcelTests(unittest.TestCase):
 
     def test_staff_ticks(self):
         form = self.form("Staff", ["Badminton", None], "DE", ["D7:E11"], {"D": "Singles", "E": "Doubles"})
-        self.assertEqual(import_workbooks(self.db, "Staff", [form, form]), (1, 1, 0, 0, [])
+        self.assertEqual(import_workbooks(self.db, "Staff", [form, form]), (1, 1, 0, 0, []))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM staff_event_assignments").fetchone()[0], 2)
 
     def test_staff_catalogue_for_women(self):
         form = self.form("Staff", ["Table Tennis Singles", "Table Tennis Doubles"], "DE", category="WOMEN")
-        self.assertEqual(import_workbooks(self.db, "Staff", [form]), (1, 0, 0, 0, [])
+        self.assertEqual(import_workbooks(self.db, "Staff", [form]), (1, 0, 0, 0, []))
         self.assertEqual(self.db.execute("SELECT gender FROM staff_members").fetchone()[0], "Female")
 
     def test_room_limit_and_export(self):
@@ -101,7 +101,7 @@ class MeetExcelTests(unittest.TestCase):
         book.save(path)
         book.close()
         file = path, read_workbook(path, "Rooms")
-        self.assertEqual(import_workbooks(self.db, "Rooms", [file, file]), (1, 1, 0, 0, [])
+        self.assertEqual(import_workbooks(self.db, "Rooms", [file, file]), (1, 1, 0, 0, []))
         self.assertEqual(self.db.execute("SELECT capacity FROM accommodation_rooms").fetchone()[0], 40)
         self.assertFalse(self.db.execute("SELECT * FROM room_allocations").fetchall())
         write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "Male", "", "Chess", "PENDING"]])
