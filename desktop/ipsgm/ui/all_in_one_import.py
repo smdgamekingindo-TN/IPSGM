@@ -966,17 +966,8 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
             if canonical_names:
                 add(alias, canonical_names)
 
-        # Some existing IPSGM databases store a racket sport under one generic
-        # event name, while the printed entry form separates Singles and Doubles.
-        # Prefer exact Singles/Doubles events above; use the generic event only
-        # when that specific variant is not configured.
-        for sport in ("badminton", "table tennis"):
-            generic_events = catalogue.get(normalize(sport), [])
-            if generic_events:
-                for variant in ("singles", "doubles"):
-                    label = f"{sport} {variant}"
-                    if normalize(label) not in catalogue:
-                        add(label, generic_events)
+        # Never map a Singles/Doubles column to a generic sport event.
+        # Missing official variants stay unmatched for explicit review.
 
         if dataset_type == "staff":
             # Older staff workbooks used one combined racket-sport column.
@@ -1013,13 +1004,13 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 if normalized_header in {"tabletennissingles", "tabletennisdoubles"} and index > 0:
                     # In the supplied legacy Games form, the printed Table Tennis
                     # headings are in L/N while the tick cells are in K/M.
-                    event_indexes[index - 1] = event_names
+                    event_indexes.setdefault(index - 1, event_names)
                 if normalized_header == "chess":
                     # This APT workbook prints the Chess heading in column O,
                     # but places the participant's selection tick in column P.
                     # Read both positions so the form remains compatible with
                     # templates that put the tick directly under the heading.
-                    event_indexes[index + 1] = event_names
+                    event_indexes.setdefault(index + 1, event_names)
 
         event_categories = {}
         if dataset_type == "students":
@@ -1254,6 +1245,16 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                     f"{result.get('duplicate_in_sheet', 0)} duplicate rows in this sheet, "
                     f"{result.get('invalid', 0)} invalid rows"
                 )
+                pending_events = [
+                    detail for detail in result.get("event_preference_details", [])
+                    if detail.get("status") == "PENDING"
+                ]
+                if pending_events:
+                    summary_lines.extend(
+                        f"  PENDING EVENT · {detail.get('source_event_name')} · "
+                        f"Student ID {detail.get('student_id')}: {detail.get('reason')}"
+                        for detail in pending_events[:30]
+                    )
             else:
                 summary_lines.append(
                     f"{name} [{kind}]: imported {result.get('imported', result.get('inserted', 0))}, "
@@ -1385,4 +1386,12 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 if duplicate.get("reason") == "duplicate_in_workbook"
             ),
             "invalid": validation["summary"]["invalid"],
+            "event_preferences": {
+                "matched": sum(result.get("event_preferences", {}).get("matched", 0) for result in results),
+                "unmatched": sum(result.get("event_preferences", {}).get("unmatched", 0) for result in results),
+            },
+            "event_preference_details": [
+                detail for result in results
+                for detail in result.get("event_preference_details", [])
+            ],
         }
