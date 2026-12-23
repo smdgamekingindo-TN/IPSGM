@@ -49,16 +49,39 @@ class MeetExcelTests(unittest.TestCase):
                                          None, "Table Tennis Doubles", "Chess", "Chess", "100 Meters"],
                              "IKLMQ", ["M13:O13"])
         self.assertEqual(games[1][0][1][0]["games"], ["Badminton Doubles", "Table Tennis Doubles"])
-        self.assertEqual(import_workbooks(self.db, "Students", [games, combined]), (1, 1, 0, 0))
+        self.assertEqual(import_workbooks(self.db, "Students", [games, combined]), (1, 1, 0, 0, []))
         names = {r[0] for r in self.db.execute("""SELECT e.event_name FROM events e
                  JOIN participant_event_preferences p ON p.event_id=e.id""")}
         self.assertEqual(names, {"Badminton Singles", "Badminton Doubles", "Table Tennis Singles",
                                  "Table Tennis Doubles", "100 Metres"})
         self.assertEqual(self.db.execute("SELECT college_code FROM colleges").fetchone()[0], "010")
 
+    def test_table_tennis_singles_and_doubles_remain_distinct(self):
+        form = self.form(
+            "Students",
+            ["Badminton", None, "Table Tennis", None],
+            "FJ",
+            ["D7:E11", "F7:G11"],
+            {"D": "Singles", "E": "Doubles", "F": "Singles", "G": "Doubles"},
+        )
+        self.assertEqual(
+            form[1][0][1]["games"],
+            ["Badminton Doubles", "Table Tennis Doubles"],
+        )
+
+    def test_pending_event_report_identifies_student_and_event(self):
+        form = self.form("Students", ["Unlisted Local Game"], "D")
+        result = import_workbooks(self.db, "Students", [form])
+        self.assertEqual(result[:4], (1, 0, 0, 1))
+        self.assertEqual(len(result[4]), 1)
+        detail = result[4][0]
+        self.assertEqual(detail["participant_name"], "Example Name")
+        self.assertEqual(detail["source_event_name"], "Unlisted Local Game")
+        self.assertIn("no exact active official event", detail["reason"].lower())
+
     def test_athletics(self):
         form = self.form("Students", ["Tripple jump", "ShotPut", "4X100 Relay", "400 Meters."], "DEFG")
-        self.assertEqual(import_workbooks(self.db, "Students", [form]), (1, 0, 0, 0))
+        self.assertEqual(import_workbooks(self.db, "Students", [form]), (1, 0, 0, 0, []))
 
     def test_staff_ticks(self):
         form = self.form("Staff", ["Badminton", None], "DE", ["D7:E11"], {"D": "Singles", "E": "Doubles"})
