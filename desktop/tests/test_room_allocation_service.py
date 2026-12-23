@@ -233,6 +233,14 @@ class RoomAllocationServiceTests(unittest.TestCase):
         )
 
     def test_room_student_capacity_is_shared_across_college_allocations(self):
+        self.add_students(6)
+        for index in range(5):
+            self.student_service.create_student({
+                "college_id": self.college_id,
+                "pin_number": f"26010-CM-{index + 1:03d}",
+                "participant_name": f"Host Student {index + 1}",
+                "gender": "Male", "regular_student": True,
+            })
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="A-101", student_capacity=10
         )
@@ -247,6 +255,14 @@ class RoomAllocationServiceTests(unittest.TestCase):
             )
 
     def test_manual_room_allocation_rejects_a_second_college(self):
+        self.add_students(8)
+        for index in range(5):
+            self.student_service.create_student({
+                "college_id": self.college_id,
+                "pin_number": f"26010-CM-{index + 1:03d}",
+                "participant_name": f"Host Student {index + 1}",
+                "gender": "Male", "regular_student": True,
+            })
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="EX-01", student_capacity=30
         )
@@ -260,7 +276,29 @@ class RoomAllocationServiceTests(unittest.TestCase):
                 competition_level="Regional", allocated_students=5,
             )
 
+    def test_manual_allocation_rejects_college_with_no_active_people(self):
+        room_id = self.service.create_room(
+            host_college_id=self.college_id, room_number="EMPTY-01", student_capacity=20
+        )
+        with self.assertRaisesRegex(ValueError, "no active people"):
+            self.service.allocate_room(
+                room_id=room_id, participant_college_id=self.other_college_id,
+                competition_level="Regional", allocated_students=1,
+            )
+
+    def test_manual_allocation_cannot_exceed_unallocated_roster(self):
+        self.add_students(3)
+        room_id = self.service.create_room(
+            host_college_id=self.college_id, room_number="LIMIT-01", student_capacity=20
+        )
+        with self.assertRaisesRegex(ValueError, "only 3 unallocated active people"):
+            self.service.allocate_room(
+                room_id=room_id, participant_college_id=self.other_college_id,
+                competition_level="Regional", allocated_students=4,
+            )
+
     def test_room_can_be_edited_and_capacity_cannot_drop_below_allocated_students(self):
+        self.add_students(8)
         room_id = self.service.create_room(
             host_college_id=self.college_id, room_number="C-303", student_capacity=12
         )
