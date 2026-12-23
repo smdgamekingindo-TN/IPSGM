@@ -168,9 +168,11 @@ def read_sheet(sheet, kind):
             item.update(participant_name=person, pin_number=re.sub(r"\s+", "", pin).upper(),
                         games=get("games"), sports=get("sports"))
             if detailed:
-                # Preserve source event headings; category is resolved from the
-                # official catalogue, not guessed from the event's display name.
-                item["event_name"] = ", ".join(events[number])
+                # Keep the legacy parser contract while preserving every checked
+                # source heading. The import service resolves the official event
+                # category from the active catalogue, not the display name.
+                item["games"] = events[number]
+                item["sports"] = []
         result.append(item)
     return result
 
