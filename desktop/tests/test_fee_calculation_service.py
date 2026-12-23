@@ -83,6 +83,43 @@ class FeeCalculationServiceTests(unittest.TestCase):
         self.assertEqual(result["institution_contribution"], 5000.0)
         self.assertEqual(result["total_college_dues"], 5900.0)
 
+    def test_pending_students_and_staff_are_excluded_from_fees(self):
+        pending_student_id = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender, date_of_birth,
+                regular_student, industrial_training, industrial_training_in_academic_schedule)
+               VALUES (?, 'PIN-PENDING', 'Pending Student', 'Male', '2007-05-01', 1, 0, 0)""",
+            (self.college_id,),
+        ).lastrowid
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
+        ).fetchone()["id"]
+        self.connection.execute(
+            """INSERT INTO event_assignments
+               (student_id,event_id,competition_level_id,chest_number)
+               VALUES (?,?,?,'010-kbd-pending')""",
+            (pending_student_id, event_id, self.level_id),
+        )
+
+        pending_staff_id = self.staff.create_staff(
+            college_id=self.college_id, full_name="Pending Faculty",
+            staff_category="PARTICIPATING_FACULTY", gender="Male",
+        )
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE event_code='staff-men-table-tennis-singles'"
+        ).fetchone()["id"]
+        self.staff.assign_event(
+            staff_id=pending_staff_id, staff_event_id=staff_event_id,
+            competition_level="Regional",
+        )
+
+        result = self.fees.calculate_college(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        self.assertEqual(result["participant_count"], 1)
+        self.assertEqual(result["faculty_count"], 0)
+        self.assertEqual(result["level_dues"], 400.0)
+
     def test_minimum_institution_contribution_applies(self):
         self.connection.execute(
             "UPDATE colleges SET student_strength=10 WHERE id=?", (self.college_id,)
