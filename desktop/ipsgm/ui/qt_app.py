@@ -60,7 +60,8 @@ class _DashboardLoadWorker(QRunnable):
                     """SELECT DISTINCT a.participant_college_id, r.room_number
                        FROM room_allocations a
                        JOIN accommodation_rooms r ON r.id=a.room_id
-                       WHERE r.is_active=1
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE r.is_active=1 AND cl.code='REGIONAL'
                        ORDER BY a.participant_college_id, r.room_number"""
                 ).fetchall()
                 strength = connection.execute(
@@ -574,9 +575,10 @@ class IPSGMQtApplication(QMainWindow):
 
 
 class _ParticipantLoadWorker(QRunnable):
-    def __init__(self, college_id: int) -> None:
+    def __init__(self, college_id: int, competition_level: str = "REGIONAL") -> None:
         super().__init__()
         self.college_id = college_id
+        self.competition_level = str(competition_level or "REGIONAL").strip().upper()
         self.signals = _WorkerSignals()
 
     def run(self) -> None:
@@ -586,9 +588,10 @@ class _ParticipantLoadWorker(QRunnable):
                     """SELECT DISTINCT r.room_number
                        FROM room_allocations a
                        JOIN accommodation_rooms r ON r.id=a.room_id
-                       WHERE a.participant_college_id=? AND r.is_active=1
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.participant_college_id=? AND r.is_active=1 AND cl.code=?
                        ORDER BY r.room_number""",
-                    (self.college_id,),
+                    (self.college_id, self.competition_level),
                 ).fetchall()
                 room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
                 students = connection.execute(
@@ -675,7 +678,7 @@ class CollegeParticipantsDialog(QDialog):
     """Searchable combined student and participating-faculty roster."""
 
     HEADERS = (
-        "PIN / CFMS ID", "Name", "Gender", "Room Numbers", "Regional Payment", "State Payment",
+        "PIN / CFMS ID", "Name", "Gender", "Assigned Room(s)", "Regional Payment", "State Payment",
     )
 
     def __init__(self, parent: QWidget, college_id: int, college_label: str) -> None:
@@ -694,10 +697,15 @@ class CollegeParticipantsDialog(QDialog):
         layout.addWidget(heading)
         toolbar = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search ID, name, gender, room or payment…")
+        self.search.setPlaceholderText("Search ID, name, gender, assigned room or payment…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
         toolbar.addWidget(self.search, 1)
+        self.level_filter = Dropdown()
+        self.level_filter.addItems(["Regional", "State"])
+        self.level_filter.currentIndexChanged.connect(self._load_participants)
+        toolbar.addWidget(QLabel("Room level"))
+        toolbar.addWidget(self.level_filter)
         self.export_button = QPushButton("Export Excel")
         self.export_button.clicked.connect(self.export_excel)
         toolbar.addWidget(self.export_button)
@@ -717,7 +725,13 @@ class CollegeParticipantsDialog(QDialog):
         self.status_label = QLabel("Loading data from the existing IPSGM database…")
         layout.addWidget(self.status_label)
 
-        worker = _ParticipantLoadWorker(college_id)
+        self._load_participants()
+
+    def _load_participants(self, *_args) -> None:
+        self.status_label.setText(f"Loading {self.level_filter.currentText()} participant data…")
+        worker = _ParticipantLoadWorker(
+            self.college_id, self.level_filter.currentText().upper()
+        )
         worker.signals.finished.connect(self._on_loaded)
         worker.signals.failed.connect(self._on_failed)
         self._worker = worker
