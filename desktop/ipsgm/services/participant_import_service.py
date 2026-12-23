@@ -104,35 +104,31 @@ class ParticipantImportService:
     def _normalize_event_label(value: str) -> str:
         return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
-    def _match_event(self, label: str, gender: str | None):
-        # The workbook column is authoritative: Sports choices can only match
-        # athletics events, and Games choices can only match games events.
-        category_match = re.match(r"^(sports|games)\s*:\s*", label, flags=re.IGNORECASE)
-        event_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
-        sport_type = (
-            "athletics" if category_match and category_match.group(1).casefold() == "sports"
-            else "games" if category_match else None
-        )
+    def _normalized_alias(self, label: str) -> str:
+        event_label = re.sub(r"^(sports|games)\\s*:\\s*", "", label, flags=re.IGNORECASE).strip()
         alias_key = self._normalize_event_label(event_label)
         aliases = {
             self._normalize_event_label(key): value
             for key, value in self.EVENT_ALIASES.items()
         }
-        alias = aliases.get(alias_key, event_label)
-        normalized = self._normalize_event_label(alias)
+        return self._normalize_event_label(aliases.get(alias_key, event_label))
+
+    @staticmethod
+    def _canonical_gender(gender: str | None):
         gender_key = str(gender or "").strip().casefold()
-        gender = {
+        return {
             "m": "Male", "male": "Male", "boy": "Male", "boys": "Male",
             "f": "Female", "female": "Female", "girl": "Female", "girls": "Female",
         }.get(gender_key, gender)
-        query = """SELECT id, event_name, event_code, chest_short_code
-                   FROM events WHERE gender_category=? AND is_active=1"""
-        params: list[Any] = [gender]
-        if sport_type:
-            query += " AND lower(sport_type)=?"
-            params.append(sport_type)
-        rows = self.connection.execute(query, params).fetchall()
-        matches = [
+
+    def _matching_event_rows(self, label: str):
+        normalized = self._normalized_alias(label)
+        rows = self.connection.execute(
+            """SELECT id, event_name, event_code, chest_short_code,
+                      gender_category, sport_type
+               FROM events WHERE is_active=1"""
+        ).fetchall()
+        return [
             row for row in rows
             if normalized in {
                 self._normalize_event_label(row["event_name"]),
@@ -140,7 +136,39 @@ class ParticipantImportService:
                 self._normalize_event_label(row["chest_short_code"] or ""),
             }
         ]
+
+    def _match_event(self, label: str, gender: str | None):
+        expected_gender = self._canonical_gender(gender)
+        matches = [
+            row for row in self._matching_event_rows(label)
+            if row["gender_category"] == expected_gender
+        ]
         return matches[0] if len(matches) == 1 else None
+
+    def _event_match_reason(self, label: str, gender: str | None) -> str:
+        expected_gender = self._canonical_gender(gender)
+        matches = self._matching_event_rows(label)
+        if not matches:
+            return (
+                f"'{label}' does not match any active official event name, code, "
+                "or chest code. Check the Excel heading and Events setup."
+            )
+        same_gender = [row for row in matches if row["gender_category"] == expected_gender]
+        if len(same_gender) > 1:
+            options = ", ".join(
+                f"{row['event_name']} ({row['sport_type']})" for row in same_gender
+            )
+            return f"'{label}' matches multiple active official events for {expected_gender}: {options}."
+        if not same_gender:
+            available = ", ".join(sorted({str(row["gender_category"]) for row in matches}))
+            return (
+                f"'{label}' exists in active events, but only for {available}; "
+                f"the participant is {expected_gender or 'unspecified'}."
+            )
+        return (
+            f"'{label}' matched an active event but is ambiguous. "
+            "Check duplicate event names or codes in Events setup."
+        )
 
     def import_records(
         self,
@@ -338,10 +366,7 @@ class ParticipantImportService:
                         ),
                         "event_name": str(matched["event_name"]) if matched else None,
                         "status": "MATCHED" if matched else "PENDING",
-                        "reason": "" if matched else (
-                            f"No exact active official event matched '{label}' "
-                            f"for gender '{gender or 'unspecified'}'."
-                        ),
+                        "reason": "" if matched else self._event_match_reason(label, gender),
                     })
             self.connection.execute("RELEASE SAVEPOINT participant_import")
         except Exception:
