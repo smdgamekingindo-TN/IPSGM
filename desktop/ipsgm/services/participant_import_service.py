@@ -32,6 +32,10 @@ class ParticipantImportService:
         "tabletennis": "table tennis singles", "badminton": "badminton singles",
         "tt singles": "table tennis singles",
         "tt doubles": "table tennis doubles",
+        "table tennis singles": "table tennis singles",
+        "table tennis doubles": "table tennis doubles",
+        "badminton singles": "badminton singles",
+        "badminton doubles": "badminton doubles",
         "badminton (singles)": "badminton singles",
         "badminton (doubles)": "badminton doubles",
         "100 meters": "100 metres", "100 meter": "100 metres",
@@ -159,6 +163,7 @@ class ParticipantImportService:
         duplicates = []
         inserted_ids = []
         preference_counts = {"matched": 0, "unmatched": 0}
+        preference_details: list[dict[str, Any]] = []
         total = len(records) + invalid_count
         self.connection.execute("SAVEPOINT participant_import")
         try:
@@ -320,6 +325,16 @@ class ParticipantImportService:
                             (student_id, batch_id, label, values[0], values[1]),
                         )
                     preference_counts["matched" if matched else "unmatched"] += 1
+                    preference_details.append({
+                        "student_id": int(student_id),
+                        "source_event_name": label,
+                        "event_name": str(matched["event_name"]) if matched else None,
+                        "status": "MATCHED" if matched else "PENDING",
+                        "reason": "" if matched else (
+                            f"No exact active official event matched '{label}' "
+                            f"for gender '{gender or 'unspecified'}'."
+                        ),
+                    })
             self.connection.execute("RELEASE SAVEPOINT participant_import")
         except Exception:
             self.connection.execute("ROLLBACK TO SAVEPOINT participant_import")
@@ -334,6 +349,7 @@ class ParticipantImportService:
             "duplicates": duplicates,
             "invalid": invalid_count,
             "event_preferences": preference_counts,
+            "event_preference_details": preference_details,
         }
 
     def list_batches(self, college_id: int | None = None):
