@@ -39,6 +39,26 @@ class MeetExcelTests(unittest.TestCase):
         book.close()
         return path, read_workbook(path, kind)
 
+    def test_test_sample_and_demo_rows_are_skipped(self):
+        book = Workbook()
+        sheet = book.active
+        sheet["A4"] = "GAMES DETAILED ENTRY FORM (BOYS)"
+        sheet["A5"] = "NAME OF THE POLYTECHNIC & CODE: Example, 010"
+        for col, value in enumerate(["Sl.No", "NAME OF THE PARTICIPANT", "PIN", "Kabaddi"], 1):
+            sheet.cell(7, col, value)
+        sheet.append([])
+        sheet["A13"], sheet["B13"], sheet["C13"] = 1, "Valid Student", "24010-CM-001"
+        sheet["A14"], sheet["B14"], sheet["C14"] = 2, "M.Y. S Mani Test", "24010-EC-123"
+        sheet["A15"], sheet["B15"], sheet["C15"] = 3, "Demo Student", "24010-EC-124"
+        sheet["A16"], sheet["B16"], sheet["C16"] = 4, "Sample Student", "24010-EC-125"
+        path = self.root / "test-rows.xlsx"
+        book.save(path)
+        book.close()
+
+        records = read_workbook(path, "Students")[0][1]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["participant_name"], "Valid Student")
+
     def test_games_and_combined_entry_for_same_pin(self):
         games = self.form("Students", ["Volleyball", "Kho Kho", "Kabaddi", "Ball Badminton",
                                       "Badminton", None, None, "Table Tennis", None, None, "Chess"],
