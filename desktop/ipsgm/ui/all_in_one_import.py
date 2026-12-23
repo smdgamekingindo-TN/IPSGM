@@ -1252,7 +1252,7 @@ class AllInOneWorkbookWindow(ctk.CTkToplevel):
                 if pending_events:
                     summary_lines.extend(
                         f"  PENDING EVENT · {detail.get('source_event_name')} · "
-                        f"Student ID {detail.get('student_id')}: {detail.get('reason')}"
+                        f"{detail.get('participant_name')} ({detail.get('pin_number')}): {detail.get('reason')}"
                         for detail in pending_events[:30]
                     )
             else:
