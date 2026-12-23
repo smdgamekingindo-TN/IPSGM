@@ -69,6 +69,18 @@ class MeetExcelTests(unittest.TestCase):
             ["Table Tennis Singles", "Table Tennis Doubles"],
         )
 
+    def test_blank_spacer_column_does_not_inherit_previous_sport(self):
+        form = self.form(
+            "Students",
+            ["Badminton", None, "Table Tennis", None],
+            "FG",
+            sub={"D": "Singles", "F": "Singles", "G": "Doubles"},
+        )
+        self.assertEqual(
+            form[1][0][1]["games"],
+            ["Table Tennis Singles", "Table Tennis Doubles"],
+        )
+
     def test_pending_event_report_identifies_student_and_event(self):
         form = self.form("Students", ["Unlisted Local Game"], "D")
         result = import_workbooks(self.db, "Students", [form])
