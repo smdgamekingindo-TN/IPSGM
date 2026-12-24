@@ -3,7 +3,10 @@ from collections import defaultdict
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSignalBlocker
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
+    QMessageBox, QPushButton,
+)
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
@@ -19,16 +22,60 @@ def add_excel_actions(parent, layout, kind):
         layout.addWidget(button)
 
 
+def import_options(parent, kind):
+    """Collect the legacy gender and meet-level choices for participant imports."""
+    if kind not in {"Students", "Staff"}:
+        return None
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(f"{kind} import options")
+    dialog.setModal(True)
+    form = QFormLayout(dialog)
+
+    gender = QComboBox(dialog)
+    gender.addItems(["Boys", "Girls"] if kind == "Students" else ["Men", "Women"])
+    level = QComboBox(dialog)
+    level.addItems(["Regional", "State"])
+    form.addRow("Gender", gender)
+    form.addRow("Meet Level", level)
+
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+        parent=dialog,
+    )
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+    return gender.currentText(), level.currentText()
+
+
 def import_excel(parent, kind):
+    options = import_options(parent, kind)
+    if kind in {"Students", "Staff"} and options is None:
+        return
     paths, _ = QFileDialog.getOpenFileNames(parent, f"Import {kind}", "", "Excel workbooks (*.xlsx *.xlsm)")
     if not paths:
         return
     try:
         files = [(path, read_workbook(path, kind)) for path in paths]
+        if options:
+            selected_gender, selected_level = options
+            gender_value = "Male" if selected_gender in {"Boys", "Men"} else "Female"
+            for _, sheets in files:
+                for _, rows in sheets:
+                    for row in rows:
+                        row["gender"] = gender_value
+                        if kind == "Staff":
+                            row["games"], row["state"] = (
+                                (row.get("games", ""), "") if selected_level == "Regional"
+                                else ("", row.get("games", ""))
+                            )
         count = sum(len(rows) for _, sheets in files for _, rows in sheets)
         note = {
-            "Students": "Matching PINs and names keep their existing records and gain any new events.",
-            "Staff": "Existing staff are skipped. Games are regional unless listed under State Games.",
+            "Students": f"Gender: {selected_gender}. Meet level: {selected_level}. Matching PINs and names keep their existing records and gain any new events.",
+            "Staff": f"Gender: {selected_gender}. Meet level: {selected_level}. Existing staff are skipped.",
             "Rooms": "Existing room numbers and bed assignments stay unchanged.",
         }[kind]
         if QMessageBox.question(parent, f"Import {kind}", f"Import {count} rows from {len(files)} workbook(s)?\n\n{note}") != QMessageBox.Yes:
