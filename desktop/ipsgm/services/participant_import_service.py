@@ -155,7 +155,6 @@ class ParticipantImportService:
         # alone is deferred and would allow two importers to pass the same lookup.
         batch_id = str(uuid.uuid4())
         pending_students = []
-        duplicate_choices = []
         duplicates = []
         inserted_ids = []
         preference_counts = {"matched": 0, "unmatched": 0}
@@ -199,13 +198,18 @@ class ParticipantImportService:
 
                 existing = self.students.find_by_pin(college_id, pin)
                 if existing is not None:
+                    same_name = " ".join(str(existing["participant_name"] or "").split()).casefold() == name.casefold()
+                    existing_gender = str(existing["gender"] or "").strip().casefold()
+                    incoming_gender = str(record.get("gender") or "").strip().casefold()
+                    same_gender = not existing_gender or not incoming_gender or existing_gender == incoming_gender
                     duplicates.append({
                         "row": index,
                         "pin_number": pin,
                         "student_id": existing["id"],
-                        "reason": "already_registered",
+                        "reason": "already_registered" if same_name and same_gender else "identity_conflict",
                     })
-                    duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
+                    # A duplicate row may never mutate event choices on an
+                    # already-registered participant, even when its identity matches.
                     continue
 
                 payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
@@ -243,7 +247,8 @@ class ParticipantImportService:
                 (batch_id, college_id, source_file, source_sheet, status, total,
                  len(pending_students), len(duplicates), invalid_count),
             )
-            for student_id, labels, gender in inserted_ids + duplicate_choices:
+            event_preference_details = []
+            for student_id, labels, gender in inserted_ids:
                 # Re-importing a workbook after an event-matching update must
                 # also repair old combined Singles/Doubles choices that were
                 # previously stored as one unmatched preference.
@@ -294,6 +299,16 @@ class ParticipantImportService:
                             (student_id, batch_id, label, values[0], values[1]),
                         )
                     preference_counts["matched" if matched else "unmatched"] += 1
+                    if not matched:
+                        event_preference_details.append({
+                            "student_id": student_id,
+                            "status": "PENDING",
+                            "source_event_name": label,
+                            "reason": (
+                                f"No exact active official event matches '{label}' "
+                                f"for {gender or 'unspecified'} participants."
+                            ),
+                        })
             self.connection.execute("RELEASE SAVEPOINT participant_import")
         except Exception:
             self.connection.execute("ROLLBACK TO SAVEPOINT participant_import")
@@ -308,6 +323,7 @@ class ParticipantImportService:
             "duplicates": duplicates,
             "invalid": invalid_count,
             "event_preferences": preference_counts,
+            "event_preference_details": event_preference_details,
         }
 
     def list_batches(self, college_id: int | None = None):
