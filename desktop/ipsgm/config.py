@@ -27,3 +27,4 @@ def get_log_dir() -> Path:
     path = get_data_dir() / "logs"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
