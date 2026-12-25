@@ -151,7 +151,7 @@ class ParticipantWorkbookParser:
         except zipfile.BadZipFile as exc:
             raise ValueError("Could not open this workbook. It may be damaged or password-protected.") from exc
         try:
-            workbook = load_workbook(source, read_only=True, data_only=True)
+            workbook = load_workbook(source, read_only=False, data_only=True)
         except Exception as exc:
             raise ValueError(
                 "Could not read this workbook. It may be damaged, encrypted, or not a valid Excel file."
@@ -190,8 +190,30 @@ class ParticipantWorkbookParser:
                 source_rows = self._read_source_rows(ws, header_row)
                 source_columns = [{"index": index, "header": header} for index, header in enumerate(headers)]
                 records = self._read_records_from_rows(source_rows, matches, source_columns)
+                workbook_rows = list(ws.values)
+                form_title = next(
+                    (
+                        str(value).strip()
+                        for row in workbook_rows[:30]
+                        for value in row
+                        if value is not None and "DETAILED ENTRY FORM" in str(value).upper()
+                    ),
+                    "",
+                )
+                event_columns = []
+                if form_title:
+                    # Reuse the meet form's merged-header reconstruction so
+                    # Badminton/Table Tennis Singles and Doubles remain distinct.
+                    from ipsgm.services.meet_excel import form_events
+                    event_map = form_events(ws, workbook_rows, header_row - 1)
+                    event_columns = [
+                        {"index": index, "header": label}
+                        for index, label in event_map.items()
+                    ]
                 sheets.append({
                     "sheet": ws.title,
+                    "form_title": form_title,
+                    "event_columns": event_columns,
                     "status": "candidate" if score >= 2 else "review",
                     "header_row": header_row,
                     "header_score": score,
