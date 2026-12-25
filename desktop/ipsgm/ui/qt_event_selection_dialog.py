@@ -124,6 +124,7 @@ class QtEventSelectionDialog(QDialog):
             matching = [row for row in self.events if str(row.get("sport_type", "")).casefold() == wanted]
         self.event.blockSignals(True)
         self.event.clear()
+        self.event.addItem("All", None)
         for row in matching:
             gender = row.get("gender_category") or ""
             label = f'{row["event_name"]} · {gender}' if gender else str(row["event_name"])
@@ -146,14 +147,18 @@ class QtEventSelectionDialog(QDialog):
         self.table.setColumnHidden(0, not is_sports)
 
         event_id = self.event.currentData()
-        if event_id is None:
+        if self.event.count() <= 1:
             self.table.setRowCount(0)
             self.summary.setText("No events available for the selected inputs.")
             return
         college_id = self.college.currentData()
 
         if is_staff:
-            params: list[object] = [int(event_id)]
+            params: list[object] = []
+            event_clause = ""
+            if event_id is not None:
+                event_clause = " AND a.staff_event_id = ?"
+                params.append(int(event_id))
             college_clause = ""
             if college_id is not None:
                 college_clause = " AND s.college_id = ?"
@@ -165,7 +170,7 @@ class QtEventSelectionDialog(QDialog):
                         FROM staff_event_assignments a
                         JOIN staff_members s ON s.id = a.staff_id
                         JOIN colleges c ON c.id = s.college_id
-                        WHERE s.is_active = 1 AND a.staff_event_id = ?{college_clause}
+                        WHERE s.is_active = 1{event_clause}{college_clause}
                         ORDER BY c.college_code, s.full_name COLLATE NOCASE""",
                     params,
                 ).fetchall()
@@ -181,7 +186,11 @@ class QtEventSelectionDialog(QDialog):
             ]
         else:
             sport_type = "athletics" if is_sports else "games"
-            params = [int(event_id), sport_type]
+            params = [sport_type]
+            event_clause = ""
+            if event_id is not None:
+                event_clause = " AND e.id = ?"
+                params.append(int(event_id))
             college_clause = ""
             if college_id is not None:
                 college_clause = " AND s.college_id = ?"
@@ -195,7 +204,7 @@ class QtEventSelectionDialog(QDialog):
                         JOIN colleges c ON c.id = s.college_id
                         JOIN events e ON e.id = a.event_id
                         WHERE a.is_active = 1 AND s.is_active = 1
-                          AND e.id = ? AND lower(e.sport_type) = ?{college_clause}
+                          AND lower(e.sport_type) = ?{event_clause}{college_clause}
                         ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                     params,
                 ).fetchall()
@@ -207,7 +216,7 @@ class QtEventSelectionDialog(QDialog):
                         JOIN colleges c ON c.id = s.college_id
                         JOIN events e ON e.id = p.event_id
                         WHERE s.is_active = 1
-                          AND e.id = ? AND lower(e.sport_type) = ?{college_clause}
+                          AND lower(e.sport_type) = ?{event_clause}{college_clause}
                         ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                     params,
                 ).fetchall()

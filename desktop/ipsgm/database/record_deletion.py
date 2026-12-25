@@ -139,6 +139,14 @@ def delete_record_tree(
     try:
         for row in rows:
             remove(table_name, identity(table_name, row))
+        # Person payments use a marker in notes instead of a foreign key;
+        # delete them so reused SQLite row IDs never inherit old payments.
+        marker_prefix = {"students": "STUDENT", "staff_members": "STAFF"}.get(table_name)
+        if marker_prefix and "payment_records" in quoted_tables:
+            connection.execute(
+                "DELETE FROM payment_records WHERE notes LIKE ?",
+                (f"PERSON_PAYMENT|{marker_prefix}|{int(record_id)}|%",),
+            )
         connection.execute("RELEASE SAVEPOINT delete_record_tree")
         return True
     except Exception:

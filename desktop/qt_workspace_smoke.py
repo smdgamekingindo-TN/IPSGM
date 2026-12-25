@@ -172,9 +172,13 @@ def main() -> None:
         assert event_selection.event_type_wrap.isHidden()
         assert event_selection.table.isColumnHidden(0)
         assert event_selection.table.horizontalHeaderItem(1).text() == "CFMS ID"
-        event_selection.event.setCurrentIndex(event_selection.event.findData(staff_event_id))
+        event_selection.event.setCurrentText("All")
         assert event_selection.table.rowCount() == 1, errors
         assert event_selection.table.item(0, 1).text() == "CFMS123"
+        event_selection.participant_type.setCurrentText("Students")
+        event_selection.event_type.setCurrentText("Sports")
+        event_selection.event.setCurrentText("All")
+        assert event_selection.table.rowCount() == 4, errors
         event_selection.close()
         # Room allocation provisions the configured host college through the existing service.
         dialogs = [

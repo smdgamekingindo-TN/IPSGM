@@ -58,7 +58,7 @@ class QtDatabaseBackupDialog(QDialog):
         restore_row = QHBoxLayout()
         restore_row.addWidget(QLabel("Replace active DB from a backup file."))
         restore_row.addStretch(1)
-        restore = QPushButton("Choose Backup & Restore…")
+        restore = QPushButton("Restore from file")
         restore.setObjectName("dangerButton")
         restore.clicked.connect(self.restore_backup)
         restore_row.addWidget(restore)

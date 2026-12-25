@@ -147,7 +147,7 @@ class ChestNumberAllocatorDialog(QDialog):
         actions = QHBoxLayout()
         self.status = QLabel()
         actions.addWidget(self.status, 1)
-        self.select_ready = QPushButton("Select all ready")
+        self.select_ready = QPushButton("Select all")
         self.select_ready.clicked.connect(self.select_all_eligible)
         actions.addWidget(self.select_ready)
         self.allocate = QPushButton()

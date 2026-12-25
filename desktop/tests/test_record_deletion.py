@@ -69,6 +69,31 @@ class RecordDeletionTests(unittest.TestCase):
     def test_returns_false_for_missing_record(self):
         self.assertFalse(delete_record_tree(self.connection, "students", "id", 999))
 
+    def test_deletes_matching_student_payment_markers_only(self):
+        self.connection.executescript(
+            """
+            CREATE TABLE payment_records (id INTEGER PRIMARY KEY, notes TEXT);
+            INSERT INTO payment_records (notes) VALUES
+                ('PERSON_PAYMENT|STUDENT|1|REGIONAL'),
+                ('PERSON_PAYMENT|STUDENT|1|STATE'),
+                ('PERSON_PAYMENT|STUDENT|10|REGIONAL'),
+                ('PERSON_PAYMENT|STUDENT|2|REGIONAL'),
+                ('PERSON_PAYMENT|STAFF|1|REGIONAL');
+            """
+        )
+        self.assertTrue(delete_record_tree(self.connection, "students", "id", 1))
+        remaining = {
+            row["notes"] for row in self.connection.execute("SELECT notes FROM payment_records")
+        }
+        self.assertEqual(
+            remaining,
+            {
+                "PERSON_PAYMENT|STUDENT|10|REGIONAL",
+                "PERSON_PAYMENT|STUDENT|2|REGIONAL",
+                "PERSON_PAYMENT|STAFF|1|REGIONAL",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

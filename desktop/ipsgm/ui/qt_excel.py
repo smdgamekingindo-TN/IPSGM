@@ -51,6 +51,92 @@ def import_options(parent, kind):
     return gender.currentText(), level.currentText()
 
 
+def _resolve_name_conflict(parent, pin, existing_name, incoming_name):
+    """Ask the operator which student name to keep when a PIN already exists."""
+    dialog = QMessageBox(parent)
+    dialog.setIcon(QMessageBox.Icon.Question)
+    dialog.setWindowTitle("Name mismatch for existing PIN")
+    dialog.setText(
+        f"PIN {pin} already exists with a different name.\n"
+        "Which name should be kept? Events from this file will be added to that student."
+    )
+    keep_btn = dialog.addButton(f"Keep: {existing_name}", QMessageBox.ButtonRole.AcceptRole)
+    use_btn = dialog.addButton(f"Use: {incoming_name}", QMessageBox.ButtonRole.ActionRole)
+    dialog.addButton("Skip", QMessageBox.ButtonRole.RejectRole)
+    dialog.setDefaultButton(keep_btn)
+    dialog.exec()
+    clicked = dialog.clickedButton()
+    if clicked == keep_btn:
+        return "keep"
+    if clicked == use_btn:
+        return "use"
+    return "skip"
+
+
+def _resolve_student_name_conflicts(parent, db, files):
+    """Prompt on same-PIN name differences so events are merged instead of skipped."""
+    colleges = {
+        str(r["college_code"]).upper(): int(r["id"])
+        for r in db.execute("SELECT id, college_code FROM colleges WHERE is_active=1")
+    }
+    known = {}
+    visited = []
+    for _, sheets in files:
+        for _, rows in sheets:
+            for row in rows:
+                code = str(row.get("college_code") or "").strip().upper()
+                pin = str(row.get("pin_number") or "").strip().upper()
+                incoming_name = " ".join(str(row.get("participant_name") or "").split())
+                if not code or not pin or not incoming_name:
+                    continue
+                if (code, pin) in known:
+                    existing_id, existing_name, existing_gender = known[(code, pin)]
+                else:
+                    cid = colleges.get(code)
+                    if cid is None:
+                        known[(code, pin)] = (None, incoming_name, row.get("gender"))
+                        visited.append((code, pin, row))
+                        continue
+                    found = db.execute(
+                        "SELECT id, participant_name, gender FROM students WHERE college_id=? AND pin_number=?",
+                        (cid, pin),
+                    ).fetchone()
+                    if found is None:
+                        known[(code, pin)] = (None, incoming_name, row.get("gender"))
+                        visited.append((code, pin, row))
+                        continue
+                    existing_id = int(found["id"])
+                    existing_name = " ".join(str(found["participant_name"] or "").split())
+                    existing_gender = found["gender"]
+                    known[(code, pin)] = (existing_id, existing_name, existing_gender)
+
+                incoming_gender = str(row.get("gender") or "").strip().casefold()
+                stored_gender = str(existing_gender or "").strip().casefold()
+                if stored_gender and incoming_gender and stored_gender != incoming_gender:
+                    visited.append((code, pin, row))
+                    continue
+                if existing_name.casefold() == incoming_name.casefold():
+                    visited.append((code, pin, row))
+                    continue
+
+                choice = _resolve_name_conflict(parent, pin, existing_name, incoming_name)
+                if choice == "keep":
+                    row["participant_name"] = existing_name
+                elif choice == "use":
+                    if existing_id is not None:
+                        db.execute(
+                            "UPDATE students SET participant_name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                            (incoming_name, existing_id),
+                        )
+                    known[(code, pin)] = (existing_id, incoming_name, existing_gender)
+                    visited.append((code, pin, row))
+                    for prev_code, prev_pin, prev_row in visited:
+                        if prev_code == code and prev_pin == pin:
+                            prev_row["participant_name"] = incoming_name
+                    continue
+                visited.append((code, pin, row))
+
+
 def import_excel(parent, kind):
     options = import_options(parent, kind)
     if kind in {"Students", "Staff"} and options is None:
@@ -81,6 +167,8 @@ def import_excel(parent, kind):
         if QMessageBox.question(parent, f"Import {kind}", f"Import {count} rows from {len(files)} workbook(s)?\n\n{note}") != QMessageBox.Yes:
             return
         with get_connection() as db:
+            if kind == "Students":
+                _resolve_student_name_conflicts(parent, db, files)
             added, skipped, conflicts, unmatched, pending_details = import_workbooks(db, kind, files)
     except Exception as exc:
         QMessageBox.warning(parent, "Import cancelled", f"No records were saved.\n\n{exc}")

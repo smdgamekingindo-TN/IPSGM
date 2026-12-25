@@ -158,7 +158,7 @@ class IPSGMQtApplication(QMainWindow):
                 ("Fee calculator", "calculator", self.open_money_calculator),
             )),
             ("SYSTEM", (
-                ("Backup & restore", "backup", self.open_database_backup),
+                ("Database", "backup", self.open_database_backup),
                 ("Settings", "settings", self.open_settings),
             )),
         ):
@@ -1480,12 +1480,6 @@ class StudentManagementDialog(QDialog):
         if not ids:
             QMessageBox.warning(self, "Select students", "Select one or more students first.")
             return
-        if QMessageBox.question(
-            self, "Confirm approval", f"Approve {len(ids)} selected student(s)?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        ) != QMessageBox.StandardButton.Yes:
-            return
         approved, blocked = 0, []
         try:
             with get_connection() as connection:
@@ -1512,13 +1506,6 @@ class StudentManagementDialog(QDialog):
         ids = self._selected_ids()
         if not ids:
             QMessageBox.warning(self, "Select students", "Select one or more students first.")
-            return
-        if QMessageBox.question(
-            self, "Confirm rejection",
-            f"Reject {len(ids)} selected student(s), including approved records?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Cancel,
-        ) != QMessageBox.StandardButton.Yes:
             return
         try:
             with get_connection() as connection:
