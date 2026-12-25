@@ -259,6 +259,26 @@ def import_workbooks(db, kind, files):
                     else:
                         skipped += 1
                 else:
+                    if kind == "Students":
+                        # The detailed entry form mixes Games and Athletics
+                        # columns. Classify each selected event from the
+                        # official catalogue rather than trusting the heading.
+                        selected = ParticipantImportService._event_labels(
+                            [*ParticipantImportService._event_labels(row.get("sports")),
+                             *ParticipantImportService._event_labels(row.get("games"))]
+                        )
+                        sports, games = [], []
+                        for label in selected:
+                            matched = students._match_event(label, row.get("gender"))
+                            event_type = ""
+                            if matched:
+                                event_row = db.execute(
+                                    "SELECT sport_type FROM events WHERE id=?",
+                                    (matched["id"],),
+                                ).fetchone()
+                                event_type = str(event_row["sport_type"] or "").casefold() if event_row else ""
+                            (sports if event_type == "athletics" else games).append(label)
+                        row["sports"], row["games"] = sports, games
                     groups[college_id(db, row)].append(row)
             for cid, group in groups.items():
                 report = students.import_records(college_id=cid, source_file=Path(path).name,

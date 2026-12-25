@@ -151,7 +151,7 @@ class ParticipantWorkbookParser:
         except zipfile.BadZipFile as exc:
             raise ValueError("Could not open this workbook. It may be damaged or password-protected.") from exc
         try:
-            workbook = load_workbook(source, read_only=True, data_only=True)
+            workbook = load_workbook(source, read_only=False, data_only=True)
         except Exception as exc:
             raise ValueError(
                 "Could not read this workbook. It may be damaged, encrypted, or not a valid Excel file."
@@ -189,18 +189,36 @@ class ParticipantWorkbookParser:
                 matches = self.suggest_mappings(headers)
                 source_rows = self._read_source_rows(ws, header_row)
                 source_columns = [{"index": index, "header": header} for index, header in enumerate(headers)]
-                event_columns = self._read_event_columns(headers, source_rows)
-                form_title = self._read_form_title(ws, header_row)
                 records = self._read_records_from_rows(source_rows, matches, source_columns)
+                workbook_rows = list(ws.values)
+                form_title = next(
+                    (
+                        str(value).strip()
+                        for row in workbook_rows[:30]
+                        for value in row
+                        if value is not None and "DETAILED ENTRY FORM" in str(value).upper()
+                    ),
+                    "",
+                )
+                event_columns = []
+                if form_title:
+                    # Reuse the meet form's merged-header reconstruction so
+                    # Badminton/Table Tennis Singles and Doubles remain distinct.
+                    from ipsgm.services.meet_excel import form_events
+                    event_map = form_events(ws, workbook_rows, header_row - 1)
+                    event_columns = [
+                        {"index": index, "header": label}
+                        for index, label in event_map.items()
+                    ]
                 sheets.append({
                     "sheet": ws.title,
                     "form_title": form_title,
+                    "event_columns": event_columns,
                     "status": "candidate" if score >= 2 else "review",
                     "header_row": header_row,
                     "header_score": score,
                     "columns": headers,
                     "source_columns": source_columns,
-                    "event_columns": event_columns,
                     "source_rows": source_rows,
                     "mappings": [m.__dict__ for m in matches],
                     "unmapped_columns": [h for h in headers if normalize_header(h) and not any(m.source_header == h for m in matches)],
@@ -265,56 +283,6 @@ class ParticipantWorkbookParser:
                 result.append(ColumnMatch(str(header), best_field, round(best_score, 3), method, source_index))
                 used_fields.add(best_field)
         return result
-
-    @staticmethod
-    def _read_form_title(ws, header_row: int) -> str:
-        """Capture the form title above the table header for roster-only forms."""
-        parts = []
-        for row in ws.iter_rows(min_row=1, max_row=max(1, min(header_row - 1, 8)),
-                                max_col=MAX_COLUMNS, values_only=True):
-            for value in row:
-                if isinstance(value, str) and value.strip():
-                    parts.append(" ".join(value.split()))
-        return " ".join(dict.fromkeys(parts))
-
-    @staticmethod
-    def _read_event_columns(headers: list[str], source_rows: list[list[Any]]) -> list[dict[str, Any]]:
-        """Reconstruct event labels from college forms with merged group headers.
-
-        Official Games forms put the sport name in the main header row and
-        Singles/Doubles in a later subheader row. The parser reads values only,
-        so merged blank cells are reconstructed by carrying the nearest event
-        group label to the right for those explicit subheaders.
-        """
-        event_columns = {
-            index: str(header).strip()
-            for index, header in enumerate(headers)
-            if header is not None and str(header).strip()
-        }
-        subheader_row = None
-        for row in source_rows[:8]:
-            tokens = {normalize_header(value) for value in row if value is not None}
-            if tokens & {"single", "singles", "double", "doubles"}:
-                subheader_row = row
-                break
-        if subheader_row is not None:
-            for index, value in enumerate(subheader_row):
-                token = normalize_header(value)
-                if token not in {"single", "singles", "double", "doubles"}:
-                    continue
-                parent = next(
-                    (str(headers[column]).strip()
-                     for column in range(min(index, len(headers) - 1), -1, -1)
-                     if headers[column] is not None and str(headers[column]).strip()),
-                    "",
-                )
-                if parent:
-                    suffix = "Singles" if token in {"single", "singles"} else "Doubles"
-                    event_columns[index] = f"{parent} {suffix}"
-        return [
-            {"index": index, "header": label}
-            for index, label in sorted(event_columns.items())
-        ]
 
     @staticmethod
     def _read_source_rows(ws, header_row: int) -> list[list[Any]]:

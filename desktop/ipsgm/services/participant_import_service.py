@@ -32,10 +32,6 @@ class ParticipantImportService:
         "tabletennis": "table tennis singles", "badminton": "badminton singles",
         "tt singles": "table tennis singles",
         "tt doubles": "table tennis doubles",
-        "table tennis singles": "table tennis singles",
-        "table tennis doubles": "table tennis doubles",
-        "badminton singles": "badminton singles",
-        "badminton doubles": "badminton doubles",
         "badminton (singles)": "badminton singles",
         "badminton (doubles)": "badminton doubles",
         "100 meters": "100 metres", "100 meter": "100 metres",
@@ -104,31 +100,35 @@ class ParticipantImportService:
     def _normalize_event_label(value: str) -> str:
         return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
-    def _normalized_alias(self, label: str) -> str:
+    def _match_event(self, label: str, gender: str | None):
+        # The workbook column is authoritative: Sports choices can only match
+        # athletics events, and Games choices can only match games events.
+        category_match = re.match(r"^(sports|games)\s*:\s*", label, flags=re.IGNORECASE)
         event_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
+        sport_type = (
+            "athletics" if category_match and category_match.group(1).casefold() == "sports"
+            else "games" if category_match else None
+        )
         alias_key = self._normalize_event_label(event_label)
         aliases = {
             self._normalize_event_label(key): value
             for key, value in self.EVENT_ALIASES.items()
         }
-        return self._normalize_event_label(aliases.get(alias_key, event_label))
-
-    @staticmethod
-    def _canonical_gender(gender: str | None):
+        alias = aliases.get(alias_key, event_label)
+        normalized = self._normalize_event_label(alias)
         gender_key = str(gender or "").strip().casefold()
-        return {
+        gender = {
             "m": "Male", "male": "Male", "boy": "Male", "boys": "Male",
             "f": "Female", "female": "Female", "girl": "Female", "girls": "Female",
         }.get(gender_key, gender)
-
-    def _matching_event_rows(self, label: str):
-        normalized = self._normalized_alias(label)
-        rows = self.connection.execute(
-            """SELECT id, event_name, event_code, chest_short_code,
-                      gender_category, sport_type
-               FROM events WHERE is_active=1"""
-        ).fetchall()
-        return [
+        query = """SELECT id, event_name, event_code, chest_short_code
+                   FROM events WHERE gender_category=? AND is_active=1"""
+        params: list[Any] = [gender]
+        if sport_type:
+            query += " AND lower(sport_type)=?"
+            params.append(sport_type)
+        rows = self.connection.execute(query, params).fetchall()
+        matches = [
             row for row in rows
             if normalized in {
                 self._normalize_event_label(row["event_name"]),
@@ -136,40 +136,7 @@ class ParticipantImportService:
                 self._normalize_event_label(row["chest_short_code"] or ""),
             }
         ]
-
-    def _match_event(self, label: str, gender: str | None):
-        expected_gender = self._canonical_gender(gender)
-        matches = [
-            row for row in self._matching_event_rows(label)
-            if row["gender_category"] == expected_gender
-        ]
         return matches[0] if len(matches) == 1 else None
-
-    def _event_match_reason(self, label: str, gender: str | None) -> str:
-        expected_gender = self._canonical_gender(gender)
-        matches = self._matching_event_rows(label)
-        if not matches:
-            return (
-                f"No exact active official event matches '{label}' for "
-                f"{expected_gender or 'unspecified gender'} by event name, code, or chest code. "
-                "Check the Excel heading and Events setup."
-            )
-        same_gender = [row for row in matches if row["gender_category"] == expected_gender]
-        if len(same_gender) > 1:
-            options = ", ".join(
-                f"{row['event_name']} ({row['sport_type']})" for row in same_gender
-            )
-            return f"'{label}' matches multiple active official events for {expected_gender}: {options}."
-        if not same_gender:
-            available = ", ".join(sorted({str(row["gender_category"]) for row in matches}))
-            return (
-                f"'{label}' exists in active events, but only for {available}; "
-                f"the participant is {expected_gender or 'unspecified'}."
-            )
-        return (
-            f"'{label}' matched an active event but is ambiguous. "
-            "Check duplicate event names or codes in Events setup."
-        )
 
     def import_records(
         self,
@@ -188,11 +155,10 @@ class ParticipantImportService:
         # alone is deferred and would allow two importers to pass the same lookup.
         batch_id = str(uuid.uuid4())
         pending_students = []
-        duplicate_choices = []
         duplicates = []
+        duplicate_choices = []
         inserted_ids = []
         preference_counts = {"matched": 0, "unmatched": 0}
-        preference_details: list[dict[str, Any]] = []
         total = len(records) + invalid_count
         self.connection.execute("SAVEPOINT participant_import")
         try:
@@ -233,39 +199,18 @@ class ParticipantImportService:
 
                 existing = self.students.find_by_pin(college_id, pin)
                 if existing is not None:
-                    existing_name = " ".join(str(existing["participant_name"] or "").split()).casefold()
+                    same_name = " ".join(str(existing["participant_name"] or "").split()).casefold() == name.casefold()
                     existing_gender = str(existing["gender"] or "").strip().casefold()
-                    incoming_name = name.casefold()
                     incoming_gender = str(record.get("gender") or "").strip().casefold()
-                    identity_mismatch = (
-                        existing_name != incoming_name
-                        or (
-                            existing_gender and incoming_gender
-                            and existing_gender != incoming_gender
-                        )
-                    )
-                    if identity_mismatch:
-                        # A PIN is the participant's identity key. Never attach
-                        # another person's events to an existing student when a
-                        # workbook reuses that PIN for a different name/gender.
-                        duplicates.append({
-                            "row": index,
-                            "pin_number": pin,
-                            "student_id": int(existing["id"]),
-                            "reason": "identity_conflict",
-                            "existing_name": existing["participant_name"],
-                            "incoming_name": name,
-                            "existing_gender": existing["gender"],
-                            "incoming_gender": record.get("gender"),
-                        })
-                        continue
+                    same_gender = not existing_gender or not incoming_gender or existing_gender == incoming_gender
                     duplicates.append({
                         "row": index,
                         "pin_number": pin,
                         "student_id": existing["id"],
-                        "reason": "already_registered",
+                        "reason": "already_registered" if same_name and same_gender else "identity_conflict",
                     })
-                    duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
+                    if same_name and same_gender:
+                        duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
                     continue
 
                 payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
@@ -303,6 +248,7 @@ class ParticipantImportService:
                 (batch_id, college_id, source_file, source_sheet, status, total,
                  len(pending_students), len(duplicates), invalid_count),
             )
+            event_preference_details = []
             for student_id, labels, gender in inserted_ids + duplicate_choices:
                 # Re-importing a workbook after an event-matching update must
                 # also repair old combined Singles/Doubles choices that were
@@ -328,16 +274,11 @@ class ParticipantImportService:
 
                 for label in labels:
                     matched = self._match_event(label, gender)
-                    stored_label = label
-                    if matched is not None:
-                        bare_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
-                        prefix = "Sports" if str(matched["sport_type"]).casefold() == "athletics" else "Games"
-                        stored_label = f"{prefix}: {bare_label}"
                     existing_preference = self.connection.execute(
                         """SELECT id FROM participant_event_preferences
-                           WHERE student_id=? AND source_event_name IN (?, ?)
+                           WHERE student_id=? AND source_event_name=?
                            ORDER BY id LIMIT 1""",
-                        (student_id, stored_label, label),
+                        (student_id, label),
                     ).fetchone()
                     values = (
                         matched["id"] if matched else None,
@@ -347,33 +288,28 @@ class ParticipantImportService:
                     if existing_preference:
                         self.connection.execute(
                             """UPDATE participant_event_preferences
-                               SET source_event_name=?, event_id=?, match_status=?, import_batch_id=?
+                               SET event_id=?, match_status=?, import_batch_id=?
                                WHERE id=?""",
-                            (stored_label, *values, int(existing_preference["id"])),
+                            (*values, int(existing_preference["id"])),
                         )
                     else:
                         self.connection.execute(
                             """INSERT INTO participant_event_preferences
                                (student_id, import_batch_id, source_event_name, event_id, match_status)
                                VALUES (?, ?, ?, ?, ?)""",
-                            (student_id, batch_id, stored_label, values[0], values[1]),
+                            (student_id, batch_id, label, values[0], values[1]),
                         )
                     preference_counts["matched" if matched else "unmatched"] += 1
-                    student_identity = self.connection.execute(
-                        "SELECT pin_number, participant_name FROM students WHERE id=?",
-                        (int(student_id),),
-                    ).fetchone()
-                    preference_details.append({
-                        "student_id": int(student_id),
-                        "pin_number": str(student_identity["pin_number"]) if student_identity else "",
-                        "participant_name": str(student_identity["participant_name"]) if student_identity else "",
-                        "source_event_name": re.sub(
-                            r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE
-                        ),
-                        "event_name": str(matched["event_name"]) if matched else None,
-                        "status": "MATCHED" if matched else "PENDING",
-                        "reason": "" if matched else self._event_match_reason(label, gender),
-                    })
+                    if not matched:
+                        event_preference_details.append({
+                            "student_id": student_id,
+                            "status": "PENDING",
+                            "source_event_name": label,
+                            "reason": (
+                                f"No exact active official event matches '{label}' "
+                                f"for {gender or 'unspecified'} participants."
+                            ),
+                        })
             self.connection.execute("RELEASE SAVEPOINT participant_import")
         except Exception:
             self.connection.execute("ROLLBACK TO SAVEPOINT participant_import")
@@ -388,7 +324,7 @@ class ParticipantImportService:
             "duplicates": duplicates,
             "invalid": invalid_count,
             "event_preferences": preference_counts,
-            "event_preference_details": preference_details,
+            "event_preference_details": event_preference_details,
         }
 
     def list_batches(self, college_id: int | None = None):
