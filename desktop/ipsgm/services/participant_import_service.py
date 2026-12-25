@@ -156,6 +156,7 @@ class ParticipantImportService:
         batch_id = str(uuid.uuid4())
         pending_students = []
         duplicates = []
+        duplicate_choices = []
         inserted_ids = []
         preference_counts = {"matched": 0, "unmatched": 0}
         total = len(records) + invalid_count
@@ -208,8 +209,8 @@ class ParticipantImportService:
                         "student_id": existing["id"],
                         "reason": "already_registered" if same_name and same_gender else "identity_conflict",
                     })
-                    # A duplicate row may never mutate event choices on an
-                    # already-registered participant, even when its identity matches.
+                    if same_name and same_gender:
+                        duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
                     continue
 
                 payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
@@ -248,7 +249,7 @@ class ParticipantImportService:
                  len(pending_students), len(duplicates), invalid_count),
             )
             event_preference_details = []
-            for student_id, labels, gender in inserted_ids:
+            for student_id, labels, gender in inserted_ids + duplicate_choices:
                 # Re-importing a workbook after an event-matching update must
                 # also repair old combined Singles/Doubles choices that were
                 # previously stored as one unmatched preference.
