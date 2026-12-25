@@ -40,7 +40,6 @@ from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog
 from ipsgm.ui.qt_event_selection_dialog import QtEventSelectionDialog
 from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
-from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
 
 
 class _WorkerSignals(QObject):
@@ -157,7 +156,6 @@ class IPSGMQtApplication(QMainWindow):
             )),
             ("FINANCE", (
                 ("Fee calculator", "calculator", self.open_money_calculator),
-                ("Payments", "card", self.open_payment_management),
             )),
             ("SYSTEM", (
                 ("Backup & restore", "backup", self.open_database_backup),
@@ -453,9 +451,6 @@ class IPSGMQtApplication(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Clear data failed", str(exc))
 
-    def open_payment_management(self) -> None:
-        self._workspace(QtPaymentManagementDialog(self))
-
     def open_database_backup(self) -> None:
         self._workspace(QtDatabaseBackupDialog(self))
 
@@ -494,7 +489,7 @@ class IPSGMQtApplication(QMainWindow):
             records.append(CollegeRow(
                 key, college["college_code"], college["name"], students, staff,
                 data["rooms"].get(key, ""), college["contact_person"] or "",
-                college["district"] or "",
+                college["contact_phone"] or "",
             ))
         self.model.records = records
         self.model.rebuild()
@@ -1368,9 +1363,10 @@ class StudentManagementDialog(QDialog):
             for row in preferences:
                 sid = int(row["student_id"])
                 source = str(row["source_event_name"] or "")
-                bucket = ("sports" if source.casefold().startswith("sports:") else
-                          "games" if source.casefold().startswith("games:") else
-                          "sports" if str(row["sport_type"] or "").casefold() == "athletics" else "games")
+                sport_type = str(row["sport_type"] or "").casefold()
+                bucket = ("sports" if sport_type == "athletics" else
+                          "games" if sport_type == "games" else
+                          "sports" if source.casefold().startswith("sports:") else "games")
                 label = str(row["event_name"] or source.split(":", 1)[-1].strip())
                 target = labels.setdefault(sid, {"sports": [], "games": []})[bucket]
                 if label and label not in target:

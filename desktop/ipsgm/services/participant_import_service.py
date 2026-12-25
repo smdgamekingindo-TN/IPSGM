@@ -328,11 +328,16 @@ class ParticipantImportService:
 
                 for label in labels:
                     matched = self._match_event(label, gender)
+                    stored_label = label
+                    if matched is not None:
+                        bare_label = re.sub(r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE).strip()
+                        prefix = "Sports" if str(matched["sport_type"]).casefold() == "athletics" else "Games"
+                        stored_label = f"{prefix}: {bare_label}"
                     existing_preference = self.connection.execute(
                         """SELECT id FROM participant_event_preferences
-                           WHERE student_id=? AND source_event_name=?
+                           WHERE student_id=? AND source_event_name IN (?, ?)
                            ORDER BY id LIMIT 1""",
-                        (student_id, label),
+                        (student_id, stored_label, label),
                     ).fetchone()
                     values = (
                         matched["id"] if matched else None,
@@ -342,16 +347,16 @@ class ParticipantImportService:
                     if existing_preference:
                         self.connection.execute(
                             """UPDATE participant_event_preferences
-                               SET event_id=?, match_status=?, import_batch_id=?
+                               SET source_event_name=?, event_id=?, match_status=?, import_batch_id=?
                                WHERE id=?""",
-                            (*values, int(existing_preference["id"])),
+                            (stored_label, *values, int(existing_preference["id"])),
                         )
                     else:
                         self.connection.execute(
                             """INSERT INTO participant_event_preferences
                                (student_id, import_batch_id, source_event_name, event_id, match_status)
                                VALUES (?, ?, ?, ?, ?)""",
-                            (student_id, batch_id, label, values[0], values[1]),
+                            (student_id, batch_id, stored_label, values[0], values[1]),
                         )
                     preference_counts["matched" if matched else "unmatched"] += 1
                     student_identity = self.connection.execute(

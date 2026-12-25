@@ -191,6 +191,7 @@ class StudentService:
                 college_counts[event_id] = {
                     "assigned": approved_counts.get(event_id, 0) + 1,
                     "capacity": int(limit["capacity"]),
+                    "event_name": event.get("event_name"),
                 }
 
         result = self.eligibility.evaluate(

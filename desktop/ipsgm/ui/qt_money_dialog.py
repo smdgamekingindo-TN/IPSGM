@@ -210,13 +210,13 @@ class QtMoneyCalculatorDialog(QDialog):
                               COALESCE(c.name, 'College record unavailable') AS college_name,
                               GROUP_CONCAT(DISTINCT CASE
                                 WHEN lower(COALESCE(e.sport_type,''))='athletics'
-                                  OR lower(p.source_event_name) LIKE 'sports:%'
+                                  OR (e.id IS NULL AND lower(p.source_event_name) LIKE 'sports:%')
                                 THEN COALESCE(e.event_name,
                                   trim(substr(p.source_event_name,instr(p.source_event_name,':')+1)))
                               END) AS sports,
                               GROUP_CONCAT(DISTINCT CASE
                                 WHEN lower(COALESCE(e.sport_type,''))='games'
-                                  OR lower(p.source_event_name) LIKE 'games:%'
+                                  OR (e.id IS NULL AND lower(p.source_event_name) LIKE 'games:%')
                                 THEN COALESCE(e.event_name,
                                   trim(substr(p.source_event_name,instr(p.source_event_name,':')+1)))
                               END) AS games

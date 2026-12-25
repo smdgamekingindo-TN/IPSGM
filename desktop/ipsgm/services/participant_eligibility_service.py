@@ -117,12 +117,13 @@ class ParticipantEligibilityService:
         for event_id, counts in (college_event_counts or {}).items():
             assigned = int(counts.get("assigned", 0))
             capacity = int(counts.get("capacity", 0))
+            event_label = str(counts.get("event_name") or "").strip() or f"event {event_id}"
             if capacity and assigned > capacity:
                 errors.append(
-                    f"College event capacity exceeded for event {event_id}: {assigned}/{capacity} participants including substitutes."
+                    f"College event capacity exceeded for {event_label}: {assigned}/{capacity} participants including substitutes."
                 )
             elif capacity:
-                passed.append(f"College event capacity for event {event_id}: {assigned}/{capacity}.")
+                passed.append(f"College event capacity for {event_label}: {assigned}/{capacity}.")
 
         if gender not in self.rules.athletics_limits:
             if any(str(item.get("sport_type") or "").casefold() == "athletics" for item in level_events):

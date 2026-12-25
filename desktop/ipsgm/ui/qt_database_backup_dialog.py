@@ -19,56 +19,50 @@ class QtDatabaseBackupDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Database Backup & Restore · IPSGM")
-        self.resize(820, 520)
-        self.setMinimumSize(680, 420)
+        self.resize(680, 340)
+        self.setMinimumSize(540, 290)
         self.service = DatabaseBackupService()
         self._build()
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
+        root.setContentsMargins(18, 14, 18, 14)
+        root.setSpacing(8)
         title = QLabel("Database Backup & Restore")
         title.setObjectName("sectionTitle")
         root.addWidget(title)
-        root.addWidget(QLabel(
-            "Protect the complete IPSGM database. Backups are verified before they are saved. "
-            "Restoring first creates a separate safety copy of the current database."
-        ))
+        subtitle = QLabel("Backups are verified before saving. Restoring keeps a safety copy first.")
+        subtitle.setObjectName("muted")
+        root.addWidget(subtitle)
 
-        root.addWidget(QLabel("Active database"))
+        path_row = QHBoxLayout()
+        path_row.addWidget(QLabel("Active DB:"))
         self.database_path_label = QLabel(str(get_database_path()))
         self.database_path_label.setWordWrap(True)
         self.database_path_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
         self.database_path_label.setObjectName("muted")
-        root.addWidget(self.database_path_label)
+        path_row.addWidget(self.database_path_label, 1)
+        root.addLayout(path_row)
 
         backup_row = QHBoxLayout()
-        backup_row.addWidget(QLabel("Create a backup"))
+        backup_row.addWidget(QLabel("Save a verified .sqlite3 / .db copy."))
         backup_row.addStretch(1)
         create = QPushButton("Create Backup…")
         create.setObjectName("primaryButton")
         create.clicked.connect(self.create_backup)
         backup_row.addWidget(create)
         root.addLayout(backup_row)
-        root.addWidget(QLabel(
-            "Choose a destination ending in .sqlite3 or .db. The backup is created using "
-            "SQLite's online backup API, then checked for integrity and IPSGM schema compatibility."
-        ))
 
         restore_row = QHBoxLayout()
-        restore_row.addWidget(QLabel("Restore from an existing backup"))
+        restore_row.addWidget(QLabel("Replace active DB from a backup file."))
         restore_row.addStretch(1)
         restore = QPushButton("Choose Backup & Restore…")
         restore.setObjectName("dangerButton")
         restore.clicked.connect(self.restore_backup)
         restore_row.addWidget(restore)
         root.addLayout(restore_row)
-        root.addWidget(QLabel(
-            "Restore replaces the active database. A timestamped before-restore safety backup "
-            "is retained beside the active database. Older compatible backups are migrated "
-            "to the current schema automatically."
-        ))
 
         root.addStretch(1)
         close = QPushButton("Close")

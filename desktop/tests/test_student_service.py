@@ -125,7 +125,7 @@ class StudentServiceTests(unittest.TestCase):
             self.add_event_preference(student_id, event_id)
         self.assertTrue(self.service.approve_student(students[0], "Regional"))
         self.assertTrue(self.service.approve_student(students[1], "Regional"))
-        with self.assertRaisesRegex(ValueError, "College event capacity exceeded"):
+        with self.assertRaisesRegex(ValueError, "College event capacity exceeded for 100 Metres:"):
             self.service.approve_student(students[2], "Regional")
         status = self.connection.execute(
             "SELECT approval_status FROM students WHERE id=?", (students[2],)

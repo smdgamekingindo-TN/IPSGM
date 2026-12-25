@@ -65,7 +65,7 @@ def main() -> None:
         dashboard.reset_filters.click()
         assert dashboard.model.rowCount() == 1
         editor = CollegeEditor(dashboard, service, service.get_college(key))
-        assert editor.fields["student_strength"].text() == "0"
+        assert set(editor.fields) == {"college_code", "name", "contact_person", "contact_phone"}
         editor.close()
         dashboard.close()
         # Two eligible athletes and one unpaid athlete exercise real selection and refresh.

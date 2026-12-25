@@ -70,9 +70,7 @@ class CollegeEditor(QDialog):
         self.fields = {}
         for key, label in (
             ("college_code", "College code *"), ("name", "Name *"),
-            ("district", "District"), ("address", "Address"),
-            ("student_strength", "Student strength"), ("contact_person", "Coordinator"),
-            ("contact_email", "Email"),
+            ("contact_person", "Coordinator"), ("contact_phone", "Phone number"),
         ):
             value = self.record.get(key)
             field = QLineEdit("" if value is None else str(value))
@@ -90,7 +88,7 @@ class CollegeEditor(QDialog):
         layout.addWidget(buttons)
 
     def save(self):
-        values = {key: field.text().strip() for key, field in self.fields.items()}
+        values = {**self.record, **{key: field.text().strip() for key, field in self.fields.items()}}
         try:
             if self.record:
                 self.service.update_college(self.record["id"], values)
