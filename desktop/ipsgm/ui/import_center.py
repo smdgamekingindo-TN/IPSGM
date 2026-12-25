@@ -19,6 +19,12 @@ from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.ui.all_in_one_import import AllInOneWorkbookWindow
 
 
+IMPORT_TYPES = (
+    ("Colleges", "Import college master records", "college"),
+    ("Students", "Import student PINs and participant details", "student"),
+    ("Staff", "Import participating faculty and officiating staff", "staff"),
+    ("Rooms", "Import room inventory and automatically allocate participants", "room"),
+)
 
 
 def _read_sheet(path: str):
@@ -54,14 +60,13 @@ def _value(record, *names):
 
 
 class ImportCenterWindow(ctk.CTkToplevel):
-    """Single entry point for importing a complete college workbook."""
+    """Separate, file-per-data-type import entry points."""
 
     def __init__(self, master):
         super().__init__(master)
         self.master_app = master
         self.title("IPSGM · Import Centre")
-        # Keep the import centre windowed and resizable instead of forcing fullscreen.
-        fit_window(self, width=1120, height=760, min_width=820, min_height=600)
+        fit_window(self, maximize=True)
         self.configure(fg_color=("#F4F6FA", "#111827"))
         self.protocol("WM_DELETE_WINDOW", self.close)
         master.withdraw()
@@ -76,98 +81,64 @@ class ImportCenterWindow(ctk.CTkToplevel):
                      font=ctk.CTkFont(size=26, weight="bold")).pack(side="right")
         ctk.CTkLabel(
             content,
-            text="Choose the import workflow. Boys and Girls remain separate, and each participant form contains Games and Athletics together.",
-            wraplength=980, justify="left",
+            text="Import each data type from its own Excel file. Each option opens a separate file picker and validates only that data type.",
+            wraplength=700, justify="left",
         ).pack(anchor="w", padx=24, pady=(0, 18))
 
-        # Four independent import workflows. Student and Staff reveal their
-        # gender-specific choices before opening the corresponding importer.
-        self.workflow_frame = ctk.CTkFrame(content, fg_color="transparent")
-        self.workflow_frame.pack(fill="x", padx=24, pady=(0, 12))
-        self.workflow_frame.grid_columnconfigure((0, 1, 2), weight=1)
-        workflows = (
-            ("Students", "Import student records", self.show_student_choices),
-            ("Staff", "Import staff records", self.show_staff_choices),
-            ("Rooms", "Import room capacity and allocation", lambda: self.open_dataset_import("rooms")),
-        )
-        for column, (label, description, command) in enumerate(workflows):
-            card = ctk.CTkFrame(
-                self.workflow_frame, corner_radius=12, border_width=1,
-                border_color=("#D8DEE9", "#374151"),
-            )
-            card.grid(row=0, column=column, sticky="nsew", padx=5, pady=5)
-            ctk.CTkLabel(
-                card, text=label, font=ctk.CTkFont(size=18, weight="bold"),
-            ).pack(anchor="w", padx=14, pady=(14, 4))
-            ctk.CTkLabel(
-                card, text=description, wraplength=190, justify="left",
-                text_color=("gray40", "gray70"),
-            ).pack(anchor="w", padx=14, pady=(0, 12))
-            ctk.CTkButton(
-                card, text=f"Open {label}", height=38, command=command,
-            ).pack(fill="x", padx=14, pady=(0, 14))
+        for title, description, kind in IMPORT_TYPES:
+            card = ctk.CTkFrame(content)
+            card.pack(fill="x", padx=24, pady=6)
+            ctk.CTkLabel(card, text=title, font=ctk.CTkFont(size=17, weight="bold")).pack(anchor="w", padx=14, pady=(10, 0))
+            ctk.CTkLabel(card, text=description, text_color=("gray40", "gray70")).pack(anchor="w", padx=14, pady=(0, 10))
+            ctk.CTkButton(card, text=f"Choose {title} Excel file", width=190, command=lambda selected=kind: self.choose_file(selected)).pack(anchor="e", padx=14, pady=(0, 12))
 
-        self.choice_panel = ctk.CTkFrame(
-            content, corner_radius=12, border_width=1,
-            border_color=("#D8DEE9", "#374151"),
-        )
-        self.choice_title = ctk.CTkLabel(
-            self.choice_panel, text="Select a category",
-            font=ctk.CTkFont(size=17, weight="bold"),
-        )
-        self.choice_title.pack(anchor="w", padx=16, pady=(12, 8))
-        self.choice_buttons = ctk.CTkFrame(self.choice_panel, fg_color="transparent")
-        self.choice_buttons.pack(fill="x", padx=12, pady=(0, 12))
-        self.choice_panel.pack_forget()
+        ctk.CTkLabel(
+            content,
+            text="Choose the data category you want to import. Each category uses its own Excel file and validation workflow.",
+            wraplength=700, justify="left", text_color=("gray40", "gray70"),
+        ).pack(anchor="w", padx=24, pady=14)
 
-    def show_student_choices(self):
-        self._show_gender_choices("Select student form", (
-            ("Boys", lambda: self.open_gender_form("combined_boys")),
-            ("Girls", lambda: self.open_gender_form("combined_girls")),
-        ))
-
-    def show_staff_choices(self):
-        self._show_gender_choices("Select staff form", (
-            ("Men", lambda: self.open_staff_gender("Male")),
-            ("Women", lambda: self.open_staff_gender("Female")),
-        ))
-
-    def _show_gender_choices(self, title, choices):
-        for child in self.choice_buttons.winfo_children():
-            child.destroy()
-        self.choice_title.configure(text=title)
-        for label, command in choices:
-            ctk.CTkButton(
-                self.choice_buttons, text=label, width=180, height=38,
-                command=command,
-            ).pack(side="left", padx=6)
-        self.choice_panel.pack(fill="x", padx=24, pady=(0, 12))
-
-    def open_dataset_import(self, dataset):
-        self.all_in_one_window = AllInOneWorkbookWindow(
-            self, handlers=self, expected_dataset=dataset,
-        )
-
-    def open_staff_gender(self, gender):
-        self.all_in_one_window = AllInOneWorkbookWindow(
-            self, handlers=self, expected_dataset="staff", gender_profile=gender,
-        )
-
-    def open_college_workbook(self):
-        self.all_in_one_window = AllInOneWorkbookWindow(self, handlers=self)
-
-    def open_gender_form(self, profile):
-        self.all_in_one_window = AllInOneWorkbookWindow(
-            self, handlers=self, expected_dataset="students", form_profile=profile,
-        )
 
     def close(self):
         self.destroy()
         if self.master_app.winfo_exists():
             self.master_app.deiconify()
             self.master_app.lift()
+            # Deiconifying the root after Import Centre can reset its native
+            # zoom state on Windows. Reapply maximization after it is mapped.
             fit_window(self.master_app, maximize=True)
             self.master_app.refresh_colleges()
+
+    def choose_file(self, kind: str):
+        if kind == "room":
+            mixed = messagebox.askyesno(
+                "Room allocation mode",
+                "Choose the room allocation mode.\n\nYES = Mixed (students and staff may share rooms)\nNO = Separate (Excel must include Room Type: STUDENT or STAFF).",
+                parent=self,
+            )
+            self.room_allocation_mode = "MIXED" if mixed else "SEPARATE"
+            level = simpledialog.askstring(
+                "Competition level", "Allocate rooms for Regional or State?",
+                initialvalue="Regional", parent=self,
+            )
+            if not level or level.strip().casefold() not in {"regional", "state"}:
+                messagebox.showwarning("Import cancelled", "Choose Regional or State.", parent=self)
+                return
+            self.room_competition_level = level.strip().upper()
+        # All one-file imports use the same reviewed workbook workflow as
+        # All-in-One: sheet selection, dataset classification, mapping,
+        # preview, validation and explicit import confirmation.
+        expected = {
+            "college": "colleges",
+            "student": "students",
+            "staff": "staff",
+            "room": "rooms",
+        }.get(kind)
+        if not expected:
+            messagebox.showerror("Import type error", "Unsupported import type.", parent=self)
+            return
+        self.all_in_one_window = AllInOneWorkbookWindow(
+            self, handlers=self, expected_dataset=expected)
 
     def _import_colleges(self, records):
         service = CollegeService()
@@ -189,6 +160,10 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 "contact_person": _value(
                     row, "contact person", "coordinator", "coordinator name",
                     "principal", "in-charge",
+                ),
+                "contact_phone": _value(
+                    row, "contact phone", "contact number", "coordinator phone",
+                    "coordinator mobile", "phone", "mobile",
                 ),
             })
             imported += 1
@@ -291,6 +266,13 @@ class ImportCenterWindow(ctk.CTkToplevel):
                 if duplicate:
                     skipped += 1
                     continue
+                category = str(_value(row, "staff category", "category") or "PARTICIPATING_FACULTY").strip().upper().replace(" ", "_")
+                if category in {"PARTICIPATING_FACULTY", "OFFICIATING"}:
+                    normalized_category = category
+                elif category in {"FACULTY", "PARTICIPATING"}:
+                    normalized_category = "PARTICIPATING_FACULTY"
+                else:
+                    normalized_category = "OFFICIATING"
                 raw_gender = str(_value(row, "gender") or "").strip().casefold()
                 normalized_gender = {
                     "m": "Male", "male": "Male", "men": "Male", "boy": "Male",
@@ -304,13 +286,16 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     full_name=str(name),
                     staff_code=str(staff_code).strip() if staff_code else None,
                     gender=normalized_gender,
+                    designation=str(_value(row, "designation") or "") or None,
+                    mobile=str(_value(row, "mobile", "phone") or "") or None,
                     date_of_birth=str(_value(row, "date of birth", "dob", "birth date") or "") or None,
+                    staff_category=normalized_category,
                 )
                 # Staff participate in Games only. Split every comma/semicolon/newline
                 # entry and resolve the exact competition (Singles and Doubles are
                 # separate official events, not generic Badminton/Table Tennis).
                 games_value = _value(row, "games", "game", "staff games", "events")
-                if games_value:
+                if games_value and normalized_category == "PARTICIPATING_FACULTY":
                     tokens = service.split_staff_game_labels(games_value)
                     levels = {
                         str(level["code"]).upper(): int(level["id"])
