@@ -161,10 +161,6 @@ class ImportCenterWindow(ctk.CTkToplevel):
                     row, "contact person", "coordinator", "coordinator name",
                     "principal", "in-charge",
                 ),
-                "contact_phone": _value(
-                    row, "contact phone", "contact number", "coordinator phone",
-                    "coordinator mobile", "phone", "mobile",
-                ),
             })
             imported += 1
         return {"imported": imported, "skipped": skipped}
