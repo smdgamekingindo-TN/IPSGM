@@ -310,7 +310,9 @@ class ParticipantImportService:
                             "participant_name": participant["participant_name"] if participant else "",
                             "pin_number": participant["pin_number"] if participant else "",
                             "status": "PENDING",
-                            "source_event_name": label,
+                            "source_event_name": re.sub(
+                                r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE
+                            ),
                             "reason": (
                                 f"No exact active official event matches '{label}' "
                                 f"for {gender or 'unspecified'} participants."
