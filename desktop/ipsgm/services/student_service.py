@@ -200,13 +200,6 @@ class StudentService:
             proposed_events=proposed_events,
             college_event_counts=college_counts,
         )
-        if not proposed_events:
-            result["reviews"].append(
-                "At least one valid event must be selected before student approval."
-            )
-            if result["status"] == "ELIGIBLE":
-                result["status"] = "NEEDS_REVIEW"
-
         # The circular also defines aggregate athletics entries per college:
         # Boys 22 individual + 8 relay; Girls 18 individual + 4 relay.
         athletics_groups = {"INDIVIDUAL": 0, "RELAY": 0}
@@ -318,6 +311,7 @@ class StudentService:
         level = str(competition_level or "").strip().upper()
         if level not in {"REGIONAL", "STATE"}:
             raise ValueError("Competition level must be Regional or State.")
+        result = self.evaluate_eligibility(student_id, competition_level)
         level_id = self._competition_level_id(level)
         has_event = self.connection.execute(
             """SELECT EXISTS (
@@ -338,7 +332,6 @@ class StudentService:
             raise ValueError(
                 "At least one valid event must be selected before this student can be approved."
             )
-        result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])
             explanation = "; ".join(reasons[:3]) or result["status"]
