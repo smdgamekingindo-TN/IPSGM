@@ -37,7 +37,9 @@ class PointsWorkbookExportService:
         if college_id is not None:
             student_filters.append("s.college_id=?")
             student_params.append(int(college_id))
-        if student_event_id is not None:
+        if staff_event_id is not None:
+            student_filters.append("1=0")
+        elif student_event_id is not None:
             student_filters.append("e.id=?")
             student_params.append(int(student_event_id))
         student_rows = self.connection.execute(
@@ -61,7 +63,9 @@ class PointsWorkbookExportService:
         if college_id is not None:
             staff_filters.append("s.college_id=?")
             staff_params.append(int(college_id))
-        if staff_event_id is not None:
+        if student_event_id is not None:
+            staff_filters.append("1=0")
+        elif staff_event_id is not None:
             staff_filters.append("e.id=?")
             staff_params.append(int(staff_event_id))
         staff_rows = self.connection.execute(
