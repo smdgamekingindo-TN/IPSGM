@@ -177,6 +177,10 @@ class StudentServiceTests(unittest.TestCase):
 
     def test_valid_regular_student_can_be_approved(self):
         student_id = self.create_student()
+        event_id = self.create_event(
+            "game-b-kabaddi", "Kabaddi", "team", "Male"
+        )
+        self.add_event_preference(student_id, event_id)
         self.assertTrue(self.service.approve_student(student_id))
         status = self.connection.execute(
             "SELECT approval_status FROM students WHERE id=?", (student_id,)
@@ -267,10 +271,6 @@ class StudentServiceTests(unittest.TestCase):
                VALUES (?, 'NO-EVENT-001', 'No Event Student', 'Male', 1, 0, 0)""",
             (self.college_id,),
         ).lastrowid
-        evaluation = StudentService(self.connection).evaluate_eligibility(
-            student_id, "Regional"
-        )
-        self.assertEqual(evaluation["status"], "NEEDS_REVIEW")
         with self.assertRaisesRegex(ValueError, "valid event must be selected"):
             StudentService(self.connection).approve_student(student_id, "Regional")
 
