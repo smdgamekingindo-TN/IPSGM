@@ -120,6 +120,28 @@ class FeeCalculationServiceTests(unittest.TestCase):
         self.assertEqual(result["faculty_count"], 0)
         self.assertEqual(result["level_dues"], 0.0)
 
+    def test_approved_student_with_matched_imported_event_is_charged_before_assignment(self):
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
+        ).fetchone()["id"]
+        self.connection.execute(
+            """INSERT INTO import_batches
+               (id,college_id,source_file,source_sheet,status,total_rows,inserted_rows)
+               VALUES ('fee-event-choice',?,'students.xlsx','Students','COMPLETED',1,1)""",
+            (self.college_id,),
+        )
+        self.connection.execute(
+            """INSERT INTO participant_event_preferences
+               (student_id,import_batch_id,source_event_name,event_id,match_status)
+               VALUES (?,'fee-event-choice','Games: Kabaddi',?,'MATCHED')""",
+            (self.student_id, event_id),
+        )
+        result = self.fees.calculate_college(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        self.assertEqual(result["participant_count"], 1)
+        self.assertEqual(result["level_dues"], 400.0)
+
     def test_approved_student_without_any_event_is_not_charged(self):
         result = self.fees.calculate_college(
             college_id=self.college_id, competition_level="Regional"
