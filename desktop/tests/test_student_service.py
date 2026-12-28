@@ -179,9 +179,9 @@ class StudentServiceTests(unittest.TestCase):
 
     def test_valid_regular_student_can_be_approved(self):
         student_id = self.create_student()
-        event_id = self.create_event(
-            "game-b-kabaddi", "Kabaddi", "team", "Male"
-        )
+        event_id = self.connection.execute(
+            "SELECT id FROM events WHERE event_code='game-b-kabaddi'"
+        ).fetchone()["id"]
         self.add_event_preference(student_id, event_id)
         self.assertTrue(self.service.approve_student(student_id))
         status = self.connection.execute(
