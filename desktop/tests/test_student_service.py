@@ -257,5 +257,18 @@ class StudentServiceTests(unittest.TestCase):
 
 
 
+    def test_student_without_event_cannot_be_approved(self):
+        from ipsgm.services.student_service import StudentService
+
+        student_id = self.connection.execute(
+            """INSERT INTO students
+               (college_id, pin_number, participant_name, gender,
+                regular_student, industrial_training, industrial_training_in_academic_schedule)
+               VALUES (?, 'NO-EVENT-001', 'No Event Student', 'Male', 1, 0, 0)""",
+            (self.college_id,),
+        ).lastrowid
+        with self.assertRaisesRegex(ValueError, "valid event must be selected"):
+            StudentService(self.connection).approve_student(student_id, "Regional")
+
 if __name__ == "__main__":
     unittest.main()
