@@ -465,7 +465,7 @@ class QtWinningsDialog(QDialog):
             column.addWidget(QLabel(label))
             column.addWidget(widget)
             filters.addLayout(column, 2 if widget is self.event or widget is self.college else 1)
-        export = QPushButton("Export Winnings to Excel")
+        export = QPushButton("Export Points Entry Excel")
         export.clicked.connect(self.export_winnings)
         filters.addWidget(export, alignment=Qt.AlignmentFlag.AlignBottom)
         root.addLayout(filters)
