@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from openpyxl import Workbook
 from PySide6.QtWidgets import (
     QFileDialog,
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMessageBox,
@@ -581,42 +580,37 @@ class QtWinningsDialog(QDialog):
                 QMessageBox.critical(self, "Winnings refresh failed", str(exc))
 
     def export_winnings(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export IPSGM Points Entry", "IPSGM_Points_Entry.xlsx",
+            "Excel workbook (*.xlsx)",
+        )
+        if not path:
+            return
+        if not path.casefold().endswith(".xlsx"):
+            path += ".xlsx"
+        selected = self.event_options.get(self.event.currentText())
         try:
-            rows = self._load_rows()
-            if not rows:
-                QMessageBox.information(self, "Nothing to export", "No recorded results for these filters.")
-                return
-            path, _ = QFileDialog.getSaveFileName(
-                self, "Export IPSGM Winnings", "IPSGM_Winnings.xlsx",
-                "Excel workbook (*.xlsx)",
-            )
-            if not path:
-                return
-            if not path.casefold().endswith(".xlsx"):
-                path += ".xlsx"
-            workbook = Workbook()
-            sheet = workbook.active
-            sheet.title = "Winnings"
-            sheet.append([
-                "Competition Level", "Event", "Position", "Participant / Team",
-                "PIN / CFMS ID", "College Code", "College", "Points",
-            ])
-            for row in rows:
-                sheet.append([
-                    self.level.currentText(), row.get("event_name", ""),
-                    self._position(row), row.get("participant_name", ""),
-                    row.get("pin_number", ""), row.get("college_code", ""),
-                    row.get("college_name", ""), row.get("points", 0),
-                ])
-            sheet.freeze_panes = "A2"
-            sheet.auto_filter.ref = sheet.dimensions
-            for column in sheet.columns:
-                letter = column[0].column_letter
-                sheet.column_dimensions[letter].width = min(
-                    42, max(12, max(len(str(cell.value or "")) for cell in column) + 2)
+            from ipsgm.services.points_workbook_export_service import PointsWorkbookExportService
+
+            with get_connection() as connection:
+                result = PointsWorkbookExportService(connection).export(
+                    path,
+                    competition_level=self.level.currentText(),
+                    college_id=self.college_ids.get(self.college.currentText()),
+                    student_event_id=(
+                        selected[1] if selected is not None and selected[0] == "STUDENT" else None
+                    ),
+                    staff_event_id=(
+                        selected[1] if selected is not None and selected[0] == "STAFF" else None
+                    ),
                 )
-            workbook.save(path)
-            QMessageBox.information(self, "Export complete", f"Winnings exported to:\n{path}")
+            QMessageBox.information(
+                self, "Export complete",
+                f'Exported {result["participants"]} participant(s) across '
+                f'{result["sheets"]} import-format worksheet(s).\n'
+                "Event cells contain awarded points instead of tick marks.\n\n"
+                f"Saved to:\n{path}",
+            )
         except Exception as exc:
             QMessageBox.critical(self, "Export failed", str(exc))
 
