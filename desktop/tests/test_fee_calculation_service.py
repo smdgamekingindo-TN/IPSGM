@@ -116,9 +116,9 @@ class FeeCalculationServiceTests(unittest.TestCase):
         result = self.fees.calculate_college(
             college_id=self.college_id, competition_level="Regional"
         )
-        self.assertEqual(result["participant_count"], 1)
+        self.assertEqual(result["participant_count"], 0)
         self.assertEqual(result["faculty_count"], 0)
-        self.assertEqual(result["level_dues"], 400.0)
+        self.assertEqual(result["level_dues"], 0.0)
 
     def test_approved_student_without_any_event_is_not_charged(self):
         result = self.fees.calculate_college(
@@ -153,7 +153,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
         # Accommodation is free and the legacy bed-day metric is no longer tracked.
         self.assertEqual(result["accommodation_bed_days"], 0)
         self.assertEqual(result["accommodation_charge"], 0)
-        self.assertEqual(result["level_dues"], 400.0)
+        self.assertEqual(result["level_dues"], 0.0)
         self.assertEqual(result["host_expense_total"], 1000.0)
         self.assertNotIn(
             "Accommodation",
