@@ -267,6 +267,10 @@ class StudentServiceTests(unittest.TestCase):
                VALUES (?, 'NO-EVENT-001', 'No Event Student', 'Male', 1, 0, 0)""",
             (self.college_id,),
         ).lastrowid
+        evaluation = StudentService(self.connection).evaluate_eligibility(
+            student_id, "Regional"
+        )
+        self.assertEqual(evaluation["status"], "NEEDS_REVIEW")
         with self.assertRaisesRegex(ValueError, "valid event must be selected"):
             StudentService(self.connection).approve_student(student_id, "Regional")
 
