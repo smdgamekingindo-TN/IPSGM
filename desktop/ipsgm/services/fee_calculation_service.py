@@ -47,8 +47,23 @@ class FeeCalculationService:
             row["student_id"] for row in self.connection.execute(
                 """SELECT s.id AS student_id
                    FROM students s
-                   WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'""",
-                (college_id,),
+                   WHERE s.college_id=? AND s.is_active=1
+                     AND s.approval_status='APPROVED'
+                     AND (
+                         EXISTS (
+                             SELECT 1 FROM event_assignments a
+                             JOIN events e ON e.id=a.event_id AND e.is_active=1
+                             WHERE a.student_id=s.id
+                               AND a.competition_level_id=? AND a.is_active=1
+                         )
+                         OR EXISTS (
+                             SELECT 1 FROM participant_event_preferences p
+                             JOIN events e ON e.id=p.event_id AND e.is_active=1
+                             WHERE p.student_id=s.id AND p.event_id IS NOT NULL
+                               AND p.match_status IN ('MATCHED', 'ASSIGNED')
+                         )
+                     )""",
+                (college_id, level_id),
             ).fetchall()
         ]
         faculty_count = int(self.connection.execute(
