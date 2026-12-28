@@ -900,7 +900,7 @@ class StaffManagementDialog(QDialog):
         self.college_filter.currentIndexChanged.connect(self.refresh_staff)
         filters.addWidget(self.college_filter, 2)
         self.approval_filter = Dropdown()
-        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected", "No Event"])
+        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
         self.approval_filter.setAccessibleName("Approval status")
         self.approval_filter.currentIndexChanged.connect(self.refresh_staff)
         filters.addWidget(self.approval_filter)
@@ -954,7 +954,7 @@ class StaffManagementDialog(QDialog):
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
-                status = displayed_status(row)
+                status = str(row["approval_status"] or "PENDING").upper()
                 values = (
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "",
@@ -1314,7 +1314,7 @@ class StudentManagementDialog(QDialog):
         self.level.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.level)
         self.approval_filter = Dropdown()
-        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
+        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected", "No Event"])
         self.approval_filter.setAccessibleName("Approval status")
         self.approval_filter.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.approval_filter)
@@ -1393,7 +1393,7 @@ class StudentManagementDialog(QDialog):
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
-                status = str(row["approval_status"] or "PENDING").upper()
+                status = displayed_status(row)
                 values = (
                     row["pin_number"], row["participant_name"], row["college_name"],
                     row["gender"] or "",
@@ -1407,7 +1407,8 @@ class StudentManagementDialog(QDialog):
                     if column == self.HEADERS.index("Approval"):
                         colors = {"APPROVED": ("#dcfce7", "#166534"),
                                   "PENDING": ("#fef3c7", "#92400e"),
-                                  "REJECTED": ("#fee2e2", "#991b1b")}
+                                  "REJECTED": ("#fee2e2", "#991b1b"),
+                                  "NO EVENT": ("#e5e7eb", "#374151")}
                         bg, fg = colors.get(status, colors["PENDING"])
                         item.setBackground(QColor(bg))
                         item.setForeground(QColor(fg))
