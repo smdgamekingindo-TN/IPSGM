@@ -317,6 +317,23 @@ class EventPointsServiceTests(unittest.TestCase):
             "UPDATE students SET approval_status='APPROVED' WHERE pin_number='26010-CM-101'"
         )
         self.service.record_score(assignment_id=assignment_id, points=8)
+        staff_event_id = self.connection.execute(
+            "SELECT id FROM staff_events WHERE event_code='staff-men-cricket'"
+        ).fetchone()["id"]
+        staff_id = self.connection.execute(
+            """INSERT INTO staff_members
+               (college_id,staff_code,full_name,gender,staff_category,approval_status)
+               VALUES (?, 'CFMS-101', 'Staff Player', 'Male',
+                       'PARTICIPATING_FACULTY', 'APPROVED')""",
+            (self.college_id,),
+        ).lastrowid
+        staff_assignment_id = self.connection.execute(
+            """INSERT INTO staff_event_assignments
+               (staff_id,staff_event_id,competition_level_id)
+               VALUES (?,?,?)""",
+            (staff_id, staff_event_id, self.level_id),
+        ).lastrowid
+        self.service.record_staff_score(assignment_id=staff_assignment_id, points=6)
         path = Path(self.temp_dir.name) / "points-entry.xlsx"
 
         result = PointsWorkbookExportService(self.connection).export(
@@ -326,8 +343,8 @@ class EventPointsServiceTests(unittest.TestCase):
         workbook = load_workbook(path, data_only=True)
         try:
             sheet = workbook["010-Students"]
-            self.assertEqual(result["sheets"], 1)
-            self.assertEqual(result["participants"], 1)
+            self.assertEqual(result["sheets"], 2)
+            self.assertEqual(result["participants"], 2)
             self.assertIn("DETAILED ENTRY FORM", sheet["A4"].value)
             self.assertIn("Test College, 010", sheet["A5"].value)
             headers = [sheet.cell(7, column).value for column in range(1, sheet.max_column + 1)]
@@ -337,6 +354,18 @@ class EventPointsServiceTests(unittest.TestCase):
             event_column = headers.index("Kabaddi") + 1
             self.assertEqual(sheet.cell(13, 2).value, "Player 26010-CM-101")
             self.assertEqual(sheet.cell(13, event_column).value, 8)
+
+            staff_sheet = workbook["010-Staff"]
+            staff_headers = [
+                staff_sheet.cell(7, column).value
+                for column in range(1, staff_sheet.max_column + 1)
+            ]
+            self.assertEqual(staff_headers[:4], [
+                "Sl.No", "NAME OF THE STAFF", "STAFF CODE", "Gender"
+            ])
+            staff_event_column = staff_headers.index("Cricket") + 1
+            self.assertEqual(staff_sheet.cell(13, 2).value, "Staff Player")
+            self.assertEqual(staff_sheet.cell(13, staff_event_column).value, 6)
         finally:
             workbook.close()
 
