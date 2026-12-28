@@ -309,6 +309,29 @@ class StudentService:
         return True
 
     def approve_student(self, student_id: int, competition_level: str = "Regional") -> bool:
+        level = str(competition_level or "").strip().upper()
+        if level not in {"REGIONAL", "STATE"}:
+            raise ValueError("Competition level must be Regional or State.")
+        level_id = self._competition_level_id(level)
+        has_event = self.connection.execute(
+            """SELECT EXISTS (
+                   SELECT 1 FROM event_assignments a
+                   JOIN events e ON e.id=a.event_id
+                   WHERE a.student_id=? AND a.competition_level_id=?
+                     AND a.is_active=1 AND e.is_active=1
+                   UNION ALL
+                   SELECT 1 FROM participant_event_preferences p
+                   JOIN events e ON e.id=p.event_id
+                   WHERE p.student_id=? AND p.event_id IS NOT NULL
+                     AND p.match_status IN ('MATCHED', 'ASSIGNED')
+                     AND e.is_active=1
+               )""",
+            (int(student_id), level_id, int(student_id)),
+        ).fetchone()[0]
+        if not has_event:
+            raise ValueError(
+                "At least one valid event must be selected before this student can be approved."
+            )
         result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])
