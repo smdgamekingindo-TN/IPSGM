@@ -900,7 +900,7 @@ class StaffManagementDialog(QDialog):
         self.college_filter.currentIndexChanged.connect(self.refresh_staff)
         filters.addWidget(self.college_filter, 2)
         self.approval_filter = Dropdown()
-        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
+        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected", "No Event"])
         self.approval_filter.setAccessibleName("Approval status")
         self.approval_filter.currentIndexChanged.connect(self.refresh_staff)
         filters.addWidget(self.approval_filter)
@@ -954,7 +954,7 @@ class StaffManagementDialog(QDialog):
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
-                status = str(row["approval_status"] or "PENDING").upper()
+                status = displayed_status(row)
                 values = (
                     row["full_name"], f'{row["college_code"]} · {row["college_name"]}',
                     row["gender"] or "",
@@ -1344,20 +1344,27 @@ class StudentManagementDialog(QDialog):
                 )
                 assignments = connection.execute(
                     """SELECT a.student_id, e.event_name, e.sport_type
-                       FROM event_assignments a JOIN events e ON e.id=a.event_id
-                       WHERE a.is_active=1 ORDER BY e.event_name"""
+                       FROM event_assignments a
+                       JOIN events e ON e.id=a.event_id
+                       JOIN competition_levels cl ON cl.id=a.competition_level_id
+                       WHERE a.is_active=1 AND e.is_active=1 AND cl.code=?
+                       ORDER BY e.event_name""",
+                    (self.level.currentText().upper(),),
                 ).fetchall()
                 preferences = connection.execute(
                     """SELECT p.student_id, p.source_event_name, p.match_status,
-                              e.event_name, e.sport_type
+                              p.event_id, e.event_name, e.sport_type
                        FROM participant_event_preferences p
                        LEFT JOIN events e ON e.id=p.event_id
                        ORDER BY p.source_event_name"""
                 ).fetchall()
             labels: dict[int, dict[str, list[str]]] = {}
+            participants_with_events: set[int] = set()
             for row in assignments:
+                sid = int(row["student_id"])
+                participants_with_events.add(sid)
                 bucket = "sports" if str(row["sport_type"]).casefold() == "athletics" else "games"
-                target = labels.setdefault(int(row["student_id"]), {"sports": [], "games": []})[bucket]
+                target = labels.setdefault(sid, {"sports": [], "games": []})[bucket]
                 if row["event_name"] not in target:
                     target.append(row["event_name"])
             for row in preferences:
@@ -1371,9 +1378,16 @@ class StudentManagementDialog(QDialog):
                 target = labels.setdefault(sid, {"sports": [], "games": []})[bucket]
                 if label and label not in target:
                     target.append(label)
+                if row["event_id"] is not None and str(row["match_status"] or "").upper() in {"MATCHED", "ASSIGNED"}:
+                    participants_with_events.add(sid)
+            def displayed_status(row):
+                status = str(row["approval_status"] or "PENDING").upper()
+                if status == "APPROVED" and int(row["id"]) not in participants_with_events:
+                    return "NO EVENT"
+                return status
             if self.approval_filter.currentIndex():
-                target_status = self.approval_filter.currentText().upper()
-                rows = [row for row in rows if (row["approval_status"] or "PENDING").upper() == target_status]
+                target_status = "NO EVENT" if self.approval_filter.currentText() == "No Event" else self.approval_filter.currentText().upper()
+                rows = [row for row in rows if displayed_status(row) == target_status]
             self.table.setUpdatesEnabled(False)
             self.table.clearSelection()
             self.table.setRowCount(len(rows))
