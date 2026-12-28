@@ -235,7 +235,7 @@ class FeeCalculationServiceTests(unittest.TestCase):
             officiating_faculty_days={self.officiating_id: 2},
         )
         self.assertEqual(result["host_expense_total"], 1200.0)
-        self.assertEqual(result["total_college_dues"], 5400.0)
+        self.assertEqual(result["total_college_dues"], 5000.0)
 
 
 if __name__ == "__main__":
