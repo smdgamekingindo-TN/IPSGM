@@ -58,7 +58,7 @@ class PointsWorkbookExportService:
             student_params,
         ).fetchall()
 
-        staff_filters = ["a.is_active=1", "s.is_active=1", "e.is_active=1", "s.approval_status='APPROVED'", "cl.code=?"]
+        staff_filters = ["s.is_active=1", "e.is_active=1", "s.approval_status='APPROVED'", "cl.code=?"]
         staff_params: list[Any] = [level]
         if college_id is not None:
             staff_filters.append("s.college_id=?")
