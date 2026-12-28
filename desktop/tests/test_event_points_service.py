@@ -4,7 +4,10 @@ from pathlib import Path
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
+from openpyxl import load_workbook
+
 from ipsgm.services.event_points_service import EventPointsService
+from ipsgm.services.points_workbook_export_service import PointsWorkbookExportService
 
 
 class EventPointsServiceTests(unittest.TestCase):
@@ -305,6 +308,37 @@ class EventPointsServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot be negative"):
             self.service.record_staff_score(assignment_id=assignment_id, points=-1)
 
+
+    def test_points_export_uses_detailed_import_form_layout_and_numeric_event_points(self):
+        assignment_id = self.add_assignment(
+            self.college_id, "game-b-kabaddi", "26010-CM-101"
+        )
+        self.connection.execute(
+            "UPDATE students SET approval_status='APPROVED' WHERE pin_number='26010-CM-101'"
+        )
+        self.service.record_score(assignment_id=assignment_id, points=8)
+        path = Path(self.temp_dir.name) / "points-entry.xlsx"
+
+        result = PointsWorkbookExportService(self.connection).export(
+            path, competition_level="Regional", college_id=self.college_id
+        )
+
+        workbook = load_workbook(path, data_only=True)
+        try:
+            sheet = workbook["010-Students"]
+            self.assertEqual(result["sheets"], 1)
+            self.assertEqual(result["participants"], 1)
+            self.assertIn("DETAILED ENTRY FORM", sheet["A4"].value)
+            self.assertIn("Test College, 010", sheet["A5"].value)
+            headers = [sheet.cell(7, column).value for column in range(1, sheet.max_column + 1)]
+            self.assertEqual(headers[:4], [
+                "Sl.No", "NAME OF THE PARTICIPANT", "PIN", "Gender"
+            ])
+            event_column = headers.index("Kabaddi") + 1
+            self.assertEqual(sheet.cell(13, 2).value, "Player 26010-CM-101")
+            self.assertEqual(sheet.cell(13, event_column).value, 8)
+        finally:
+            workbook.close()
 
 if __name__ == "__main__":
     unittest.main()
