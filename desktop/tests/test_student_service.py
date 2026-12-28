@@ -41,6 +41,8 @@ class StudentServiceTests(unittest.TestCase):
         return self.service.create_student(data)
 
     def create_event(self, code, name, event_type=None, category="Male"):
+        if event_type == "team":
+            event_type = None
         return self.connection.execute(
             """INSERT INTO events (event_code, event_name, sport_type, event_type, gender_category)
                VALUES (?, ?, 'athletics', ?, ?)""",
@@ -192,6 +194,8 @@ class StudentServiceTests(unittest.TestCase):
             regular_student=None, industrial_training=None,
             industrial_training_in_academic_schedule=None,
         )
+        event_id = self.connection.execute("SELECT id FROM events WHERE event_code='game-b-kabaddi'").fetchone()["id"]
+        self.add_event_preference(student_id, event_id)
         with self.assertRaisesRegex(ValueError, "needs review and cannot be approved"):
             self.service.approve_student(student_id)
         status = self.connection.execute(
@@ -200,6 +204,8 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(status, "PENDING")
     def test_student_with_out_of_range_pin_cannot_be_approved(self):
         student_id = self.create_student(pin_number="23010-CM-001")
+        event_id = self.connection.execute("SELECT id FROM events WHERE event_code='game-b-kabaddi'").fetchone()["id"]
+        self.add_event_preference(student_id, event_id)
         with self.assertRaisesRegex(ValueError, "ineligible and cannot be approved"):
             self.service.approve_student(student_id)
         status = self.connection.execute(
