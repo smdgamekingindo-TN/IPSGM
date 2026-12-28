@@ -200,6 +200,12 @@ class StudentService:
             proposed_events=proposed_events,
             college_event_counts=college_counts,
         )
+        if not proposed_events:
+            result["reviews"].append(
+                "At least one valid event must be selected before student approval."
+            )
+            if result["status"] == "ELIGIBLE":
+                result["status"] = "NEEDS_REVIEW"
 
         # The circular also defines aggregate athletics entries per college:
         # Boys 22 individual + 8 relay; Girls 18 individual + 4 relay.
