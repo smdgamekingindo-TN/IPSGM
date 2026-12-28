@@ -120,6 +120,13 @@ class FeeCalculationServiceTests(unittest.TestCase):
         self.assertEqual(result["faculty_count"], 0)
         self.assertEqual(result["level_dues"], 400.0)
 
+    def test_approved_student_without_any_event_is_not_charged(self):
+        result = self.fees.calculate_college(
+            college_id=self.college_id, competition_level="Regional"
+        )
+        self.assertEqual(result["participant_count"], 0)
+        self.assertEqual(result["level_dues"], 0.0)
+
     def test_minimum_institution_contribution_applies(self):
         self.connection.execute(
             "UPDATE colleges SET student_strength=10 WHERE id=?", (self.college_id,)
