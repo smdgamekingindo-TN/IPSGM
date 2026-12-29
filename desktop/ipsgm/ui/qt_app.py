@@ -634,7 +634,7 @@ class _ParticipantLoadWorker(QRunnable):
                               COALESCE(branch_department, '') AS branch,
                               COALESCE(year_of_study, '') AS year,
                               id, 'STUDENT' AS kind
-                       FROM students WHERE college_id=? AND is_active=1"""",
+                       FROM students WHERE college_id=? AND is_active=1""",
                     (self.college_id,),
                 ).fetchall()
                 staff = connection.execute(
