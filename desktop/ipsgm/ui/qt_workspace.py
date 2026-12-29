@@ -28,9 +28,9 @@ def prepare_workspace(dialog):
         if dashboard is None:
             dialog.close()
             return
-        # Close the workspace instead of minimizing it. Minimizing leaves a
-        # stray title-bar-only window on some desktop environments.
-        dialog.close()
+        # Hide the workspace while returning to the dashboard. This avoids
+        # the stray minimized title-bar window and preserves unsaved form state.
+        dialog.hide()
         if dashboard.isMinimized():
             dashboard.showNormal()
         else:
