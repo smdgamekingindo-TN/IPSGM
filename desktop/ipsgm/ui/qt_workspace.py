@@ -26,12 +26,15 @@ def prepare_workspace(dialog):
     def return_to_dashboard():
         dashboard = dialog.parentWidget()
         if dashboard is None:
-            dialog.reject()
+            dialog.close()
             return
-        dialog.showMinimized()
-        dashboard.refresh_dashboard()
+        # Close the workspace instead of minimizing it. Minimizing leaves a
+        # stray title-bar-only window on some desktop environments.
+        dialog.close()
         if dashboard.isMinimized():
             dashboard.showNormal()
+        else:
+            dashboard.show()
         dashboard.raise_()
         dashboard.activateWindow()
 
