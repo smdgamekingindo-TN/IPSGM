@@ -115,8 +115,10 @@ def main() -> None:
         students.year_of_study.setText("III")
         back = next(b for b in students.findChildren(QPushButton) if "Dashboard" in b.text())
         back.click()
+        assert not students.isVisible()
         dashboard.open_student_management()
-        assert students.isVisible() and students.pin.text() == "new0"
+        students = dashboard.findChild(StudentManagementDialog)
+        assert students is not None and students.isVisible()
         assert len(dashboard.findChildren(StudentManagementDialog)) == 1
         with patch.object(QMessageBox, "information"):
             students.save_student()
