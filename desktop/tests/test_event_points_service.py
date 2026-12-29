@@ -26,6 +26,10 @@ class EventPointsServiceTests(unittest.TestCase):
             "SELECT id FROM competition_levels WHERE code='REGIONAL'"
         ).fetchone()["id"]
         self.service = EventPointsService(self.connection)
+        self._payment_guard = self.service._require_student_payment
+        # These score-calculation tests use synthetic unpaid participants;
+        # payment enforcement has its own dedicated test below.
+        self.service._require_student_payment = lambda assignment_id: None
 
     def tearDown(self):
         self.context.__exit__(None, None, None)
@@ -46,6 +50,15 @@ class EventPointsServiceTests(unittest.TestCase):
                VALUES (?,?,?,?)""",
             (student_id, event_id, self.level_id, f"010-{event_code[-3:]}-{pin[-2:]}"),
         ).lastrowid
+
+
+    def test_unpaid_student_cannot_receive_points(self):
+        self.service._require_student_payment = self._payment_guard
+        assignment_id = self.add_assignment(
+            self.college_id, "game-b-kabaddi", "26010-CM-999"
+        )
+        with self.assertRaisesRegex(ValueError, "payment must be fully paid"):
+            self.service.record_score(assignment_id=assignment_id, points=5)
 
     def test_approved_imported_preferences_are_materialized_for_points_entry(self):
         event_id = self.connection.execute(
