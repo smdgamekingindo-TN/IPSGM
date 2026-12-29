@@ -16,6 +16,7 @@ def apply_theme(theme: str | None = None) -> str:
     if app is None:
         return selected
 
+    app.setProperty("animations", load_app_settings()["animations"])
     app.setStyle("Fusion")
     palette = QPalette()
     if selected == "dark":
@@ -31,7 +32,7 @@ def apply_theme(theme: str | None = None) -> str:
         field, selection = "#FFFFFF", "#DCEBFF"
         button, button_text = "#2059CE", "#FFFFFF"
         disabled_text, disabled_bg = "#9CA3AF", "#E5E7EB"
-        sidebar = "#102341"
+        sidebar = "#0D203A"
 
     roles = {
         QPalette.ColorRole.Window: window,
@@ -62,10 +63,16 @@ def apply_theme(theme: str | None = None) -> str:
     # Avoid a blanket QWidget background rule: it paints every child control
     # with the window colour and was the source of the mismatched Qt colours.
     app.setStyleSheet(f"""
+        QLabel#bannerTitle {{ color: white; font-size: 27px; font-weight: 750; }}
+        QLabel#bannerSubtitle {{ color: #D9EDFF; font-size: 13px; }}
+        QPushButton#bannerAction {{ color: white; background: rgba(6,29,67,95); border: 1px solid rgba(255,255,255,105); }}
+        QPushButton#bannerAction:hover {{ background: #245597; }}
+        QPushButton#bannerPrimary {{ background: #88F0D9; color: #08374B; font-weight: 700; border: 1px solid #88F0D9; }}
+        QPushButton#bannerPrimary:hover {{ background: #C3FFF1; }}
         QMainWindow, QDialog {{ background: {window}; color: {text}; }}
         QFrame#sidebar {{ background: {sidebar}; border: none; }}
         QLabel#brand {{ color: #FFFFFF; font-size: 25px; font-weight: 800; }}
-        QLabel#groupLabel {{ color: #97B1D8; font-size: 10px; font-weight: 700;
+        QLabel#groupLabel {{ color: #86ACCB; font-size: 10px; font-weight: 700;
                             padding: 13px 8px 3px; letter-spacing: 1px; }}
         QLabel#pageTitle, QLabel#metric {{ font-size: 26px; font-weight: 700; }}
         QLabel#sectionTitle {{ font-size: 17px; font-weight: 600; }}
@@ -74,11 +81,11 @@ def apply_theme(theme: str | None = None) -> str:
         QLabel#sidebarFoot {{ color: #ACBFE0; font-size: 12px; padding: 3px; }}
         QPushButton#navButton {{
             color: #E8EEF7; background: transparent; border: none;
-            text-align: left; padding: 9px 8px; border-radius: 8px;
+            text-align: left; padding: 11px 12px; border-radius: 8px;
         }}
         QPushButton#navButton:hover {{ background: {'#25344C' if selected == 'dark' else '#2A3B57'}; }}
         QFrame#statCard, QFrame#panel, QFrame#importCard {{
-            background: {surface}; border: 1px solid {border}; border-radius: 8px;
+            background: {surface}; border: 1px solid {border}; border-radius: 13px;
         }}
         QLineEdit, QSpinBox, QDateEdit, QTextEdit, QPlainTextEdit {{
             background: {field}; color: {text}; border: 1px solid {border};
@@ -132,18 +139,27 @@ def apply_theme(theme: str | None = None) -> str:
         QLineEdit:focus, QPushButton:focus {{ border: 1px solid #4485EE; }}
         QTableView::item {{ padding: 4px; }}
         QTableView::item:selected {{ background: {selection}; color: {text}; }}
+        QTableView::item:hover:!selected {{ background: {selection}; }}
+        QPushButton:pressed {{ background: {border}; }}
+        QScrollBar:vertical {{ width: 11px; background: {alternate}; }}
+        QScrollBar:horizontal {{ height: 11px; background: {alternate}; }}
+        QScrollBar::handle {{ background: {"#556D88" if selected == "dark" else "#BACADB"}; border-radius: 4px; min-width: 22px; min-height: 22px; }}
+        QScrollBar::handle:hover {{ background: #7195B8; }}
+        QScrollBar::add-line, QScrollBar::sub-line {{ width: 0px; height: 0px; }}
         QStatusBar {{ color: {muted}; }}
         QToolTip {{ background: #17243A; color: #FFFFFF; border: 1px solid #405775; }}
     """)
     return selected
 
 
-def nav_icon(name):
+def nav_icon(name, color="#D3E3FF"):
     from PySide6.QtGui import QIcon, QPainter, QPixmap
     from PySide6.QtSvg import QSvgRenderer
     from PySide6.QtCore import Qt
 
     paths = {
+        "college": "M2 9l10-6 10 6H2m3 3v6m5-6v6m4-6v6m5-6v6M2 21h20",
+        "trophy": "M6 3h12v6a6 6 0 1 1-12 0zM6 5H2v2a5 5 0 0 0 5 5m11-7h4v2a5 5 0 0 1-5 5m-5 3v5m-5 1h10",
         "import": "M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5",
         "person": "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
         "badge": "M3 5h18v16H3zM12 2v6M7 13h10M7 17h6",
@@ -157,7 +173,7 @@ def nav_icon(name):
         "settings": "M3 6h4m4 0h10M3 17h10m4 0h4M7 4h4v4H7zM13 15h4v4h-4z",
     }
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
-           f'<path d="{paths[name]}" stroke="#D3E3FF" stroke-width="1.8" '
+           f'<path d="{paths[name]}" stroke="{color}" stroke-width="1.8" '
            'stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>')
     pixmap = QPixmap(48, 48)
     pixmap.fill(Qt.GlobalColor.transparent)

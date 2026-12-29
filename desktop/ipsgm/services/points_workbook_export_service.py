@@ -149,7 +149,10 @@ class PointsWorkbookExportService:
             )
             person_heading = "NAME OF THE PARTICIPANT" if kind == "Students" else "NAME OF THE STAFF"
             code_heading = "PIN" if kind == "Students" else "STAFF CODE"
-            headers = ["Sl.No", person_heading, code_heading, "Gender", *event_names]
+            identity = ["Sl.No", person_heading, code_heading]
+            if kind == "Staff":
+                identity.append("Gender")
+            headers = identity + event_names
             for column, header in enumerate(headers, 1):
                 cell = sheet.cell(7, column, header)
                 cell.fill = PatternFill("solid", fgColor="194C8C")
@@ -165,12 +168,12 @@ class PointsWorkbookExportService:
                 excel_row = 12 + number
                 values = [
                     number, participant["name"], participant["code"],
-                    participant["gender"],
+                    *([participant["gender"]] if kind == "Staff" else []),
                     *(participant["points"].get(event_name) for event_name in event_names),
                 ]
                 for column, value in enumerate(values, 1):
                     cell = sheet.cell(excel_row, column, value)
-                    if column >= 5 and value is not None:
+                    if column > len(identity) and value is not None:
                         cell.number_format = "0"
                         cell.alignment = Alignment(horizontal="center")
                 participant_count += 1
@@ -179,13 +182,13 @@ class PointsWorkbookExportService:
             sheet.column_dimensions["B"].width = 32
             sheet.column_dimensions["C"].width = 20
             sheet.column_dimensions["D"].width = 14
-            for column in range(5, len(headers) + 1):
+            for column in range(len(identity) + 1, len(headers) + 1):
                 sheet.column_dimensions[sheet.cell(7, column).column_letter].width = 18
             if event_names:
                 last_column = sheet.cell(7, len(headers)).column_letter
                 last_row = 12 + len(participants)
                 sheet.auto_filter.ref = f"A7:{last_column}{last_row}"
-            sheet.freeze_panes = "E13"
+            sheet.freeze_panes = "E13" if kind == "Staff" else "D13"
             sheet.sheet_properties.pageSetUpPr.fitToPage = True
             sheet.page_setup.orientation = "landscape"
             sheet.page_setup.fitToWidth = 1

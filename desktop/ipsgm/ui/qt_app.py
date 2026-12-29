@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QShortcut, QKeySequence
 from PySide6.QtWidgets import QTableView, QGridLayout
@@ -16,6 +17,7 @@ from ipsgm.ui.qt_guide import MeetGuide
 from ipsgm.ui.directory import CollegeRow, COLUMNS
 from ipsgm.ui.qt_directory import DirectoryModel, CollegeEditor
 from ipsgm.ui.qt_theme import nav_icon
+from ipsgm.ui.qt_motion import MeetBanner, NavigationButton
 from openpyxl import Workbook
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout,
@@ -61,8 +63,8 @@ class _DashboardLoadWorker(QRunnable):
                        FROM room_allocations a
                        JOIN accommodation_rooms r ON r.id=a.room_id
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
-                       WHERE r.is_active=1 AND cl.code='REGIONAL'
-                       ORDER BY a.participant_college_id, r.room_number"""
+                       WHERE r.is_active=1 AND cl.code=?
+                       ORDER BY a.participant_college_id, r.room_number""", (meet_level().upper(),)
                 ).fetchall()
                 strength = connection.execute(
                     """SELECT c.id,
@@ -137,9 +139,15 @@ class IPSGMQtApplication(QMainWindow):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(12, 22, 12, 16)
         side.setSpacing(3)
-        brand = QLabel("  IPSGM")
+        identity = QHBoxLayout()
+        identity.setContentsMargins(8, 0, 0, 0)
+        mark = QLabel()
+        mark.setPixmap(nav_icon("trophy", "#69E9CD").pixmap(29, 29))
+        identity.addWidget(mark)
+        brand = QLabel("IPSGM")
         brand.setObjectName("brand")
-        side.addWidget(brand)
+        identity.addWidget(brand, 1)
+        side.addLayout(identity)
         self.meet_year_label = QLabel()
         self.meet_year_label.setObjectName("sidebarFoot")
         side.addWidget(self.meet_year_label)
@@ -166,8 +174,7 @@ class IPSGMQtApplication(QMainWindow):
             heading.setObjectName("groupLabel")
             side.addWidget(heading)
             for label, icon, action in links:
-                button = QPushButton(nav_icon(icon), "  " + label)
-                button.setObjectName("navButton")
+                button = NavigationButton(nav_icon(icon), "  " + label.replace("&", "&&"))
                 button.clicked.connect(action)
                 side.addWidget(button)
         side.addStretch()
@@ -179,13 +186,18 @@ class IPSGMQtApplication(QMainWindow):
         main.setContentsMargins(22, 20, 22, 10)
         main.setSpacing(16)
         shell.addLayout(main, 1)
-        top = QHBoxLayout()
+        self.banner = MeetBanner()
+        top = QHBoxLayout(self.banner)
+        top.setContentsMargins(22, 16, 22, 16)
+        top.setSpacing(10)
         titles = QVBoxLayout()
+        titles.setSpacing(4)
+        titles.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         title = QLabel("Meet overview")
-        title.setObjectName("pageTitle")
+        title.setObjectName("bannerTitle")
         titles.addWidget(title)
         self.meet_subtitle = QLabel()
-        self.meet_subtitle.setObjectName("muted")
+        self.meet_subtitle.setObjectName("bannerSubtitle")
         self._update_meet_year_labels()
         titles.addWidget(self.meet_subtitle)
         top.addLayout(titles, 1)
@@ -193,39 +205,49 @@ class IPSGMQtApplication(QMainWindow):
         guide.setShortcut("F1")
         guide.setToolTip("Open the meet guide (F1)")
         guide.clicked.connect(self.open_guide)
+        guide.setObjectName("bannerAction")
         top.addWidget(guide)
         refresh = QPushButton("Refresh")
         refresh.setShortcut("F5")
         refresh.setToolTip("Reload meet data (F5)")
         refresh.clicked.connect(self.refresh_dashboard)
+        refresh.setObjectName("bannerAction")
         top.addWidget(refresh)
         add = QPushButton("+  Add college")
         add.setShortcut("Ctrl+N")
-        add.setObjectName("primaryButton")
+        add.setObjectName("bannerPrimary")
         add.clicked.connect(lambda: self.edit_college(False))
         top.addWidget(add)
-        main.addLayout(top)
+        main.addWidget(self.banner)
 
         cards = QHBoxLayout()
         self.stat_labels = []
-        for caption, color in (("Colleges", "#3478EE"), ("Students", "#10B59A"),
-                               ("Staff", "#956AF0"), ("Chest numbers", "#ED963F")):
+        cards.setSpacing(12)
+        for caption, icon, color, tint in (
+            ("Colleges", "college", "#2259BD", "#E4EDFF"),
+            ("Students", "person", "#087C69", "#DCF8EF"),
+            ("Staff", "badge", "#7548C2", "#F0E9FF"),
+            ("Chest numbers", "number", "#AC5C14", "#FFF0D9"),
+        ):
             card = QFrame()
             card.setObjectName("statCard")
-            box = QVBoxLayout(card)
-            box.setContentsMargins(16, 14, 16, 14)
-            line = QHBoxLayout()
-            dot = QLabel()
-            dot.setFixedSize(9, 9)
-            dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
-            line.addWidget(dot)
+            box = QHBoxLayout(card)
+            box.setContentsMargins(15, 13, 15, 13)
+            stack = QVBoxLayout()
+            stack.setSpacing(3)
             label = QLabel(caption)
             label.setObjectName("muted")
-            line.addWidget(label, 1)
-            box.addLayout(line)
+            stack.addWidget(label)
             value = QLabel("—")
             value.setObjectName("metric")
-            box.addWidget(value)
+            stack.addWidget(value)
+            box.addLayout(stack, 1)
+            symbol = QLabel()
+            symbol.setFixedSize(38, 38)
+            symbol.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            symbol.setStyleSheet(f"background: {tint}; border-radius: 12px;")
+            symbol.setPixmap(nav_icon(icon, color).pixmap(22, 22))
+            box.addWidget(symbol)
             self.stat_labels.append(value)
             cards.addWidget(card, 1)
         main.addLayout(cards)
@@ -279,6 +301,7 @@ class IPSGMQtApplication(QMainWindow):
         layout.addWidget(self.toolbar)
 
         self.model = DirectoryModel(self)
+        self.model.rooms_header = f"{meet_level()} Rooms"
         self.table = QTableView()
         self.table.setModel(self.model)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -291,6 +314,8 @@ class IPSGMQtApplication(QMainWindow):
         for index, (_, _, width) in enumerate(COLUMNS):
             self.table.setColumnWidth(index, width)
         self.table.horizontalHeader().setMinimumSectionSize(66)
+        self.table.setColumnWidth(1, 208)
+        self.table.setColumnWidth(6, 126)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.sortByColumn(1, Qt.SortOrder.AscendingOrder)
         self.table.setSortingEnabled(True)
@@ -370,7 +395,7 @@ class IPSGMQtApplication(QMainWindow):
     def _update_meet_year_labels(self) -> None:
         year = int(load_app_settings()["meet_year"])
         self.meet_year_label.setText(f"  Season  {year}–{str(year + 1)[-2:]}")
-        self.meet_subtitle.setText(f"Inter Polytechnic Sports & Games Meet · {year}–{str(year + 1)[-2:]}")
+        self.meet_subtitle.setText(f"Inter Polytechnic Sports & Games Meet · {meet_level()} · {year}–{str(year + 1)[-2:]}")
 
     def open_settings(self) -> None:
         dialog = QtSettingsDialog(self)
@@ -384,6 +409,7 @@ class IPSGMQtApplication(QMainWindow):
     def _settings_updated(self, settings: dict[str, Any]) -> None:
         apply_theme(str(settings.get("theme", "light")))
         self._update_meet_year_labels()
+        self.model.rooms_header = f"{meet_level()} Rooms"
         self.statusBar().showMessage("Settings saved", 4000)
         self.refresh_dashboard()
 
@@ -487,6 +513,7 @@ class IPSGMQtApplication(QMainWindow):
                 data["rooms"].get(key, ""), college["contact_person"] or "",
                 college["contact_phone"] or "",
             ))
+        self.banner.animate()
         self.model.records = records
         self.model.rebuild()
         for label, value in zip(self.stat_labels, data["totals"]):
@@ -602,78 +629,51 @@ class _ParticipantLoadWorker(QRunnable):
                 room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS full_name,
-                              gender,
                               id, 'STUDENT' AS kind
                        FROM students WHERE college_id=? AND is_active=1""",
                     (self.college_id,),
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'') AS person_code, full_name,
-                              gender,
                               id, 'STAFF' AS kind
                        FROM staff_members
                        WHERE college_id=? AND is_active=1
                          AND staff_category='PARTICIPATING_FACULTY'""",
                     (self.college_id,),
                 ).fetchall()
-                fee_rows = connection.execute(
-                    """SELECT charge_code, amount_paise FROM fee_rules
-                       WHERE charge_code IN ('STUDENT_REGIONAL','STUDENT_STATE','FACULTY_EVENT')"""
-                ).fetchall()
-                fee_rates = {row["charge_code"]: int(row["amount_paise"]) for row in fee_rows}
-                paid_rows = connection.execute(
-                    """SELECT notes, level_code, COALESCE(SUM(amount_paise),0) AS paid_paise
-                       FROM payment_records
-                       WHERE is_voided=0 AND college_id=? AND notes LIKE 'PERSON_PAYMENT|%'
-                       GROUP BY notes, level_code""",
-                    (self.college_id,),
-                ).fetchall()
-                paid_by_marker = {
-                    (row["notes"], row["level_code"]): int(row["paid_paise"])
-                    for row in paid_rows
-                }
-                staff_event_rows = connection.execute(
-                    """SELECT a.staff_id, cl.code AS level_code, COUNT(*) AS event_count
-                       FROM staff_event_assignments a
+                level = self.competition_level
+                rates = dict(connection.execute(
+                    "SELECT charge_code, amount_paise FROM fee_rules WHERE charge_code IN (?, 'FACULTY_EVENT')",
+                    (f"STUDENT_{level}",),
+                ))
+                paid = dict(connection.execute(
+                    """SELECT notes, SUM(amount_paise) FROM payment_records
+                       WHERE is_voided=0 AND college_id=? AND level_code=? AND notes LIKE 'PERSON_PAYMENT|%'
+                       GROUP BY notes""",
+                    (self.college_id, level),
+                ))
+                participating_staff = {row["staff_id"] for row in connection.execute(
+                    """SELECT DISTINCT a.staff_id FROM staff_event_assignments a
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
                        JOIN staff_members sm ON sm.id=a.staff_id
-                       WHERE sm.college_id=? AND sm.is_active=1
-                         AND sm.staff_category='PARTICIPATING_FACULTY'
-                         AND cl.code IN ('REGIONAL','STATE')
-                       GROUP BY a.staff_id, cl.code""",
-                    (self.college_id,),
-                ).fetchall()
-                staff_event_counts = {
-                    (int(row["staff_id"]), row["level_code"]): int(row["event_count"])
-                    for row in staff_event_rows
-                }
+                       WHERE sm.college_id=? AND cl.code=?""",
+                    (self.college_id, level),
+                )}
 
             data = []
             for person in list(students) + list(staff):
-                statuses = {}
-                person_id = int(person["id"])
-                for level in ("REGIONAL", "STATE"):
-                    if person["kind"] == "STUDENT":
-                        charge = f"STUDENT_{level}"
-                        marker = f"PERSON_PAYMENT|STUDENT|{person_id}|{level}"
-                        fee = fee_rates.get(charge, 0)
-                        paid = paid_by_marker.get((marker, level), 0)
-                        statuses[level] = "Paid" if fee > 0 and paid >= fee else "Unpaid"
-                    else:
-                        marker = f"PERSON_PAYMENT|STAFF|{person_id}|{level}"
-                        if staff_event_counts.get((person_id, level), 0) == 0:
-                            statuses[level] = "No Event"
-                        else:
-                            fee = fee_rates.get("FACULTY_EVENT", 0)
-                            paid = paid_by_marker.get((marker, level), 0)
-                            statuses[level] = "Paid" if fee > 0 and paid >= fee else "Unpaid"
+                kind = person["kind"]
+                marker = f"PERSON_PAYMENT|{kind}|{person['id']}|{level}"
+                charge = f"STUDENT_{level}" if kind == "STUDENT" else "FACULTY_EVENT"
+                fee = rates.get(charge, 0)
+                status = "Paid" if fee > 0 and paid.get(marker, 0) >= fee else "Unpaid"
+                if kind == "STAFF" and person["id"] not in participating_staff:
+                    status = "No Event"
                 data.append((
                     person["person_code"] or "—",
                     person["full_name"],
-                    person["gender"] or "—",
                     room_text,
-                    statuses["REGIONAL"],
-                    statuses["STATE"],
+                    status,
                 ))
             self.signals.finished.emit(data)
         except Exception as exc:
@@ -684,13 +684,14 @@ class CollegeParticipantsDialog(QDialog):
     """Searchable combined student and participating-faculty roster."""
 
     HEADERS = (
-        "PIN / CFMS ID", "Name", "Gender", "Assigned Room(s)", "Regional Payment", "State Payment",
+        "PIN / CFMS ID", "Name", "Assigned Room(s)", "Payment",
     )
 
     def __init__(self, parent: QWidget, college_id: int, college_label: str) -> None:
         super().__init__(parent)
         self.college_id = college_id
         self.college_label = college_label
+        self.HEADERS = (*self.HEADERS[:-1], f"{meet_level()} Payment")
         self.all_rows: list[tuple[str, ...]] = []
         self.thread_pool = QThreadPool.globalInstance()
         self.setWindowTitle(f"Participants · {college_label}")
@@ -703,14 +704,15 @@ class CollegeParticipantsDialog(QDialog):
         layout.addWidget(heading)
         toolbar = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search ID, name, gender, assigned room or payment…")
+        self.search.setPlaceholderText("Search ID, name, assigned room or payment…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
         toolbar.addWidget(self.search, 1)
         self.level_filter = Dropdown()
-        self.level_filter.addItems(["Regional", "State"])
+        self.level_filter.addItem(meet_level())
+        self.level_filter.setEnabled(False)
         self.level_filter.currentIndexChanged.connect(self._load_participants)
-        toolbar.addWidget(QLabel("Room level"))
+        toolbar.addWidget(QLabel("IPSGM level"))
         toolbar.addWidget(self.level_filter)
         self.export_button = QPushButton("Export Excel")
         self.export_button.clicked.connect(self.export_excel)
@@ -807,20 +809,17 @@ class CollegeParticipantsDialog(QDialog):
 
 
 
-def registration_fields(fields):
+def registration_fields(fields, *, widths=None):
     """Keep labels visible after data entry and give the college picker extra space."""
     grid = QGridLayout()
-    for i, (caption, widget) in enumerate(fields):
-        row, column = divmod(i, 4)
-        span = 4 - column if i == len(fields) - 1 else 1
+    for column, (caption, widget) in enumerate(fields):
         label = QLabel(caption)
         label.setObjectName("muted")
         label.setBuddy(widget)
         widget.setAccessibleName(caption)
-        grid.addWidget(label, row * 2, column, 1, span)
-        grid.addWidget(widget, row * 2 + 1, column, 1, span)
-    for column in range(4):
-        grid.setColumnStretch(column, 2 if column == 3 else 1)
+        grid.addWidget(label, 0, column)
+        grid.addWidget(widget, 1, column)
+        grid.setColumnStretch(column, widths[column] if widths else (2 if column == len(fields) - 1 else 1))
     return grid
 
 
@@ -872,6 +871,7 @@ class StaffManagementDialog(QDialog):
 
         actions = QHBoxLayout()
         self.save_button = QPushButton("Add Staff")
+        self.save_button.setMinimumWidth(self.save_button.fontMetrics().horizontalAdvance("Update Staff") + 42)
         self.save_button.setObjectName("primaryButton")
         self.save_button.clicked.connect(self.save_staff)
         actions.addWidget(self.save_button)
@@ -941,8 +941,8 @@ class StaffManagementDialog(QDialog):
                        FROM staff_event_assignments a
                        JOIN staff_events e ON e.id=a.staff_event_id
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
-                       WHERE e.is_active=1
-                       ORDER BY e.event_name"""
+                       WHERE e.is_active=1 AND cl.code=?
+                       ORDER BY e.event_name""", (meet_level().upper(),)
                 ).fetchall()
             game_labels: dict[int, list[str]] = {}
             for assignment in assignments:
@@ -1151,21 +1151,19 @@ class StaffManagementDialog(QDialog):
                        JOIN competition_levels cl ON cl.id=a.competition_level_id
                        WHERE a.staff_id=?""", (staff_id,)
                 ).fetchall()
-                levels = [str(row["code"]).upper() for row in connection.execute(
-                    "SELECT code FROM competition_levels ORDER BY id"
-                ).fetchall()]
+                levels = [meet_level().upper()]
             if not events:
                 QMessageBox.information(self, "No games", "No active staff games are configured for this gender.")
                 return
             current = {(str(row["level_code"]).upper(), int(row["staff_event_id"])): int(row["id"])
                        for row in current_rows}
-            selected = {event_id for (_level, event_id) in current}
+            selected = {event_id for (level, event_id) in current if level in levels}
             dialog = QDialog(self)
             dialog.setWindowTitle(f'Staff games · {staff["full_name"]}')
             dialog.resize(520, 620)
             layout = QVBoxLayout(dialog)
             layout.addWidget(QLabel(f'{staff["full_name"]} · {staff["staff_code"] or "No CFMS ID"}'))
-            layout.addWidget(QLabel("Choose games once; the selection applies to both Regional and State."))
+            layout.addWidget(QLabel(f"Choose games for {meet_level()}."))
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             body = QWidget()
@@ -1239,7 +1237,7 @@ class StaffManagementDialog(QDialog):
 class StudentManagementDialog(QDialog):
     """Qt participant management backed by the existing student services and schema."""
 
-    HEADERS = ("PIN", "Participant", "College", "Gender", "Sports", "Games", "Approval")
+    HEADERS = ("PIN", "Participant", "College", "Mobile", "Date of birth", "Branch", "Year", "Sports", "Games", "Approval")
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -1256,44 +1254,69 @@ class StudentManagementDialog(QDialog):
     def _build(self) -> None:
         root = QVBoxLayout(self)
         heading = QLabel("Student Management")
-        heading.setObjectName("sectionTitle")
+        heading.setObjectName("pageTitle")
         header = QHBoxLayout()
         header.addWidget(heading, 1)
         add_excel_actions(self, header, "Students")
         root.addLayout(header)
-        root.addWidget(QLabel("Fill in the required fields (*). Select a row to edit, or double-click to check eligibility. Clear Form starts a new entry."))
-
+        root.setSpacing(12)
+        editor = QFrame()
+        editor.setObjectName("panel")
+        form = QVBoxLayout(editor)
+        form.setContentsMargins(16, 14, 16, 14)
+        form.setSpacing(10)
+        root.addWidget(editor)
         self.pin = QLineEdit()
         self.pin.setPlaceholderText("PIN number")
         self.name = QLineEdit()
         self.name.setPlaceholderText("Participant name")
-        self.gender = Dropdown()
-        self.gender.addItems(["Male", "Female", "Other"])
+        self.mobile = QLineEdit()
+        self.mobile.setPlaceholderText("Mobile number")
+        self.dob = QLineEdit()
+        self.dob.setPlaceholderText("DD/MM/YYYY")
+        self.branch = QLineEdit()
+        self.branch.setPlaceholderText("e.g. ECE")
+        self.year_of_study = QLineEdit()
+        self.year_of_study.setPlaceholderText("e.g. III")
         self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
         self.college.setSizeAdjustPolicy(Dropdown.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college.setPlaceholderText("Choose a college")
         self.college.setCurrentIndex(-1)
-        root.addLayout(registration_fields((
+        form.addLayout(registration_fields((
             ("PIN *", self.pin), ("Student name *", self.name),
-            ("Gender", self.gender), ("College *", self.college),
-        )))
+            ("Mobile", self.mobile), ("Date of birth", self.dob),
+            ("Branch / Department", self.branch), ("Year of study", self.year_of_study),
+            ("College *", self.college),
+        ), widths=(12, 18, 11, 11, 12, 9, 31)))
 
+        entry_actions = QHBoxLayout()
+        self.entry_info = QLabel("Select a row to edit the student. Double-click to check eligibility.")
+        self.entry_info.setTextFormat(Qt.TextFormat.PlainText)
+        self.entry_info.setWordWrap(True)
+        self.entry_info.setObjectName("muted")
+        entry_actions.addWidget(self.entry_info, 1)
+        reset = QPushButton("Clear Form")
+        reset.clicked.connect(self.clear_form)
+        entry_actions.addWidget(reset)
+        form.addLayout(entry_actions)
         actions = QHBoxLayout()
         self.save_button = QPushButton("Add Student")
+        self.save_button.setMinimumWidth(self.save_button.fontMetrics().horizontalAdvance("Update Student") + 42)
         self.save_button.setObjectName("primaryButton")
         self.save_button.clicked.connect(self.save_student)
-        actions.addWidget(self.save_button)
+        entry_actions.addWidget(self.save_button)
+        actions.addWidget(QLabel("Roster"))
         for label, handler in (
             ("Approve Selected", self.approve_selected),
             ("Reject Selected", self.reject_selected),
             ("Select All", self.select_all),
             ("Edit Sports / Games", self.edit_events),
             ("Delete Selected", self.delete_selected),
-            ("Clear Form", self.clear_form),
         ):
             button = QPushButton(label)
             if label == "Delete Selected":
+                actions.addStretch()
                 button.setObjectName("dangerButton")
             button.clicked.connect(handler)
             actions.addWidget(button)
@@ -1315,7 +1338,8 @@ class StudentManagementDialog(QDialog):
         self.college_filter.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.college_filter, 2)
         self.level = Dropdown()
-        self.level.addItems(["Regional", "State"])
+        self.level.addItem(meet_level())
+        self.level.setEnabled(False)
         self.level.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.level)
         self.approval_filter = Dropdown()
@@ -1333,6 +1357,8 @@ class StudentManagementDialog(QDialog):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -1401,7 +1427,8 @@ class StudentManagementDialog(QDialog):
                 status = displayed_status(row)
                 values = (
                     row["pin_number"], row["participant_name"], row["college_name"],
-                    row["gender"] or "",
+                    row["mobile"] or "", row["date_of_birth"] or "",
+                    row["branch_department"] or "", row["year_of_study"] or "",
                     ", ".join(labels.get(sid, {}).get("sports", [])) or "—",
                     ", ".join(labels.get(sid, {}).get("games", [])) or "—", status,
                 )
@@ -1444,13 +1471,17 @@ class StudentManagementDialog(QDialog):
             if row is None or not row["is_active"]:
                 return
             self.selected_student_id = student_id
+            self.branch.setText(row["branch_department"] or "")
+            self.year_of_study.setText(row["year_of_study"] or "")
+            self.entry_info.setText("Editing the selected student")
             self.pin.setText(str(row["pin_number"]))
             if _column == 0:
                 self.pin.setFocus()
                 self.pin.selectAll()
             self.college.setEnabled(False)
             self.name.setText(str(row["participant_name"] or ""))
-            self.gender.setCurrentText(str(row["gender"] or "Male"))
+            self.mobile.setText(row["mobile"] or "")
+            self.dob.setText(row["date_of_birth"] or "")
             self.college.setCurrentText(next(
                 (label for label, cid in self.college_ids.items() if cid == int(row["college_id"])), ""
             ))
@@ -1463,7 +1494,10 @@ class StudentManagementDialog(QDialog):
             payload = {
                 "participant_name": self.name.text().strip(),
                 "pin_number": self.pin.text().strip(),
-                "gender": self.gender.currentText(),
+                "mobile": self.mobile.text().strip(),
+                "date_of_birth": self.dob.text().strip(),
+                "branch_department": self.branch.text().strip(),
+                "year_of_study": self.year_of_study.text().strip(),
             }
             with get_connection() as connection:
                 service = StudentService(connection)
@@ -1472,6 +1506,7 @@ class StudentManagementDialog(QDialog):
                     if college_id is None:
                         raise ValueError("Select a college before adding a student.")
                     payload["college_id"] = college_id
+                    payload["gender"] = "Male"
                     service.create_student(payload)
                     message = "Student record created."
                 else:
@@ -1487,11 +1522,15 @@ class StudentManagementDialog(QDialog):
 
     def clear_form(self) -> None:
         self.selected_student_id = None
+        self.entry_info.setText("Select a row to edit the student. Double-click to check eligibility.")
         self.pin.setEnabled(True)
         self.college.setEnabled(True)
         for field in (self.pin, self.name):
             field.clear()
-        self.gender.setCurrentIndex(0)
+        self.mobile.clear()
+        self.dob.clear()
+        self.branch.clear()
+        self.year_of_study.clear()
         self.save_button.setText("Add Student")
         self.table.clearSelection()
 
@@ -1611,8 +1650,9 @@ class StudentManagementDialog(QDialog):
                        ORDER BY id""", (student_id,)
                 ).fetchall()
                 assignments = connection.execute(
-                    "SELECT DISTINCT event_id FROM event_assignments WHERE student_id=? AND is_active=1",
-                    (student_id,),
+                    "SELECT DISTINCT event_id FROM event_assignments WHERE student_id=? AND is_active=1 "
+                    "AND competition_level_id=(SELECT id FROM competition_levels WHERE code=?)",
+                    (student_id, self.level.currentText().upper()),
                 ).fetchall()
                 selected_ids = {int(row["event_id"]) for row in preferences}
                 selected_ids.update(int(row["event_id"]) for row in assignments)
@@ -1627,7 +1667,7 @@ class StudentManagementDialog(QDialog):
                     ).fetchone()
                 batch_id = batch["import_batch_id"] if batch else None
             if not events:
-                QMessageBox.information(self, "No events", "No active events are configured for this student's gender.")
+                QMessageBox.information(self, "No events", "No active events are configured for students.")
                 return
             dialog = QDialog(self)
             dialog.setWindowTitle(f'Sports / Games · {student["participant_name"]}')
@@ -1641,8 +1681,7 @@ class StudentManagementDialog(QDialog):
                 for pending in pending_preferences:
                     pending_label = QLabel(
                         f" PENDING · {pending['source_event_name']} — "
-                        f"No exact active official event matched this imported choice "
-                        f"for {student['gender'] or 'unspecified gender'}. "
+                        f"No exact active official event matched this imported choice. "
                         "Select the correct official event below."
                     )
                     pending_label.setWordWrap(True)
@@ -1689,8 +1728,9 @@ class StudentManagementDialog(QDialog):
                             if old["event_id"] is None or int(old["event_id"]) not in chosen:
                                 connection.execute("DELETE FROM participant_event_preferences WHERE id=?", (int(old["id"]),))
                         old_assignments = connection.execute(
-                            "SELECT id, event_id FROM event_assignments WHERE student_id=? AND is_active=1",
-                            (student_id,),
+                            "SELECT id, event_id FROM event_assignments WHERE student_id=? AND is_active=1 "
+                            "AND competition_level_id=(SELECT id FROM competition_levels WHERE code=?)",
+                            (student_id, self.level.currentText().upper()),
                         ).fetchall()
                         for old in old_assignments:
                             if int(old["event_id"]) not in chosen:

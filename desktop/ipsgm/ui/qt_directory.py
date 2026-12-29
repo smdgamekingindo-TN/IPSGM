@@ -8,6 +8,8 @@ from ipsgm.ui.directory import COLUMNS, visible_rows
 
 
 class DirectoryModel(QAbstractTableModel):
+    rooms_header = "Rooms"
+
     def __init__(self, parent):
         super().__init__(parent)
         self.records = []
@@ -25,6 +27,8 @@ class DirectoryModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+            if COLUMNS[section][0] == "rooms":
+                return self.rooms_header
             return COLUMNS[section][1]
         return None
 

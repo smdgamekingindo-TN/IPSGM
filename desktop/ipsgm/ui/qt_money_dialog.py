@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -67,7 +68,8 @@ class QtMoneyCalculatorDialog(QDialog):
         toolbar.addWidget(QLabel("College"))
         toolbar.addWidget(self.college_filter, 2)
         self.level_filter = Dropdown()
-        self.level_filter.addItems(["Regional", "State"])
+        self.level_filter.addItem(meet_level())
+        self.level_filter.setEnabled(False)
         self.level_filter.setMinimumWidth(120)
         self.level_filter.currentIndexChanged.connect(self.calculate)
         toolbar.addWidget(QLabel("Competition"))

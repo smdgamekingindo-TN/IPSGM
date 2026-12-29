@@ -56,7 +56,7 @@ Set `IPSGM_DATA_DIR` to use another data directory. Local database files are exc
 
 ## Implemented
 - SQLite connection and migrations
-- Competition levels: Regional and State
+- **Settings → IPSGM level** sets Regional (default) or State across Qt windows. Save edits before switching. Confirming the change closes other windows. Registrations, imported preferences and chest numbers are shared. Payments, room allocations, official assignments and results use the selected level.
 - College create, list, search, update and permanent deletion of a selected college with linked operational records
 - College code uniqueness and required-field/email validation
 - Qt 6 registration workspaces with direct Excel import and export
@@ -64,17 +64,23 @@ Set `IPSGM_DATA_DIR` to use another data directory. Local database files are exc
 
 ## Excel entry forms
 
+Choose **Students → Student template** for the current registration sheet. Enter one row per event. Repeat the college, PIN and student name on every row, for example `010 - Andhra Polytechnic`, `24010-EC-061` and `Arun Kumar`. Select **Import Students**. Qt student entries use boys’ eligibility rules. Mobile, date of birth, branch / department and year of study are optional and editable in Student Management. Review the first 50 rows and the distinct student and college counts before importing.
+
+- The required headings are **College Name and Code**, **Event Name**, **Student PIN** and **Student Full Name**. Use **Date of Birth**, **Branch / Department**, **Year of Study** and **Mobile Number** for additional details. The importer ignores **Remarks**. Enter dates as Excel dates, DD/MM/YYYY or YYYY-MM-DD.
+- Multiple events for one college and PIN merge into one student. Selecting that student shows the imported details. Reimport fills missing details without overwriting existing values. Unmatched events remain available for review.
+- The existing registration list export and older event tick sheets remain available. Use **Settings → Enable interface animations** to turn dashboard motion on or off.
+
 Open **Students**, **Staff** or **Room allocation**. Choose Import, select one or more Excel files and confirm the row count. Each matching sheet is read automatically. Export saves the visible list. Export an empty list to get a template. These lists are for registration, so importing them does not restore approvals or payments. Use database backup for a full transfer.
 
-- **Students** accepts athletics, games and combined entry forms. The title gives the gender and the polytechnic line gives the college code. Use a tick under each event. Matching names and PINs can gain new events from another file. Conflicting identities are skipped.
-- **Staff** accepts the same tick layout with staff events, or an exported staff list. Use Staff Code or CFMS ID when available. Games are regional by default. Use State Games for state entries.
+- **Students** accepts athletics, games and combined entry forms. The polytechnic line gives the college code. Use a tick under each event. Matching names and PINs can gain new events from another file. Conflicting identities are skipped.
+- **Staff** accepts the same tick layout with staff events, or an exported staff list. Use Staff Code or CFMS ID when available. Games use the active IPSGM level.
 - **Rooms** reads Room Number and Room Limit. Room Type is optional and defaults to mixed. Use the allocation controls after adding rooms.
 
 ## Participant eligibility rules
 
 The eligibility service currently evaluates the rules that can be represented without inventing missing official policy:
 
-- Under 21 on the supplied guideline reference date, **2026-06-01**.
+- The guidelines require participants to be under 21 on **2026-06-01**. Check age manually. The software stores DOB when supplied and checks the admission year from the PIN.
 - Bona fide regular student status, or industrial training that is part of the academic schedule.
 - Athletics event limits: boys/Male: maximum 3 track and 2 field; girls/Female: maximum 2 track and 2 field.
 - Existing and proposed athletics entries are counted together for the selected competition level.
@@ -96,7 +102,7 @@ Migration `0002_students_events_eligibility.sql` adds:
 
 `StudentService` maintains imported participant records and persists eligibility decisions. `ParticipantAssignmentService` checks event category compatibility, evaluates event limits using existing plus proposed assignments, blocks assignments that are definitely ineligible, and generates chest numbers. Outcomes marked `NEEDS_REVIEW` remain visible for operator review rather than being silently treated as ineligible.
 
-Student and event management windows are now connected to these services. Student editing, approval/rejection, permanent selected-record deletion and the import-history overview are implemented. Eligibility uses the admission year encoded in the student PIN. Student registration requires neither birth date, phone number nor year/branch. New staff register as participating faculty. Editing an existing record preserves its original role and stored contact details. Participant-to-event assignment management, official event catalogue seeding, event-choice import, institution limits and chest-number generation are implemented. Faculty/staff records, approval/rejection, permanent selected-record deletion and staff-game assignments are available. The fee calculator applies ₹400 Regional / ₹600 State once per assigned student per level, ₹500 per participating-faculty event per level, and the institution contribution of ₹50 per enrolled student with a ₹750 minimum. It separates the host-paid ₹500/day officiating umpire/referee honorarium from college dues. Host rooms can be created and allocated by bed capacity to participating colleges. The guidelines provide free, unfurnished accommodation on request; room occupancy is tracked for logistics and does not add a fee. The dashboard has a prominent **ADD POINTS** action and a matching navigation item. The Add Points screen lets the operator choose the competition level and event, select one or more assigned participants, choose their placing, and save. Points are calculated automatically from the official sports/games table rather than typed as arbitrary values. Event results are stored individually against each assigned student and event. A team or relay placing is entered for each selected roster member, so each participant receives their own award. College standings sum those individual student-event awards; they do not award a single lump sum per college. Separate standings are available for overall, boys/girls sports, individual sports, and boys/girls games.
+Student and event management windows are now connected to these services. Student editing, approval/rejection, permanent selected-record deletion and the import-history overview are implemented. Eligibility uses the admission year encoded in the student PIN. Student registration requires neither birth date, phone number nor year/branch. New staff register as participating faculty. Editing an existing record preserves its original role and stored contact details. Participant-to-event assignment management, official event catalogue seeding, event-choice import, institution limits and chest-number generation are implemented. Faculty/staff records, approval/rejection, permanent selected-record deletion and staff-game assignments are available. The fee calculator applies ₹400 Regional / ₹600 State once per assigned student per level, ₹500 per participating-faculty event per level, and the institution contribution of ₹50 per enrolled student with a ₹750 minimum. It separates the host-paid ₹500/day officiating umpire/referee honorarium from college dues. Host rooms can be created and allocated by bed capacity to participating colleges. The guidelines provide free, unfurnished accommodation on request; room occupancy is tracked for logistics and does not add a fee. The dashboard has a prominent **ADD POINTS** action and a matching navigation item. The Add Points screen lets the operator choose an event, select one or more assigned participants, choose their placing, and save. Points are calculated automatically from the official sports/games table rather than typed as arbitrary values. Event results are stored individually against each assigned student and event. A team or relay placing is entered for each selected roster member, so each participant receives their own award. College standings sum those individual student-event awards; they do not award a single lump sum per college. Separate standings are available for overall, boys/girls sports, individual sports, and boys/girls games.
 
 
 ## Windows executable packaging
@@ -126,7 +132,7 @@ Use **Staff → Staff event rules** to choose individual or team events and set 
 
 The acknowledgement header uses the [Andhra Polytechnic, Kakinada crest](https://andhrapolytechnickakinada.ac.in//media/andhrapolytechnickakinada_ac_in/1672074065.jpg) bundled for offline printing. The meet year follows the dashboard setting.
 
-The receipt type defaults to **Students only**. Select one college or **All colleges** and choose **Regional** or **State**. A4 acknowledgements use the configured academic year and summarize the current roster without listing names or PINs.
+The receipt type defaults to **Students only**. Select one college or **All colleges** for the current IPSGM level. A4 acknowledgements use the configured academic year and summarize the current roster without listing names or PINs.
 
 - **Combined** includes students and participating staff on the same page. **Students only** and **Staff only** restrict the counts and totals to that category.
 - **Separate** creates one acknowledgement for each category with a valid payment. The optional institution contribution appears once per college on the first page in the export.

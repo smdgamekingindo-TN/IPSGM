@@ -1,4 +1,5 @@
 """Search and reprint persisted fee receipts."""
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import Qt, QItemSelectionModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
@@ -19,7 +20,7 @@ class ReceiptHistory(QDialog):
         self.setWindowTitle("Fee receipts · IPSGM")
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Fee payment acknowledgement"))
+        layout.addWidget(QLabel("Payment Receipt"))
         self.college = Dropdown()
         self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college.setMinimumContentsLength(35)
@@ -27,7 +28,8 @@ class ReceiptHistory(QDialog):
         layout.addWidget(self.college)
         options = QHBoxLayout()
         self.level = Dropdown()
-        self.level.addItems(["Regional", "State"])
+        self.level.addItem(meet_level())
+        self.level.setEnabled(False)
         self.kind = Dropdown()
         self.kind.addItems(self.TYPES)
         for label, field in [("Competition", self.level), ("Receipt type", self.kind)]:
@@ -97,7 +99,7 @@ class ReceiptHistory(QDialog):
         try:
             with get_connection() as connection:
                 rows = [row for row in PaymentService(connection).list_all_payments()
-                        if not row["is_voided"]]
+                        if not row["is_voided"] and row["level_code"] in (None, "", self.level.currentText().upper())]
             self.college.clear()
             self.college.addItem("All colleges")
             colleges = {row["college_id"]: f'{row["college_code"]} · {row["college_name"]}' for row in rows}
@@ -166,7 +168,7 @@ class ReceiptHistory(QDialog):
         name = "All-colleges" if college_id is None else f"College-{college_id}"
         name += f"-{self.level.currentText()}-{self.kind.currentText()}"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save acknowledgements", name + "-receipts.pdf", "PDF (*.pdf)"
+            self, "Save fee receipts", name + "-receipts.pdf", "PDF (*.pdf)"
         )
         if not path:
             return

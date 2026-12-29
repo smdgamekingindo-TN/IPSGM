@@ -7,7 +7,7 @@ from typing import Any
 from ipsgm.database.record_deletion import delete_record_tree
 from ipsgm.repositories.participant_assignment_repository import ParticipantAssignmentRepository
 from ipsgm.repositories.student_repository import StudentRepository
-from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService
+from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService, _date_of_birth
 
 
 class StudentService:
@@ -88,8 +88,8 @@ class StudentService:
             "pin_number": str(data["pin_number"]).strip().upper(),
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender,
-            "date_of_birth": data.get("date_of_birth") or None,
-            "year_or_branch": data.get("year_or_branch") or None,
+            "date_of_birth": self._dob(data.get("date_of_birth")),
+            **self._study_fields(data),
             "mobile": data.get("mobile") or None,
             "regular_student": regular_value,
             "industrial_training": training_value,
@@ -243,7 +243,7 @@ class StudentService:
             total = int(approved_other_entries) + candidate_entries
             if total > int(limit_row["max_total"]):
                 result["errors"].append(
-                    f"College {student['gender'].lower()} athletics {group.lower()} limit exceeded: "
+                    f"College athletics {group.lower()} limit exceeded: "
                     f"{total}/{int(limit_row['max_total'])} event entries."
                 )
         if unmatched_count:
@@ -265,6 +265,23 @@ class StudentService:
             ),
         )
         return result
+
+    @staticmethod
+    def _study_fields(data, existing=None):
+        fields = {}
+        for key in ("branch_department", "year_of_study"):
+            value = data.get(key, existing[key] if existing else None)
+            fields[key] = str(value or "").strip() or None
+        # Preserve older combined values unless the separate fields actually changed.
+        combined = data.get("year_or_branch") or (existing["year_or_branch"] if existing else None)
+        if any(value != (existing[key] if existing else None) for key, value in fields.items()):
+            combined = " · ".join(filter(None, fields.values())) or None
+        return dict(fields, year_or_branch=combined)
+
+    @staticmethod
+    def _dob(value):
+        parsed = _date_of_birth(value)
+        return parsed.isoformat() if parsed else None
 
     def update_student(self, student_id: int, data: dict[str, Any]) -> bool:
         required = ("participant_name",)
@@ -288,10 +305,10 @@ class StudentService:
         payload = {
             "pin_number": pin,
             "participant_name": " ".join(str(data["participant_name"]).split()),
-            "gender": gender,
-            "date_of_birth": existing["date_of_birth"],
-            "year_or_branch": data.get("year_or_branch") if data.get("year_or_branch") not in (None, "") else existing["year_or_branch"],
-            "mobile": data.get("mobile") if data.get("mobile") not in (None, "") else existing["mobile"],
+            "gender": gender if "gender" in data else existing["gender"] or "Male",
+            "date_of_birth": self._dob(data["date_of_birth"]) if "date_of_birth" in data else existing["date_of_birth"],
+            **self._study_fields(data, existing),
+            "mobile": data.get("mobile", existing["mobile"]) or None,
             "regular_student": self._bool_or_none(
                 data.get("regular_student") if data.get("regular_student") not in (None, "")
                 else existing["regular_student"]

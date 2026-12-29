@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from openpyxl import Workbook
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
@@ -90,7 +91,8 @@ class QtRoomAllocationDialog(QDialog):
         controls.addWidget(QLabel("Participating college"))
         controls.addWidget(self.college_filter, 2)
         self.level_filter = Dropdown()
-        self.level_filter.addItems(["Regional", "State"])
+        self.level_filter.addItem(meet_level())
+        self.level_filter.setEnabled(False)
         controls.addWidget(QLabel("Competition"))
         controls.addWidget(self.level_filter)
         self.mode_filter = Dropdown()
@@ -140,7 +142,7 @@ class QtRoomAllocationDialog(QDialog):
         try:
             with get_connection() as connection:
                 service = RoomAllocationService(connection)
-                rooms = [dict(row) for row in service.list_rooms()]
+                rooms = [dict(row) for row in service.list_rooms(competition_level=self.level_filter.currentText())]
                 allocations = [dict(row) for row in service.list_allocations(
                     competition_level=self.level_filter.currentText()
                 )]
@@ -326,7 +328,7 @@ class QtRoomAllocationDialog(QDialog):
                     "(SELECT COUNT(*) FROM staff_members WHERE college_id=? AND is_active=1)",
                     (targets[0][1], targets[0][1]),
                 ).fetchone()[0])
-                rooms = [dict(row) for row in RoomAllocationService(connection).list_rooms()]
+                rooms = [dict(row) for row in RoomAllocationService(connection).list_rooms(competition_level=self.level_filter.currentText())]
             if people_count <= 0:
                 QMessageBox.warning(
                     self, "No participants",
@@ -388,7 +390,8 @@ class QtRoomAllocationDialog(QDialog):
             path += ".xlsx"
         try:
             with get_connection() as connection:
-                rows = [dict(row) for row in RoomAllocationService(connection).list_allocations()]
+                rows = [dict(row) for row in RoomAllocationService(connection).list_allocations(
+                    competition_level=self.level_filter.currentText())]
             workbook = Workbook()
             sheet = workbook.active
             sheet.title = "Room Allocations"
@@ -441,7 +444,8 @@ class QtCollegeRoomOverviewDialog(QDialog):
         layout.addWidget(title)
         toolbar = QHBoxLayout()
         self.level = Dropdown()
-        self.level.addItems(["Regional", "State"])
+        self.level.addItem(meet_level())
+        self.level.setEnabled(False)
         self.level.currentIndexChanged.connect(self.refresh)
         toolbar.addWidget(QLabel("Competition"))
         toolbar.addWidget(self.level)
@@ -503,14 +507,14 @@ class QtCollegeRoomOverviewDialog(QDialog):
             with get_connection() as connection:
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS person_name,
-                              gender, approval_status
+                              approval_status
                        FROM students WHERE college_id=? AND is_active=1
                        ORDER BY participant_name COLLATE NOCASE""",
                     (college_id,),
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'STAFF-'||id) AS person_code,
-                              full_name AS person_name, gender, approval_status
+                              full_name AS person_name, approval_status
                        FROM staff_members WHERE college_id=? AND is_active=1
                        ORDER BY full_name COLLATE NOCASE""",
                     (college_id,),
@@ -532,13 +536,12 @@ class QtCollegeRoomOverviewDialog(QDialog):
             heading = QLabel(f"{college_name} · Combined student and staff roster")
             heading.setObjectName("sectionTitle")
             root.addWidget(heading)
-            roster = QTableWidget(0, 5)
-            roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Gender", "Approval"))
+            roster = QTableWidget(0, 4)
+            roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Approval"))
             QtRoomAllocationDialog._configure_table(roster)
             for kind, records in (("Student", students), ("Staff", staff)):
                 for person in records:
                     values = (kind, person["person_code"], person["person_name"],
-                              person["gender"] or "",
                               person["approval_status"] or "PENDING")
                     QtRoomAllocationDialog._append_row(roster, values, len(values) + roster.rowCount())
             root.addWidget(QLabel(f"Students: {len(students)} · Staff: {len(staff)}"))

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -36,7 +37,8 @@ class QtPointsEntryDialog(QDialog):
             for row in self.colleges
         })
         with get_connection() as connection:
-            self.student_events = [dict(row) for row in EventService(connection).list_events()]
+            self.student_events = [dict(row) for row in EventService(connection).list_events()
+                                   if row["gender_category"] != "Female"]
             self.staff_events = [dict(row) for row in StaffService(connection).list_staff_events()]
         self._build()
         self.on_category_changed()
@@ -57,7 +59,8 @@ class QtPointsEntryDialog(QDialog):
 
         filters = QHBoxLayout()
         self.level = Dropdown()
-        self.level.addItems(["Regional", "State"])
+        self.level.addItem(meet_level())
+        self.level.setEnabled(False)
         self.category = Dropdown()
         self.category.addItems(["Sports", "Games"])
         self.college = Dropdown()
@@ -159,6 +162,8 @@ class QtPointsEntryDialog(QDialog):
         self.event.clear()
         for row in options:
             label = f'{row.get("event_name", "Event")} · {row.get("gender_category", "")}'
+            if not is_staff:
+                label = row["event_name"]
             self.event.addItem(label, (int(row["id"]), "STAFF" if is_staff else "STUDENT"))
         self.event.blockSignals(False)
         self.refresh_all()
@@ -434,11 +439,12 @@ class QtWinningsDialog(QDialog):
             for row in colleges
         })
         with get_connection() as connection:
-            self.student_events = [dict(row) for row in EventService(connection).list_events()]
+            self.student_events = [dict(row) for row in EventService(connection).list_events()
+                                   if row["gender_category"] != "Female"]
             self.staff_events = [dict(row) for row in StaffService(connection).list_staff_events()]
         self.event_options: dict[str, tuple[str, int] | None] = {"All Events": None}
         for row in self.student_events:
-            self.event_options[f'{row["event_name"]} · {row["gender_category"]}'] = ("STUDENT", int(row["id"]))
+            self.event_options[row["event_name"]] = ("STUDENT", int(row["id"]))
         for row in self.staff_events:
             self.event_options[f'STAFF · {row["event_name"]} · {row["gender_category"]}'] = ("STAFF", int(row["id"]))
         self._build()
@@ -455,7 +461,8 @@ class QtWinningsDialog(QDialog):
         root.addWidget(title)
         filters = QHBoxLayout()
         self.level = Dropdown()
-        self.level.addItems(["Regional", "State"])
+        self.level.addItem(meet_level())
+        self.level.setEnabled(False)
         self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
         self.event = Dropdown()

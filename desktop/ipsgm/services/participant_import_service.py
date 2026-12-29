@@ -13,7 +13,7 @@ class ParticipantImportService:
 
     STUDENT_FIELDS = {
         "pin_number", "participant_name", "gender", "date_of_birth",
-        "year_or_branch", "mobile", "regular_student", "industrial_training",
+        "year_or_branch", "branch_department", "year_of_study", "mobile", "regular_student", "industrial_training",
         "industrial_training_in_academic_schedule",
     }
 
@@ -314,8 +314,7 @@ class ParticipantImportService:
                                 r"^(sports|games)\s*:\s*", "", label, flags=re.IGNORECASE
                             ),
                             "reason": (
-                                f"No exact active official event matches '{label}' "
-                                f"for {gender or 'unspecified'} participants."
+                                f"No exact active official event matches '{label}'."
                             ),
                         })
             self.connection.execute("RELEASE SAVEPOINT participant_import")

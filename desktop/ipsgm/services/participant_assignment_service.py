@@ -239,14 +239,14 @@ class ParticipantAssignmentService:
             "eligibility": evaluation,
         }
 
-    def allocate_chest_numbers(self, student_ids: list[int]) -> list[dict[str, Any]]:
+    def allocate_chest_numbers(self, student_ids: list[int], *, level: str | None = None) -> list[dict[str, Any]]:
         """Assign one competition-wide random integer to each selected student."""
         ids = list(dict.fromkeys(int(value) for value in student_ids))
         if not ids:
             return []
         self.connection.execute("SAVEPOINT allocate_global_chest_numbers")
         try:
-            participants = athletics_roster(self.connection)
+            participants = athletics_roster(self.connection, level)
             total = len(participants)
             by_id = {int(row["id"]): row for row in participants}
             selected = []
@@ -258,7 +258,7 @@ class ParticipantAssignmentService:
                     raise ValueError(f"Student {sid} must be approved before chest-number allocation.")
                 if row["chest_number"] is None:
                     if not row["fully_paid"]:
-                        raise ValueError(f"Student {sid} must have a fully paid Regional or State participation fee.")
+                        raise ValueError(f"Student {sid} must have a fully paid {level or 'Regional or State'} participation fee.")
                     selected.append(sid)
             if not selected:
                 result = [{"student_id": sid, "chest_number": int(by_id[sid]["chest_number"])} for sid in ids]

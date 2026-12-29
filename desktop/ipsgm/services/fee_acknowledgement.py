@@ -133,7 +133,7 @@ def draw_crest(pdf, x, y, height):
 def write_pages(pages, destination):
     width, height = landscape(A4)
     pdf = Canvas(str(destination), pagesize=(width, height))
-    pdf.setTitle("Andhra Polytechnic | Fee Payment Acknowledgement")
+    pdf.setTitle("Andhra Polytechnic | Payment Receipt")
     year = get_current_meet_year()
     navy, gold, muted = "#122D4A", "#B28940", "#475D71"
     left, right = 60, width - 60
@@ -156,14 +156,18 @@ def write_pages(pages, destination):
             pdf.setStrokeColor(color)
             pdf.setLineWidth(weight)
             pdf.rect(inset, inset, width-2*inset, height-2*inset)
+        pdf.saveState()
+        pdf.translate(width/2, height/2)
+        pdf.rotate(25)
+        text(0, -23, f"IPSGM {year}–{(year+1)%100:02d}", 74, "Helvetica-Bold", "#EAF0F5", "center")
+        pdf.restoreState()
         draw_crest(pdf, left, 489, 60)
-        text(137, 526, "ANDHRA POLYTECHNIC", 23, "Helvetica-Bold")
-        text(137, 504, f"Inter Polytechnic Sports and Games Meet {year}", 13, color=muted)
-        text(right, 526, page.reference, 11, "Helvetica-Bold", align="right")
-        text(right, 505, f"{page.level}   /   {date.today():%d %B %Y}", 11, color=muted, align="right")
+        text(width/2, 526, "ANDHRA POLYTECHNIC", 23, "Helvetica-Bold", align="center")
+        text(width/2, 503, f"IPSGM {year}-{year+1}", 13, color=muted, align="center")
+        text(right, 516, f"{page.level}   /   {date.today():%d %B %Y}", 11, color=muted, align="right")
         band(483, 1, gold)
-        text(width/2, 443, "Fee Payment Acknowledgement", 21, "Times-Bold", align="center")
-        text(width/2, 416, f"{page.code}  ·  {page.college}", 14, "Helvetica-Bold",
+        text(width/2, 443, "Payment Receipt", 21, "Times-Bold", align="center")
+        text(width/2, 416, (f"{page.code}  ·  " if page.code else "") + page.college, 14, "Helvetica-Bold",
              align="center", limit=right-left)
         people = [line for line in page.lines if line.count is not None]
         institution = next((line for line in page.lines if line.count is None), None)
@@ -181,17 +185,13 @@ def write_pages(pages, destination):
         if institution and people:
             purpose += " and the institution contribution"
 
-        text(width/2, 375, f"We acknowledge receipt of INR {paid/100:,.2f} from the above college",
-             16, "Times-Roman", align="center")
-        text(width/2, 353, f"towards {purpose} for the {page.level} Meet.",
-             16, "Times-Roman", align="center", limit=right-left)
         if subject:
             counts = [(f"Total {subject}", count), (f"Paid {subject}", settled),
                       (f"Remaining {subject}", count-settled)]
             for x, (label, value) in zip((185, width/2, width-185), counts):
-                text(x, 295, "—" if unknown and label != counts[0][0] else value,
+                text(x, 365, "—" if unknown and label != counts[0][0] else value,
                      29, "Times-Bold", align="center")
-                text(x, 274, label, 12, color=muted, align="center")
+                text(x, 343, label, 12, color=muted, align="center")
         notes = []
         if unknown:
             notes.append("Payment records do not identify which participants have paid.")
@@ -202,14 +202,30 @@ def write_pages(pages, destination):
         if institution:
             notes.append(f"Institution contribution received: INR {institution.paid/100:,.2f}")
         for index, note in enumerate(notes):
-            text(width/2, 250-index*15, note, 10, color=muted, align="center")
-        text(width/2, 198, f"Amount paid   INR {paid/100:,.2f}", 19, "Helvetica-Bold", align="center")
-        text(width/2, 171, f"Total fee   INR {due/100:,.2f}      ·      Remaining balance   INR {balance/100:,.2f}",
+            text(width/2, 319-index*15, note, 10, color=muted, align="center")
+        text(width/2, 274, f"Amount paid   INR {paid/100:,.2f}", 19, "Helvetica-Bold", align="center")
+        text(width/2, 250, f"Total fee   INR {due/100:,.2f}      ·      Remaining balance   INR {balance/100:,.2f}",
              13, color=muted, align="center")
-        text(width/2, 139, "PARTIALLY PAID" if balance else "PAYMENT COMPLETED", 11,
+        text(width/2, 226, "PARTIALLY PAID" if balance else "PAYMENT COMPLETED", 11,
              "Helvetica-Bold", "#AA510E" if balance else "#116641", "center")
-        for x, label in [(166, "Authorized signature"), (width-166, "Official seal")]:
-            pdf.line(x-84, 80, x+84, 80)
-            text(x, 62, label, 10, color=muted, align="center")
+        text(width/2, 188, f"{page.college} paid INR {paid/100:,.2f} to the Principal of Andhra Polytechnic, Kakinada,",
+             14, "Times-Roman", align="center", limit=right-left)
+        wording = "as full payment of" if not balance else "towards"
+        text(width/2, 168, f"{wording} {purpose} for the IPSGM {year} {page.level} Meet.",
+             14, "Times-Roman", align="center", limit=right-left)
+        if balance and people and not unknown and settled < count:
+            remaining = count - settled
+            noun = {"students": "student", "staff": "staff member", "participants": "participant"}[subject]
+            group = noun if count == 1 else noun + "s"
+            outstanding = noun if remaining == 1 else noun + "s"
+            fees_due = sum(line.remaining for line in people)
+            message = (f"Fees for {settled} of {count} {group} have been paid in full. "
+                       f"INR {fees_due/100:,.2f} remains due for {remaining} {outstanding}.")
+            text(width/2, 146, message, 13, "Times-Bold", align="center", limit=right-left)
+        pdf.line(left+26, 81, left+176, 81)
+        text(left+101, 62, "Official seal", 10, color=muted, align="center")
+        pdf.line(right-202, 88, right, 88)
+        text(right-101, 71, "Principal's signature", 11, "Helvetica-Bold", align="center")
+        text(right-101, 55, "Andhra Polytechnic, Kakinada", 10, color=muted, align="center")
         pdf.showPage()
     pdf.save()

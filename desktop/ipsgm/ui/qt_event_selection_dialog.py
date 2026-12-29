@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.app_settings import meet_level
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -18,7 +19,7 @@ from ipsgm.ui.qt_dropdown import Dropdown
 class QtEventSelectionDialog(QDialog):
     """Display students or staff matching the selected college and event."""
 
-    HEADERS = ("Chest No.", "PIN", "Student Name", "Gender", "Approval")
+    HEADERS = ("Chest No.", "PIN", "Student Name", "Approval")
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -96,7 +97,8 @@ class QtEventSelectionDialog(QDialog):
         selected_event = self.event.currentData()
         colleges = CollegeService().list_colleges()
         with get_connection() as connection:
-            self.events = [dict(row) for row in EventService(connection).list_events()]
+            self.events = [dict(row) for row in EventService(connection).list_events()
+                                   if row["gender_category"] != "Female"]
             self.staff_events = [dict(row) for row in StaffService(connection).list_staff_events()]
 
         self.college.blockSignals(True)
@@ -127,7 +129,7 @@ class QtEventSelectionDialog(QDialog):
         self.event.addItem("All", None)
         for row in matching:
             gender = row.get("gender_category") or ""
-            label = f'{row["event_name"]} · {gender}' if gender else str(row["event_name"])
+            label = f'{row["event_name"]} · {gender}' if is_staff and gender else str(row["event_name"])
             self.event.addItem(label, int(row["id"]))
         if selected_event_id is not None:
             event_index = self.event.findData(selected_event_id)
@@ -139,6 +141,7 @@ class QtEventSelectionDialog(QDialog):
     def refresh_participants(self, *_args: Any) -> None:
         is_staff = self.participant_type.currentText() == "Staff"
         is_sports = (not is_staff) and (self.event_type.currentText() == "Sports")
+        self.table.setColumnCount(5 if is_staff else 4)
         self.table.setHorizontalHeaderLabels(
             ("Chest No.", "CFMS ID", "Staff Name", "Gender", "Approval")
             if is_staff
@@ -170,9 +173,10 @@ class QtEventSelectionDialog(QDialog):
                         FROM staff_event_assignments a
                         JOIN staff_members s ON s.id = a.staff_id
                         JOIN colleges c ON c.id = s.college_id
-                        WHERE s.is_active = 1{event_clause}{college_clause}
+                        WHERE a.competition_level_id=(SELECT id FROM competition_levels WHERE code=?)
+                          AND s.is_active = 1{event_clause}{college_clause}
                         ORDER BY c.college_code, s.full_name COLLATE NOCASE""",
-                    params,
+                    [meet_level().upper(), *params],
                 ).fetchall()
             rows = [
                 (
@@ -198,19 +202,20 @@ class QtEventSelectionDialog(QDialog):
             with get_connection() as connection:
                 assigned_rows = connection.execute(
                     f"""SELECT s.id AS student_id, s.chest_number, s.pin_number, s.participant_name,
-                               s.gender, s.approval_status
+                               s.approval_status
                         FROM event_assignments a
                         JOIN students s ON s.id = a.student_id
                         JOIN colleges c ON c.id = s.college_id
                         JOIN events e ON e.id = a.event_id
-                        WHERE a.is_active = 1 AND s.is_active = 1
+                        WHERE a.competition_level_id=(SELECT id FROM competition_levels WHERE code=?)
+                          AND a.is_active = 1 AND s.is_active = 1
                           AND lower(e.sport_type) = ?{event_clause}{college_clause}
                         ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
-                    params,
+                    [meet_level().upper(), *params],
                 ).fetchall()
                 preferred_rows = connection.execute(
                     f"""SELECT s.id AS student_id, s.chest_number, s.pin_number, s.participant_name,
-                               s.gender, s.approval_status
+                               s.approval_status
                         FROM participant_event_preferences p
                         JOIN students s ON s.id = p.student_id
                         JOIN colleges c ON c.id = s.college_id
@@ -229,7 +234,6 @@ class QtEventSelectionDialog(QDialog):
                     str(row["chest_number"] or "—"),
                     str(row["pin_number"]),
                     str(row["participant_name"]),
-                    str(row["gender"] or "—"),
                     str(row["approval_status"] or "PENDING").upper(),
                 )
             rows = list(by_student.values())

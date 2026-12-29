@@ -7,14 +7,15 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
 from ipsgm.services.participant_data_validator import GENDER_ALIASES
+from ipsgm.services.participant_eligibility_service import _date_of_birth
 from ipsgm.services.participant_import_service import ParticipantImportService
 from ipsgm.services.room_allocation_service import RoomAllocationService, ensure_default_host_college
 from ipsgm.services.staff_service import StaffService
 
 
 HEADERS = {
-    "Students": ("College Code", "College Name", "PIN", "Participant Name", "Gender", "Sports", "Games", "Approval"),
-    "Staff": ("College Code", "College Name", "Staff Name", "Staff Code", "Gender", "Games", "State Games", "Approval"),
+    "Students": ("College Code", "College Name", "PIN", "Participant Name", "Mobile", "Date of Birth", "Branch / Department", "Year of Study", "Sports", "Games", "Approval"),
+    "Staff": ("College Code", "College Name", "Staff Name", "Staff Code", "Gender", "Games", "Approval"),
     "Rooms": ("Room Number", "Room Limit", "Room Type"),
 }
 MARKS = {"✓", "✔", "√", "☑", "x", "yes", "1", "true", "y"}
@@ -26,6 +27,89 @@ def clean(value):
 
 def key(value):
     return re.sub("[^a-z0-9]", "", clean(value).lower())
+
+
+ENTRY_HEADERS = (
+    "College Name and Code", "Event Name", "Student PIN", "Student Full Name",
+    "Date of Birth", "Branch / Department", "Year of Study", "Mobile Number", "Remarks",
+)
+
+
+def split_college(value, where):
+    # Keep codes as text, including the leading zero on 010.
+    match = re.fullmatch(r"(\d+)\s*[-–—:|,]\s*(.+)", value)
+    if match:
+        return match[1], match[2].strip()
+    match = re.fullmatch(r"(.+?)\s*(?:[-–—:|,]\s*(\d+)|\((\d+)\))", value)
+    if match:
+        return match[2] or match[3], match[1].strip()
+    raise ValueError(f"{where}: use a college code and name, e.g. 010 - Andhra Polytechnic.")
+
+
+def entry_rows(sheet, rows, index, fields, gender):
+    for number, values in enumerate(rows[index+1:], index+2):
+        def cell(label):
+            return values[fields[key(label)]] if key(label) in fields else None
+
+        if not any(clean(cell(label)) for label in ENTRY_HEADERS[:-1]):
+            continue
+        where = f"{sheet.title}, row {number}"
+        pin = re.sub(r"\s+", "", clean(cell("Student PIN"))).upper()
+        name = clean(cell("Student Full Name"))
+        event = clean(cell("Event Name"))
+        if re.search(r"\b(?:test|sample|demo)\b", f"{name} {pin}", re.I):
+            continue
+        if not pin or not name or not event:
+            raise ValueError(f"{where}: Student PIN, Student Full Name and Event Name are required.")
+        code, college = split_college(clean(cell("College Name and Code")), where)
+        try:
+            dob = _date_of_birth(cell("Date of Birth"))
+        except ValueError as exc:
+            raise ValueError(f"{where}: {exc}") from exc
+        branch, year = clean(cell("Branch / Department")), clean(cell("Year of Study"))
+        yield dict(college_code=code, college_name=college, pin_number=pin, participant_name=name,
+                   gender=gender or None, sports=[], games=[event], where=where, entry_form=True,
+                   date_of_birth=dob.isoformat() if dob else None, branch_department=branch,
+                   year_of_study=year, year_or_branch=" · ".join(filter(None, (branch, year))) or None,
+                   mobile=clean(cell("Mobile Number")) or None)
+
+
+def merge_entries(rows):
+    """Combine event rows after the operator resolves identity conflicts."""
+    people = {}
+    for row in rows:
+        pin = row["pin_number"]
+        if pin not in people:
+            people[pin] = dict(row)
+            continue
+        first = people[pin]
+        for field in ("participant_name", "gender", "date_of_birth", "branch_department",
+                      "year_of_study", "mobile"):
+            old, new = first.get(field), row.get(field)
+            if old and new and old.casefold() != new.casefold():
+                raise ValueError(f"{row['where']}: conflicting {field.replace('_', ' ')} for {pin} "
+                                 f"(also in {first['where']}).")
+            first[field] = old or new
+        for field in ("games", "sports"):
+            first[field] = list(dict.fromkeys(first[field] + row[field]))
+        first["year_or_branch"] = " · ".join(filter(None, (first["branch_department"], first["year_of_study"]))) or None
+    return list(people.values())
+
+
+def save_entry_details(db, cid, rows):
+    for row in rows:
+        student = db.execute("SELECT * FROM students WHERE college_id=? AND pin_number=?",
+                             (cid, row["pin_number"])).fetchone()
+        if (not student or student["participant_name"].casefold() != row["participant_name"].casefold()
+                or (student["gender"] and row["gender"] and student["gender"] != row["gender"])):
+            continue
+        db.execute("""UPDATE students SET branch_department=COALESCE(NULLIF(branch_department,''),?),
+                      year_of_study=COALESCE(NULLIF(year_of_study,''),?),
+                      year_or_branch=COALESCE(NULLIF(year_or_branch,''),?),
+                      date_of_birth=COALESCE(NULLIF(date_of_birth,''),?),
+                      mobile=COALESCE(NULLIF(mobile,''),?) WHERE id=?""",
+                   (row["branch_department"], row["year_of_study"], row["year_or_branch"],
+                    row["date_of_birth"], row["mobile"], student["id"]))
 
 
 def form_events(sheet, rows, header):
@@ -104,6 +188,11 @@ def read_sheet(sheet, kind):
         fields = {key(value): col for col, value in enumerate(row) if clean(value)}
         if kind == "Rooms" and "roomnumber" in fields and {"roomlimit", "capacity"} & fields.keys():
             break
+        if kind == "Students" and {"studentpin", "studentfullname"} <= fields.keys():
+            missing = [h for h in ENTRY_HEADERS[:4] if key(h) not in fields]
+            if missing:
+                raise ValueError(f"{sheet.title}: missing {', '.join(missing)}.")
+            break
         if kind == "Students" and {"pin", "pinnumber"} & fields.keys() and {"nameoftheparticipant", "participantname", "studentname"} & fields.keys():
             break
         if kind == "Staff" and {"staffname", "fullname", "facultyname", "nameoftheparticipant",
@@ -116,6 +205,8 @@ def read_sheet(sheet, kind):
     title = " ".join(meta).lower()
     gender = "Female" if re.search(r"\b(girls|women)\b", title) else (
         "Male" if re.search(r"\b(boys|men)\b", title) else "")
+    if kind == "Students" and {"studentpin", "studentfullname"} <= fields.keys():
+        return list(entry_rows(sheet, rows, index, fields, "Male"))
     code = name = ""
     for line in meta:
         if "polytechnic" in line.lower() and "code" in line.lower():
@@ -123,7 +214,7 @@ def read_sheet(sheet, kind):
             if match:
                 name, code = match[1].strip(" ,-"), match[2]
     detailed = bool(code) and "collegecode" not in fields
-    if detailed and not gender and "gender" not in fields:
+    if kind == "Staff" and detailed and not gender and "gender" not in fields:
         raise ValueError(f"{sheet.title} needs Boys, Girls, Men or Women in the heading, or a Gender column.")
     events = dict(checked_events(sheet, rows, index)) if detailed else {}
     result = []
@@ -160,7 +251,7 @@ def read_sheet(sheet, kind):
                 college = college.zfill(len(code_cell.number_format))
         if not college or not person or (kind == "Students" and not pin):
             raise ValueError(f"{where} is missing a college code, name or student PIN.")
-        sex = get("gender") or gender
+        sex = "Male" if kind == "Students" else get("gender") or gender
         if sex and sex.lower() not in GENDER_ALIASES:
             raise ValueError(f"{where} has an unknown gender value.")
         item = dict(college_code=college.upper(), college_name=get("collegename") or name,
@@ -169,7 +260,11 @@ def read_sheet(sheet, kind):
             games = ", ".join(events[number]) if detailed else get("games")
             item.update(full_name=person, staff_code=pin, games=games, state=get("stategames"))
         else:
-            item.update(participant_name=person, pin_number=re.sub(r"\s+", "", pin).upper(),
+            branch, year = get("branchdepartment"), get("yearofstudy")
+            item.update(branch_department=branch or None, year_of_study=year or None,
+                        year_or_branch=" · ".join(filter(None, (branch, year))) or None,
+                        participant_name=person, pin_number=re.sub(r"\s+", "", pin).upper(),
+                        mobile=get("mobile") or None, date_of_birth=get("dateofbirth") or None,
                         games=get("games"), sports=get("sports"))
             if detailed:
                 if re.search(r"\bath+e?let", title):
@@ -189,7 +284,8 @@ def read_workbook(path, kind):
     finally:
         book.close()
     if not records:
-        raise ValueError(f"No {kind.lower()} found. Expected columns include " + ", ".join(HEADERS[kind][:4]) + ".")
+        expected = ENTRY_HEADERS if kind == "Students" else HEADERS[kind]
+        raise ValueError(f"No {kind.lower()} found. Expected columns include " + ", ".join(expected[:4]) + ".")
     return records
 
 
@@ -244,6 +340,10 @@ def import_workbooks(db, kind, files):
         for sheet, rows in sheets:
             groups = defaultdict(list)
             for row in rows:
+                if row.get("skip_conflict"):
+                    skipped += 1
+                    conflicts += 1
+                    continue
                 if kind == "Rooms":
                     if db.execute("""SELECT 1 FROM accommodation_rooms
                                      WHERE host_college_id=? AND room_number=? COLLATE NOCASE""",
@@ -281,8 +381,13 @@ def import_workbooks(db, kind, files):
                         row["sports"], row["games"] = sports, games
                     groups[college_id(db, row)].append(row)
             for cid, group in groups.items():
+                entry_form = group[0].get("entry_form")
+                if entry_form:
+                    group = merge_entries(group)
                 report = students.import_records(college_id=cid, source_file=Path(path).name,
                                                  source_sheet=sheet, records=group)
+                if entry_form:
+                    save_entry_details(db, cid, group)
                 added += report["inserted"]
                 skipped += len(report["duplicates"])
                 conflicts += sum(d["reason"] == "identity_conflict" for d in report["duplicates"])
@@ -313,5 +418,30 @@ def write_workbook(path, kind, rows):
                 cell.data_type = "s"
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
+    book.save(path)
+    book.close()
+
+
+def write_entry_template(path):
+    """Export the nine-column student registration form from the desktop app."""
+    from openpyxl.comments import Comment
+    from openpyxl.styles import Alignment
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Students"
+    sheet.append(ENTRY_HEADERS)
+    sheet.freeze_panes = "A2"
+    sheet.row_dimensions[1].height = 38
+    for cell, width in zip(sheet[1], (40, 30, 22, 34, 20, 28, 19, 21, 35)):
+        cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="153451")
+        cell.alignment = Alignment(vertical="center", indent=1)
+        column = sheet.column_dimensions[cell.column_letter]
+        column.width = width
+        column.number_format = "dd/mm/yyyy" if cell.column_letter == "E" else "@"
+    sheet["A1"].comment = Comment("Example: 010 - Andhra Polytechnic. Repeat on every row.", "IPSGM")
+    sheet["B1"].comment = Comment("One event per row. Repeat the student's PIN and name for each event.", "IPSGM")
+    sheet["E1"].comment = Comment("Enter a date in DD/MM/YYYY format.", "IPSGM")
     book.save(path)
     book.close()

@@ -122,23 +122,24 @@ class RoomAllocationService:
             (number, int(student_capacity), room_id),
         )
 
-    def list_rooms(self):
+    def list_rooms(self, *, competition_level: str | None = None):
+        level = self._level_id(competition_level) if competition_level else None
         return self.connection.execute(
             """SELECT r.id, r.room_number, r.room_type, r.capacity AS student_capacity,
                       h.name AS host_college,
                       (SELECT COUNT(*) FROM room_allocations a
-                       WHERE a.room_id=r.id) AS allocation_count,
+                       WHERE a.room_id=r.id AND (:level IS NULL OR a.competition_level_id=:level)) AS allocation_count,
                       (SELECT COALESCE(MAX(level_usage.allocated_students), 0)
                        FROM (
                            SELECT SUM(a.allocated_beds) AS allocated_students
                            FROM room_allocations a
-                           WHERE a.room_id=r.id
+                           WHERE a.room_id=r.id AND (:level IS NULL OR a.competition_level_id=:level)
                            GROUP BY a.competition_level_id
                        ) AS level_usage) AS allocated_students
                FROM accommodation_rooms r
                JOIN colleges h ON h.id=r.host_college_id
                WHERE r.is_active=1
-               ORDER BY h.name COLLATE NOCASE, r.room_number COLLATE NOCASE"""
+               ORDER BY h.name COLLATE NOCASE, r.room_number COLLATE NOCASE""", {"level": level}
         ).fetchall()
 
     def allocate_room(self, *, room_id: int, participant_college_id: int,

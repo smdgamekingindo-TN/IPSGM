@@ -348,8 +348,9 @@ class EventPointsServiceTests(unittest.TestCase):
             self.assertIn("DETAILED ENTRY FORM", sheet["A4"].value)
             self.assertIn("Test College, 010", sheet["A5"].value)
             headers = [sheet.cell(7, column).value for column in range(1, sheet.max_column + 1)]
-            self.assertEqual(headers[:4], [
-                "Sl.No", "NAME OF THE PARTICIPANT", "PIN", "Gender"
+            self.assertNotIn("Gender", headers)
+            self.assertEqual(headers[:3], [
+                "Sl.No", "NAME OF THE PARTICIPANT", "PIN"
             ])
             event_column = headers.index("Kabaddi") + 1
             self.assertEqual(sheet.cell(13, 2).value, "Player 26010-CM-101")

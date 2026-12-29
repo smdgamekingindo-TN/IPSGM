@@ -136,5 +136,91 @@ class MeetExcelTests(unittest.TestCase):
         self.assertEqual(import_workbooks(self.db, "Rooms", [file, file]), (1, 1, 0, 0, []))
         self.assertEqual(self.db.execute("SELECT capacity FROM accommodation_rooms").fetchone()[0], 40)
         self.assertFalse(self.db.execute("SELECT * FROM room_allocations").fetchall())
-        write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "Male", "", "Chess", "PENDING"]])
-        self.assertEqual(read_workbook(path, "Students")[0][1][0]["pin_number"], "001")
+        write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "0987654321", "2008-03-12", "ECE", "III", "", "Chess", "PENDING"]])
+        sheets = read_workbook(path, "Students")
+        self.assertEqual(sheets[0][1][0]["pin_number"], "001")
+        import_workbooks(self.db, "Students", [(path, sheets)])
+        saved = self.db.execute("SELECT branch_department, year_of_study FROM students WHERE pin_number='001'").fetchone()
+        self.assertEqual(tuple(saved), ("ECE", "III"))
+
+    def entry_sheet(self, rows):
+        from ipsgm.services.meet_excel import write_entry_template
+        from openpyxl import load_workbook
+        path = self.root / "entries.xlsx"
+        write_entry_template(path)
+        book = load_workbook(path)
+        self.assertEqual(list(next(book.active.values)), [
+            "College Name and Code", "Event Name", "Student PIN", "Student Full Name",
+            "Date of Birth", "Branch / Department", "Year of Study", "Mobile Number", "Remarks",
+        ])
+        for row in rows:
+            book.active.append(row)
+        book.save(path)
+        book.close()
+        sheets = read_workbook(path, "Students")
+        for _, records in sheets:
+            for row in records:
+                row["gender"] = "Male"
+        return path, sheets
+
+    def test_one_row_per_event(self):
+        from datetime import date
+        base = ["010 - Andhra Polytechnic", "Kabaddi", "24010- EC -061", "Arun Kumar",
+                date(2007, 2, 3), "ECE", "III", "0987654321", "Team captain"]
+        sprint = [base[0], "100 Meters", "24010-EC-061", base[3], "03/02/2007", "", "", "", "Track"]
+        other = ["011 - Another College", "Chess", base[2], "Other Student"]
+        entries = self.entry_sheet([base, sprint, sprint, other])
+        self.assertEqual(import_workbooks(self.db, "Students", [entries])[:4], (2, 0, 0, 0))
+        self.assertEqual(import_workbooks(self.db, "Students", [entries])[:4], (0, 2, 0, 0))
+        row = self.db.execute("""SELECT s.*, c.name FROM students s JOIN colleges c ON c.id=s.college_id
+                                  WHERE c.college_code='010'""").fetchone()
+        self.assertEqual(row["name"], "Andhra Polytechnic")
+        self.assertEqual(row["pin_number"], "24010-EC-061")
+        self.assertEqual(row["date_of_birth"], "2007-02-03")
+        self.assertEqual(row["branch_department"], "ECE")
+        self.assertEqual(row["year_of_study"], "III")
+        self.assertEqual(row["mobile"], "0987654321")
+        self.assertNotIn("remarks", row.keys())
+        self.assertNotIn("remarks", entries[1][0][1][0])
+        labels = self.db.execute("SELECT source_event_name FROM participant_event_preferences WHERE student_id=?",
+                                 (row["id"],)).fetchall()
+        self.assertEqual({r[0] for r in labels}, {"Games: Kabaddi", "Sports: 100 Meters"})
+
+    def test_entry_errors_show_source_row(self):
+        row = ["010 - Andhra Polytechnic", "Kabaddi", "24010-CM-001", "Arun"]
+        for invalid in [["Missing code", *row[1:]], [*row, "31/02/2006"], [row[0], "", *row[2:]]]:
+            with self.subTest(row=invalid), self.assertRaisesRegex(ValueError, "Students, row 2"):
+                self.entry_sheet([invalid])
+        entries = self.entry_sheet([[*row, "01/02/2007"], [*row, "02/02/2007"]])
+        with self.assertRaisesRegex(ValueError, "row 3: conflicting date of birth"):
+            import_workbooks(self.db, "Students", [entries])
+        self.db.rollback()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM colleges").fetchone()[0], 0)
+
+    def test_skipping_name_conflict_excludes_that_event(self):
+        from unittest.mock import patch
+        from ipsgm.ui.qt_excel import _resolve_student_name_conflicts
+        entries = self.entry_sheet([
+            ["010 - Andhra Polytechnic", "Chess", "24010-EC-061", "Arun Kumar"],
+            ["010 - Andhra Polytechnic", "Kabaddi", "24010-EC-061", "Other Student"],
+        ])
+        with patch("ipsgm.ui.qt_excel._resolve_name_conflict", return_value="skip"):
+            _resolve_student_name_conflicts(None, self.db, [entries])
+        self.assertEqual(import_workbooks(self.db, "Students", [entries])[:3], (1, 1, 1))
+        events = self.db.execute("SELECT source_event_name FROM participant_event_preferences").fetchall()
+        self.assertEqual([r[0] for r in events], ["Games: Chess"])
+
+    def test_room_import_does_not_require_gender_options(self):
+        from unittest.mock import Mock, patch
+        from ipsgm.ui.qt_excel import import_excel, QFileDialog, QMessageBox
+        path = self.root / "room-list.xlsx"
+        write_workbook(path, "Rooms", [["B01", 12, "MIXED"]])
+        parent = Mock()
+        with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(path)], "")), \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.Yes), \
+                patch.object(QMessageBox, "information"), patch.object(QMessageBox, "warning") as warning, \
+                patch("ipsgm.ui.qt_excel.get_connection", return_value=self.db):
+            import_excel(parent, "Rooms")
+        warning.assert_not_called()
+        parent.refresh.assert_called_once()
+        self.assertEqual(self.db.execute("SELECT capacity FROM accommodation_rooms").fetchone()[0], 12)

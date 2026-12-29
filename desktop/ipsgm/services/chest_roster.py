@@ -2,12 +2,13 @@
 import sqlite3
 
 
-def athletics_roster(connection: sqlite3.Connection) -> list[sqlite3.Row]:
+def athletics_roster(connection: sqlite3.Connection, level: str | None = None) -> list[sqlite3.Row]:
     # Union event sources before grouping. Joining them directly multiplies
     # assignments by preferences and can hide preferences behind assignments.
     return connection.execute(
         """WITH entries AS (
                SELECT student_id, event_id FROM event_assignments WHERE is_active=1
+                 AND (:level IS NULL OR competition_level_id=(SELECT id FROM competition_levels WHERE code=:level))
                UNION
                SELECT student_id, event_id FROM participant_event_preferences
                WHERE match_status IN ('MATCHED', 'ASSIGNED')
@@ -23,6 +24,7 @@ def athletics_roster(connection: sqlite3.Connection) -> list[sqlite3.Row]:
                SELECT p.college_id, p.notes, p.level_code
                FROM payment_records p JOIN fee_rules f ON f.charge_code=p.charge_code
                WHERE p.is_voided=0 AND p.level_code IN ('REGIONAL','STATE')
+                 AND (:level IS NULL OR p.level_code=:level)
                  AND p.charge_code='STUDENT_' || p.level_code
                GROUP BY p.college_id, p.notes, p.level_code, f.amount_paise
                HAVING sum(p.amount_paise) >= f.amount_paise
@@ -40,5 +42,6 @@ def athletics_roster(connection: sqlite3.Connection) -> list[sqlite3.Row]:
              AND state_fee.level_code='STATE'
              AND state_fee.notes='PERSON_PAYMENT|STUDENT|' || s.id || '|STATE'
            WHERE s.is_active=1 AND c.is_active=1
-           ORDER BY c.college_code, s.participant_name COLLATE NOCASE, s.id"""
+           ORDER BY c.college_code, s.participant_name COLLATE NOCASE, s.id""",
+        {"level": level.upper() if level else None},
     ).fetchall()

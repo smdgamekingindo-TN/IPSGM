@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 
+from ipsgm.app_settings import meet_level
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
@@ -38,7 +39,7 @@ class QtPaymentManagementDialog(QDialog):
         title.setObjectName("sectionTitle")
         root.addWidget(title)
         root.addWidget(QLabel(
-            "Select a college and competition level to automatically fetch the total paid and "
+            "Select a college to automatically fetch the total paid and "
             "remaining amounts."
         ))
 
@@ -46,7 +47,8 @@ class QtPaymentManagementDialog(QDialog):
         self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
         self.level = Dropdown()
-        self.level.addItems(["Regional", "State"])
+        self.level.addItem(meet_level())
+        self.level.setEnabled(False)
         self.college.currentIndexChanged.connect(self.refresh_summary)
         self.level.currentIndexChanged.connect(self.refresh_summary)
         filters.addWidget(QLabel("College"))

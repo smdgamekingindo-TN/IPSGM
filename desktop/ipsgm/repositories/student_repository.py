@@ -14,11 +14,11 @@ class StudentRepository:
         cursor = self.connection.execute(
             """INSERT INTO students (
                 college_id, pin_number, participant_name, gender, date_of_birth,
-                year_or_branch, mobile, regular_student, industrial_training,
+                year_or_branch, branch_department, year_of_study, mobile, regular_student, industrial_training,
                 industrial_training_in_academic_schedule, source_import_batch
             ) VALUES (
                 :college_id, :pin_number, :participant_name, :gender, :date_of_birth,
-                :year_or_branch, :mobile, :regular_student, :industrial_training,
+                :year_or_branch, :branch_department, :year_of_study, :mobile, :regular_student, :industrial_training,
                 :industrial_training_in_academic_schedule, :source_import_batch
             )""",
             data,
@@ -59,6 +59,7 @@ class StudentRepository:
             """UPDATE students SET
                 pin_number=:pin_number, participant_name=:participant_name, gender=:gender,
                 date_of_birth=:date_of_birth, year_or_branch=:year_or_branch,
+                branch_department=:branch_department, year_of_study=:year_of_study,
                 mobile=:mobile, regular_student=:regular_student,
                 industrial_training=:industrial_training,
                 industrial_training_in_academic_schedule=:industrial_training_in_academic_schedule,

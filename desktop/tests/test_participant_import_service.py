@@ -249,7 +249,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
         detail = result["event_preference_details"][0]
         self.assertEqual(detail["status"], "PENDING")
         self.assertIn("Unlisted Local Game", detail["reason"])
-        self.assertIn("Male", detail["reason"])
+        self.assertNotIn("Male", detail["reason"])
 
     def test_generic_racket_sport_import_defaults_to_singles(self):
         record = self.record("26010-CM-013", "Unspecified Player")

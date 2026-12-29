@@ -84,7 +84,7 @@ class ParticipantEligibilityService:
 
         if competition_level.strip().casefold() == "state":
             reviews.append(
-                "Regional-to-State qualification needs review because the official qualifying criteria "
+                "State qualification needs review because the official qualifying criteria "
                 "are not yet configured."
             )
 
@@ -101,7 +101,7 @@ class ParticipantEligibilityService:
             category = str(item.get("gender_category") or "").strip().title()
             if category in {"Male", "Female"} and gender != category:
                 errors.append(
-                    f"Gender mismatch: {item.get('event_name', 'Selected event')} is for {category} participants, but this student is {gender or 'unspecified'}."
+                    f"{item.get('event_name', 'Selected event')} is unavailable for this student."
                 )
 
         event_ids: dict[str, int] = {}
@@ -127,7 +127,7 @@ class ParticipantEligibilityService:
 
         if gender not in self.rules.athletics_limits:
             if any(str(item.get("sport_type") or "").casefold() == "athletics" for item in level_events):
-                reviews.append("Gender/category is missing or outside the configured athletics categories.")
+                reviews.append("Review the athletics category for this student.")
         else:
             athletics = [item for item in level_events if str(item.get("sport_type") or "").casefold() == "athletics"]
             counts = {"track": 0, "field": 0}
@@ -140,15 +140,15 @@ class ParticipantEligibilityService:
                     unknown.append(str(item.get("event_name") or "Unnamed athletics event"))
             for kind, limit in self.rules.athletics_limits[gender].items():
                 if counts[kind] > limit:
-                    errors.append(f"{gender} athletics limit exceeded: {counts[kind]} {kind} events; maximum is {limit}.")
+                    errors.append(f"Athletics limit exceeded: {counts[kind]} {kind} events; maximum is {limit}.")
                 else:
-                    passed.append(f"{gender} athletics {kind} count is within limit ({counts[kind]}/{limit}).")
+                    passed.append(f"Athletics {kind} count is within limit ({counts[kind]}/{limit}).")
             total = sum(counts.values())
             total_limit = self.rules.athletics_total_limits[gender]
             if total > total_limit:
-                errors.append(f"{gender} athletics total exceeded: {total}; maximum is {total_limit}.")
+                errors.append(f"Athletics total exceeded: {total}; maximum is {total_limit}.")
             else:
-                passed.append(f"{gender} athletics total is within limit ({total}/{total_limit}).")
+                passed.append(f"Athletics total is within limit ({total}/{total_limit}).")
             if unknown:
                 reviews.append("Athletics event type must be classified as track or field: " + ", ".join(unknown))
 

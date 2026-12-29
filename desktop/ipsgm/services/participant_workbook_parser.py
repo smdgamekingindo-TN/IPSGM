@@ -289,7 +289,7 @@ class ParticipantWorkbookParser:
         rows = []
         for row in ws.iter_rows(
             min_row=header_row + 1,
-            max_row=MAX_ROWS,
+            max_row=min(ws.max_row, MAX_ROWS),
             max_col=MAX_COLUMNS,
             values_only=True,
         ):

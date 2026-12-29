@@ -2,6 +2,7 @@
 from collections import Counter
 
 from openpyxl import Workbook
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, QModelIndex, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -165,7 +166,7 @@ class ChestNumberAllocatorDialog(QDialog):
         college = self.college_filter.currentData()
         try:
             with get_connection() as connection:
-                rows = athletics_roster(connection)
+                rows = athletics_roster(connection, meet_level())
         except Exception as exc:
             self.records = []
             self.filter_rows()
@@ -211,7 +212,7 @@ class ChestNumberAllocatorDialog(QDialog):
         visible = [r for r in matches if active == "All" or r["state"] == active]
         self.model.replace(visible)
         self.hint.setText({
-            "Payment due": "Record individual payments in Fee calculator. A full Regional or State fee is required.",
+            "Payment due": f"Record individual payments in Fee calculator. A full {meet_level()} fee is required.",
             "Awaiting approval": "Open Students to check eligibility and approve registrations.",
             "Rejected": "Review rejected registrations in Students before assigning numbers.",
             "Allocated": "Each number stays with the student across all athletics events.",
@@ -255,7 +256,7 @@ class ChestNumberAllocatorDialog(QDialog):
             return
         try:
             with get_connection() as connection:
-                outcomes = ParticipantAssignmentService(connection).allocate_chest_numbers(student_ids)
+                outcomes = ParticipantAssignmentService(connection).allocate_chest_numbers(student_ids, level=meet_level())
             self.refresh_candidates()
             QMessageBox.information(
                 self, "Allocation complete",

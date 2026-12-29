@@ -1,7 +1,7 @@
 """Settings dialog for the meet year and application appearance."""
 from __future__ import annotations
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QVBoxLayout
 from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.app_settings import load_app_settings, save_app_settings
 
@@ -18,17 +18,24 @@ class QtSettingsDialog(QDialog):
         title = QLabel("Application Settings")
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
-        layout.addWidget(QLabel("The year sets the season shown on your dashboard."))
+        layout.addWidget(QLabel("The selected level applies across all windows."))
         form = QFormLayout()
         self.year = QSpinBox()
         self.year.setRange(2000, 2100)
         self.year.setValue(int(settings["meet_year"]))
         form.addRow("IPSGM starting year", self.year)
+        self.level = Dropdown()
+        self.level.addItems(["Regional", "State"])
+        self.level.setCurrentText(settings["meet_level"])
+        form.addRow("IPSGM level", self.level)
         self.theme = Dropdown()
         self.theme.addItem("Light", "light")
         self.theme.addItem("Dark", "dark")
         self.theme.setCurrentIndex(max(0, self.theme.findData(settings["theme"])))
         form.addRow("Application theme", self.theme)
+        self.animations = QCheckBox("Enable interface animations")
+        self.animations.setChecked(settings["animations"])
+        form.addRow(self.animations)
         layout.addLayout(form)
         layout.addStretch(1)
         actions = QHBoxLayout()
@@ -43,11 +50,25 @@ class QtSettingsDialog(QDialog):
         layout.addLayout(actions)
 
     def _save(self):
+        windows = []
+        if self.level.currentText() != load_app_settings()["meet_level"] and self.parentWidget():
+            windows = [w for w in self.parentWidget().findChildren(QDialog)
+                       if w is not self and w.isVisible() and w.isWindow()]
+            if windows and QMessageBox.question(
+                self, "Switch IPSGM level?",
+                "Switching levels closes other open windows. Unsaved edits will be lost. Continue?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            ) != QMessageBox.Yes:
+                return
         try:
-            settings = save_app_settings(meet_year=self.year.value(), theme=str(self.theme.currentData()))
+            settings = save_app_settings(meet_level=self.level.currentText(),
+                                         meet_year=self.year.value(), theme=str(self.theme.currentData()),
+                                         animations=self.animations.isChecked())
         except Exception as exc:
             QMessageBox.warning(self, "Settings not saved", str(exc))
             return
+        for window in reversed(windows):
+            window.close()
         self.settings_saved.emit(settings)
         self.accept()
 

@@ -2,28 +2,100 @@
 from collections import defaultdict
 from pathlib import Path
 
+from ipsgm.app_settings import meet_level
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
+    QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
     QMessageBox, QPushButton,
 )
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.meet_excel import read_workbook, import_workbooks, write_workbook
+from ipsgm.services.meet_excel import read_workbook, import_workbooks, write_workbook, write_entry_template
+from ipsgm.ui.qt_dropdown import Dropdown
 
 
 def add_excel_actions(parent, layout, kind):
+    if kind == "Students":
+        template = QPushButton("Student template")
+        template.clicked.connect(lambda: save_student_template(parent))
+        layout.addWidget(template)
     for verb, handler in (("Import", import_excel), ("Export", export_excel)):
         button = QPushButton(f"{verb} {kind}")
+        if verb == "Import":
+            button.setObjectName("primaryButton")
         button.clicked.connect(lambda checked=False, fn=handler: fn(parent, kind))
         if verb == "Export":
             button.setToolTip("Save visible rows to Excel. An empty list creates a blank template.")
         layout.addWidget(button)
 
 
+def save_student_template(parent):
+    path, _ = QFileDialog.getSaveFileName(
+        parent, "Save student template", "IPSGM_Student_Entries.xlsx", "Excel workbook (*.xlsx)"
+    )
+    if path:
+        try:
+            write_entry_template(Path(path).with_suffix(".xlsx"))
+            QMessageBox.information(parent, "Template saved",
+                                    "Enter one event per row. Repeat the college, PIN and name for each event.")
+        except Exception as exc:
+            QMessageBox.warning(parent, "Template not saved", str(exc))
+
+
+def confirm_entries(parent, files, level):
+    rows = [row for _, sheets in files for _, records in sheets for row in records]
+    people = {(r["college_code"], r["pin_number"]) for r in rows}
+    colleges = {code for code, pin in people}
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Review student import")
+    dialog.resize(820, 460)
+    layout = QVBoxLayout(dialog)
+    def quantity(items, label):
+        return f"{len(items):,} {label}" + ("" if len(items) == 1 else "s")
+
+    heading = QLabel(f"{quantity(people, 'student')}   ·   {quantity(colleges, 'college')}")
+    heading.setObjectName("pageTitle")
+    layout.addWidget(heading)
+    layout.addWidget(QLabel(f"{level}     ·     {quantity(rows, 'row')} from {quantity(files, 'workbook')}"))
+    table = QTableWidget(min(len(rows), 50), 4)
+    table.setHorizontalHeaderLabels(["College", "PIN", "Student", "Event"])
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setAlternatingRowColors(True)
+    table.setShowGrid(False)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    for index, row in enumerate(rows[:50]):
+        events = []
+        for field in ("sports", "games"):
+            value = row.get(field)
+            if value:
+                events.extend(value if isinstance(value, list) else [value])
+        values = (f'{row["college_code"]} · {row["college_name"]}', row["pin_number"],
+                  row["participant_name"], ", ".join(events))
+        for col, value in enumerate(values):
+            item = QTableWidgetItem(value)
+            item.setToolTip(value)
+            table.setItem(index, col, item)
+    layout.addWidget(table)
+    prefix = "Showing the first 50 rows. " if len(rows) > 50 else ""
+    help_text = QLabel(prefix + "Matching PINs in the same college share one student record. "
+                       "New events are added without changing approval status.")
+    help_text.setWordWrap(True)
+    help_text.setObjectName("muted")
+    layout.addWidget(help_text)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+    submit = buttons.addButton("Import students", QDialogButtonBox.ButtonRole.AcceptRole)
+    submit.setObjectName("primaryButton")
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    return dialog.exec() == QDialog.DialogCode.Accepted
+
+
 def import_options(parent, kind):
-    """Collect the legacy gender and meet-level choices for participant imports."""
+    if kind == "Students":
+        return "Boys", meet_level()
     if kind not in {"Students", "Staff"}:
         return None
 
@@ -32,10 +104,9 @@ def import_options(parent, kind):
     dialog.setModal(True)
     form = QFormLayout(dialog)
 
-    gender = QComboBox(dialog)
-    gender.addItems(["Boys", "Girls"] if kind == "Students" else ["Men", "Women"])
-    level = QComboBox(dialog)
-    level.addItems(["Regional", "State"])
+    gender = Dropdown(dialog)
+    gender.addItems(["Men", "Women"])
+    level = QLabel(meet_level())
     form.addRow("Gender", gender)
     form.addRow("Meet Level", level)
 
@@ -48,7 +119,7 @@ def import_options(parent, kind):
     form.addRow(buttons)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
-    return gender.currentText(), level.currentText()
+    return gender.currentText(), meet_level()
 
 
 def _resolve_name_conflict(parent, pin, existing_name, incoming_name):
@@ -120,6 +191,9 @@ def _resolve_student_name_conflicts(parent, db, files):
                     continue
 
                 choice = _resolve_name_conflict(parent, pin, existing_name, incoming_name)
+                if choice == "skip":
+                    row["skip_conflict"] = True
+                    continue
                 if choice == "keep":
                     row["participant_name"] = existing_name
                 elif choice == "use":
@@ -159,13 +233,19 @@ def import_excel(parent, kind):
                                 else ("", row.get("games", ""))
                             )
         count = sum(len(rows) for _, sheets in files for _, rows in sheets)
-        note = {
-            "Students": f"Gender: {selected_gender}. Meet level: {selected_level}. Matching PINs and names keep their existing records and gain any new events.",
-            "Staff": f"Gender: {selected_gender}. Meet level: {selected_level}. Existing staff are skipped.",
-            "Rooms": "Existing room numbers and bed assignments stay unchanged.",
-        }[kind]
-        if QMessageBox.question(parent, f"Import {kind}", f"Import {count} rows from {len(files)} workbook(s)?\n\n{note}") != QMessageBox.Yes:
-            return
+        if kind == "Students" and any(row.get("entry_form") for _, sheets in files
+                                      for _, rows in sheets for row in rows):
+            if not confirm_entries(parent, files, selected_level):
+                return
+        else:
+            note = "Existing room numbers and bed assignments stay unchanged."
+            if options:
+                note = f"Meet level: {selected_level}. "
+                note += ("Matching students gain any new events." if kind == "Students"
+                         else "Existing staff are skipped.")
+            if QMessageBox.question(parent, f"Import {kind}",
+                                    f"Import {count} rows from {len(files)} workbook(s)?\n\n{note}") != QMessageBox.Yes:
+                return
         with get_connection() as db:
             if kind == "Students":
                 _resolve_student_name_conflicts(parent, db, files)
@@ -194,7 +274,7 @@ def import_excel(parent, kind):
             parent.refresh_staff()
     summary = f"Added {added} new records. Found {skipped} repeat rows."
     if conflicts:
-        summary += f"\nSkipped {conflicts} PINs with different names or genders."
+        summary += f"\nSkipped {conflicts} PINs with conflicting records."
     if unmatched:
         summary += f"\n{unmatched} event choices need review in Students."
         for detail in pending_details[:20]:
@@ -224,6 +304,7 @@ def visible_rows(parent, kind):
                                    JOIN competition_levels cl ON cl.id=a.competition_level_id
                                    JOIN staff_events e ON e.id=a.staff_event_id ORDER BY e.event_name"""):
                 games[row["staff_id"], row["code"]].append(row["event_name"])
+    active_level = meet_level().upper()
     rows = []
     for i in range(table.rowCount()):
         if table.isRowHidden(i):
@@ -232,10 +313,10 @@ def visible_rows(parent, kind):
         person = records[sid]
         prefix = [person["college_code"], person["college_name"]]
         if kind == "Students":
-            rows.append(prefix + [text if (text := table.item(i, col).text()) != "—" else "" for col in (0, 1, 3, 4, 5, 6)])
+            rows.append(prefix + [text if (text := table.item(i, col).text()) != "—" else "" for col in range(table.columnCount()) if col != 2])
         else:
             rows.append(prefix + [person["full_name"], person["staff_code"], person["gender"],
-                                  ", ".join(games[sid, "REGIONAL"]), ", ".join(games[sid, "STATE"]),
+                                  ", ".join(games[sid, active_level]),
                                   person["approval_status"]])
     return rows
 

@@ -104,6 +104,20 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(row["college_id"], self.college_id)
         self.assertEqual(row["regular_student"], 1)
 
+    def test_contact_edits_normalize_dates_and_preserve_category(self):
+        sid = self.create_student()
+        data = dict(participant_name="Student", mobile="0123456789", date_of_birth="29/02/2008")
+        self.service.update_student(sid, data)
+        row = self.service.students.get(sid)
+        self.assertEqual((row["date_of_birth"], row["mobile"], row["gender"]),
+                         ("2008-02-29", "0123456789", "Male"))
+        with self.assertRaisesRegex(ValueError, "Date of birth"):
+            self.service.update_student(sid, dict(data, date_of_birth="29/02/2007"))
+        self.service.update_student(sid, dict(data, date_of_birth="", mobile=""))
+        row = self.service.students.get(sid)
+        self.assertIsNone(row["date_of_birth"])
+        self.assertIsNone(row["mobile"])
+
     def add_event_preference(self, student_id, event_id, *, batch_id="ATHLETICS-IMPORT"):
         self.connection.execute(
             """INSERT OR IGNORE INTO import_batches

@@ -56,7 +56,7 @@ class PaymentReceiptPDFService:
             college = wrap(f'{row["college_code"]} - {row["college_name"]}', 32)
             paid = row["amount_paise"]
             remaining = service.receipt_balance_paise([row])
-            height = 337 + 13 * len(college)
+            height = 324 + 13 * len(college)
             pdf.setPageSize((width, height))
             y = height - 73
 
@@ -79,9 +79,9 @@ class PaymentReceiptPDFService:
             draw_crest(pdf, width / 2 - 24, height - 56, 44)
             center("ANDHRA POLYTECHNIC", 14, "Helvetica-Bold")
             y -= 14
-            center(f"Inter Polytechnic Sports and Games Meet {year}", 9, "Helvetica")
+            center(f"IPSGM {year}-{year+1}", 9, "Helvetica")
             y -= 15
-            center("F E E   R E C E I P T", 9)
+            center("PAYMENT RECEIPT", 9)
             y -= 12
             divider()
             y -= 16
@@ -89,8 +89,6 @@ class PaymentReceiptPDFService:
                 center(name)
                 y -= 13
             y -= 4
-            pair("Receipt no.", row["receipt_number"])
-            y -= 13
             pair("Paid on", row["paid_on"])
             y -= 10
             divider()

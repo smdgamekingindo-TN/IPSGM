@@ -109,6 +109,10 @@ def main() -> None:
         students.table.cellClicked.emit(row, 0)
         assert students.pin.isEnabled() and students.pin.selectedText() == "PIN0"
         students.pin.setText("new0")
+        students.mobile.setText("0123456789")
+        students.dob.setText("12/03/2007")
+        students.branch.setText("ECE")
+        students.year_of_study.setText("III")
         back = next(b for b in students.findChildren(QPushButton) if "Dashboard" in b.text())
         back.click()
         dashboard.open_student_management()
@@ -116,6 +120,9 @@ def main() -> None:
         assert len(dashboard.findChildren(StudentManagementDialog)) == 1
         with patch.object(QMessageBox, "information"):
             students.save_student()
+        with get_connection() as connection:
+            saved = connection.execute("SELECT mobile,date_of_birth,branch_department,year_of_study FROM students WHERE pin_number='NEW0'").fetchone()
+            assert tuple(saved) == ("0123456789", "2007-03-12", "ECE", "III")
         dashboard.open_money_calculator()
         calculator = dashboard.findChild(QtMoneyCalculatorDialog)
         assert calculator.receipt_type.currentText() == "Students only"
@@ -136,6 +143,33 @@ def main() -> None:
         history.close()
         calculator.close()
         students.close()
+        assert dashboard.thread_pool.waitForDone(10000)
+        app.processEvents()
+        dashboard.open_student_management()
+        settings = QtSettingsDialog(dashboard)
+        settings.level.setCurrentText("State")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            settings._save()
+        from ipsgm.app_settings import meet_level
+        assert meet_level() == "Regional"
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            settings._save()
+        assert meet_level() == "State"
+        state_fees = QtMoneyCalculatorDialog(None)
+        assert state_fees.level_filter.count() == 1 and state_fees.level_filter.currentText() == "State"
+        state_receipts = ReceiptHistory(state_fees)
+        state_receipts.reload()
+        assert state_receipts.table.rowCount() == 0
+        state_roster = ChestNumberAllocatorDialog(None)
+        state_roster.refresh_candidates()
+        state_roster.select_ready.click()
+        assert not state_roster.selected_ready()
+        state_fees.close()
+        state_roster.close()
+        settings = QtSettingsDialog(None)
+        assert settings.level.currentText() == "State"
+        settings.level.setCurrentText("Regional")
+        settings._save()
         assert dashboard.thread_pool.waitForDone(10000)
         app.processEvents()
         dashboard.close()
@@ -198,7 +232,7 @@ def main() -> None:
         event_selection.event.setCurrentIndex(event_selection.event.findData(event_id))
         assert event_selection.table.rowCount() == 3, errors
         assert not event_selection.table.isColumnHidden(0)
-        assert event_selection.table.columnCount() == 5
+        assert event_selection.table.columnCount() == 4
         assert event_selection.table.horizontalHeaderItem(1).text() == "PIN"
         with get_connection() as connection:
             pending_id = connection.execute(
@@ -259,12 +293,13 @@ def main() -> None:
         from openpyxl import load_workbook
 
         students, staff = dialogs[:2]
-        assert not any(hasattr(students, key) for key in ("dob", "branch", "mobile"))
+        assert not hasattr(students, "gender") and "Gender" not in students.HEADERS
+        assert {"Mobile", "Date of birth"} <= set(students.HEADERS)
         assert not any(hasattr(staff, key) for key in ("designation", "mobile", "category"))
         assert staff.table.columnCount() == 5
         assert "Staff mobile" not in fees.HEADERS
-        assert students.table.columnCount() == 7
-        assert students.table.item(0, 6).text() == "APPROVED"
+        assert students.table.columnCount() == 10
+        assert students.table.item(0, students.HEADERS.index("Approval")).text() == "APPROVED"
         students._load_selected_form(0, 0)
         students.clear_form()
         from ipsgm.ui.qt_excel import visible_rows
@@ -278,10 +313,42 @@ def main() -> None:
             write_workbook(path, kind, visible_rows(dialog, kind))
             book = load_workbook(path)
             assert book.active.title == kind
-            assert not {"Mobile", "DOB", "Designation", "Staff Category"}.intersection(
-                cell.value for cell in book.active[1])
+            headers = {cell.value for cell in book.active[1]}
+            if kind == "Students":
+                assert "Gender" not in headers and {"Mobile", "Date of Birth", "Branch / Department", "Year of Study"} <= headers
+            else:
+                assert not {"Mobile", "DOB", "Designation", "Staff Category"} & headers
             book.close()
         QMessageBox.warning = QMessageBox.critical
+        # Exercise the actual Qt import preview, including cancellation before any write.
+        from PySide6.QtCore import QTimer
+        from ipsgm.ui.qt_excel import import_excel
+        from ipsgm.services.meet_excel import write_entry_template
+        entry_path = Path(data_dir) / "registration.xlsx"
+        write_entry_template(entry_path)
+        entries = load_workbook(entry_path)
+        for event in ("100 Meters", "Chess"):
+            entries.active.append(["010 - Andhra Polytechnic", event, "24010-EC-099",
+                                   "Arun Kumar", "01/03/2007", "ECE", "III", "0123456789", "Ignore"])
+        entries.save(entry_path)
+        entries.close()
+        with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(entry_path)], "")), \
+                patch.object(QMessageBox, "information"):
+            for accept in (False, True):
+                QTimer.singleShot(0, lambda: app.activeModalWidget().done(int(accept)))
+                import_excel(students, "Students")
+                with get_connection() as connection:
+                    imported = connection.execute(
+                        "SELECT * FROM students WHERE pin_number='24010-EC-099'"
+                    ).fetchall()
+                    assert len(imported) == int(accept), errors
+                    if accept:
+                        assert imported[0]["mobile"] == "0123456789"
+                        assert "remarks" not in imported[0].keys()
+                        assert connection.execute(
+                            "SELECT COUNT(*) FROM participant_event_preferences WHERE student_id=?",
+                            (imported[0]["id"],)
+                        ).fetchone()[0] == 2
         rules = StaffEventSettings()
         assert rules.events
         rules.format.setCurrentText("Team")
