@@ -122,7 +122,16 @@ For the earlier gender-specific import forms or legacy workflows, run `python ma
 
 Press F1 on the dashboard to open **Getting started**. Follow the task links or choose **Add first college** to register a college manually. Use the Excel buttons inside Students, Staff and Room allocation.
 
-Use **Staff → Staff event rules** to choose individual or team events and set player and substitute limits. Choose **Fee calculator** for individual collections and reversals. Select a row under **Payments** to export a receipt PDF.
+Use **Staff → Staff event rules** to choose individual or team events and set player and substitute limits. Choose **Fee calculator** for individual collections and reversals. Choose **Generate receipts** in the fee calculator, or answer **Yes** after recording payments. The receipt window preselects the new payments.
+
+- Select one or more rows and choose **Save selected as PDF** for individual receipts.
+- Pick a college and choose **College receipt PDF** for a consolidated receipt.
+- Choose **All colleges PDF** for one file with each paid college starting on a new page.
+- Choose **Separate PDFs for all colleges** to create a new folder with one PDF per paid college.
+
+College receipts include all valid payments in the current database across competition levels, including partial payments. Voided payments stay in the searchable history. Reprints use the current participant name and PIN. Search and row selection only affect individual exports.
+
+In Student Management, click a PIN, edit it in the form and choose **Update Student**. Use **Dashboard** to switch back while keeping the workspace open. Reopening the same workspace brings it forward with the form intact.
 
 
 ### Portable Linux build

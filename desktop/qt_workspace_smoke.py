@@ -96,6 +96,44 @@ def main() -> None:
                            FROM fee_rules WHERE charge_code='STUDENT_REGIONAL'""",
                         (f"TEST-{sid}", key, f"PERSON_PAYMENT|STUDENT|{sid}|REGIONAL"),
                     )
+        from pathlib import Path
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QFileDialog, QPushButton
+        from ipsgm.ui.qt_receipts import ReceiptHistory
+
+        dashboard.show()
+        dashboard.open_student_management()
+        students = dashboard.findChild(StudentManagementDialog)
+        assert students.isVisible() and not students.isModal()
+        row = next(i for i in range(3) if students.table.item(i, 0).text() == "PIN0")
+        students.table.cellClicked.emit(row, 0)
+        assert students.pin.isEnabled() and students.pin.selectedText() == "PIN0"
+        students.pin.setText("new0")
+        back = next(b for b in students.findChildren(QPushButton) if "Dashboard" in b.text())
+        back.click()
+        dashboard.open_student_management()
+        assert students.isVisible() and students.pin.text() == "new0"
+        assert len(dashboard.findChildren(StudentManagementDialog)) == 1
+        with patch.object(QMessageBox, "information"):
+            students.save_student()
+        dashboard.open_money_calculator()
+        calculator = dashboard.findChild(QtMoneyCalculatorDialog)
+        calculator.open_receipts({"TEST-1", "TEST-2"})
+        history = calculator.findChild(ReceiptHistory)
+        assert len(history.table.selectionModel().selectedRows()) == 2, errors
+        pdf = Path(data_dir) / "receipt.pdf"
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(pdf), "")), patch.object(QMessageBox, "information"):
+            history.export()
+        assert pdf.exists() and pdf.read_bytes().startswith(b"%PDF"), errors
+        history.search.setText("NEW0")
+        assert sum(not history.table.isRowHidden(i) for i in range(2)) == 1
+        assert not history.save.isEnabled()
+        history.close()
+        calculator.close()
+        students.close()
+        assert dashboard.thread_pool.waitForDone(10000)
+        app.processEvents()
+        dashboard.close()
         roster = ChestNumberAllocatorDialog(None)
         roster.refresh_candidates()
         assert roster.model.rowCount() == 3, errors
@@ -112,10 +150,19 @@ def main() -> None:
         fees.payment_filter.setCurrentText("Unpaid")
         fees.table.selectAll()
         assert [person["code"] for person in fees.selected_people()] == ["PIN2"], errors
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            fees.collect_button.click()
+        issued = fees.findChild(ReceiptHistory)
+        assert issued and issued.isVisible() and issued.college.currentData() == key, errors
+        assert len(issued.table.selectionModel().selectedRows()) == 1
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=data_dir), patch.object(QMessageBox, "information"):
+            issued.export_separate()
+        assert len(list(Path(data_dir).glob("IPSGM-receipts-*/*.pdf"))) == 1, errors
+        issued.close()
         fees.type_filter.setCurrentText("Staff")
         assert not list(fees.selected_people())
         fees.type_filter.setCurrentText("Students")
-        fees.search.setText("PIN0")
+        fees.search.setText("NEW0")
         assert not fees.collect_button.isEnabled()
         fees.close()
         payments = QtPaymentManagementDialog(None)

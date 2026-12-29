@@ -150,18 +150,28 @@ class PaymentService:
         return [dict(row) for row in rows]
 
 
+    _RECEIPT_SQL = """SELECT p.*, c.college_code, c.name AS college_name,
+                      fr.description AS charge_description,
+                      COALESCE(s.pin_number || ' · ' || s.participant_name,
+                               COALESCE(f.staff_code,'STAFF-'||f.id) || ' · ' || f.full_name) AS participant
+               FROM payment_records p
+               JOIN colleges c ON c.id=p.college_id
+               JOIN fee_rules fr ON fr.charge_code=p.charge_code
+               LEFT JOIN students s ON s.college_id=p.college_id
+                 AND s.id=CAST(substr(p.notes,length('PERSON_PAYMENT|STUDENT|')+1) AS INTEGER)
+                 AND p.notes='PERSON_PAYMENT|STUDENT|'||s.id||'|'||p.level_code
+               LEFT JOIN staff_members f ON f.college_id=p.college_id
+                 AND f.id=CAST(substr(p.notes,length('PERSON_PAYMENT|STAFF|')+1) AS INTEGER)
+                 AND p.notes='PERSON_PAYMENT|STAFF|'||f.id||'|'||p.level_code
+               """
+
     def get_receipt(self, receipt_number: str) -> dict | None:
         """Return a receipt record joined to its college, or None if unknown."""
         receipt = str(receipt_number or "").strip().upper()
         if not receipt:
             return None
         row = self.connection.execute(
-            """SELECT p.*, c.college_code, c.name AS college_name,
-                      fr.description AS charge_description
-               FROM payment_records p
-               JOIN colleges c ON c.id=p.college_id
-               JOIN fee_rules fr ON fr.charge_code=p.charge_code
-               WHERE upper(p.receipt_number)=?""",
+            self._RECEIPT_SQL + "WHERE upper(p.receipt_number)=?",
             (receipt,),
         ).fetchone()
         return dict(row) if row else None
@@ -169,12 +179,7 @@ class PaymentService:
     def list_all_payments(self) -> list[dict]:
         """Return receipt records for all colleges, including voided audit history."""
         rows = self.connection.execute(
-            """SELECT p.*, c.college_code, c.name AS college_name,
-                      fr.description AS charge_description
-               FROM payment_records p
-               JOIN colleges c ON c.id=p.college_id
-               JOIN fee_rules fr ON fr.charge_code=p.charge_code
-               ORDER BY c.college_code, p.paid_on, p.id"""
+            self._RECEIPT_SQL + "ORDER BY c.college_code, p.paid_on, p.id"
         ).fetchall()
         return [dict(row) for row in rows]
 

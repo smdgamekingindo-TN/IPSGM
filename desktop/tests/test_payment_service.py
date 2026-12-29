@@ -61,6 +61,30 @@ class PaymentServiceTests(unittest.TestCase):
         self.assertEqual(student_line["paid"], 200.0)
         self.assertEqual(student_line["balance"], 200.0)
 
+    def test_consolidated_college_receipts(self):
+        from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
+        export = PaymentReceiptPDFService.export_colleges
+        pdf = Path(self.temp_dir.name) / "colleges.pdf"
+        with self.assertRaisesRegex(ValueError, "No valid payments"):
+            export(self.connection, pdf)
+        second = self.connection.execute(
+            "INSERT INTO colleges (college_code,name,student_strength) VALUES ('020','Arts & Games',100)"
+        ).lastrowid
+        for college_id in (self.college_id, self.college_id, second):
+            self.service.record_payment(college_id=college_id, charge_code="INSTITUTION_CONTRIBUTION",
+                                        amount=10, payment_method="CASH")
+        self.assertEqual(export(self.connection, pdf), 2)
+        folder = PaymentReceiptPDFService.export_separate(self.connection, self.temp_dir.name)
+        self.assertEqual(len(list(folder.glob("*.pdf"))), 2)
+        for file in folder.glob("*.pdf"):
+            self.assertTrue(file.read_bytes().startswith(b"%PDF"))
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+        self.assertEqual(export(self.connection, pdf, second), 1)
+        self.connection.execute("UPDATE payment_records SET is_voided=1 WHERE college_id=?", (second,))
+        self.assertEqual(export(self.connection, pdf), 1)
+        with self.assertRaisesRegex(ValueError, "No valid payments"):
+            export(self.connection, pdf, second)
+
     def test_rejects_payment_above_outstanding(self):
         self._add_participant()
         with self.assertRaisesRegex(ValueError, "exceeds the current outstanding"):

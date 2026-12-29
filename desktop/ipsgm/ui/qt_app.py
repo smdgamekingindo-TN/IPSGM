@@ -32,7 +32,7 @@ from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.ui.qt_excel import add_excel_actions
 from ipsgm.ui.qt_settings_dialog import QtSettingsDialog, StaffEventSettings
-from ipsgm.ui.qt_workspace import prepare_workspace
+from ipsgm.ui.qt_workspace import prepare_workspace, show_window
 from ipsgm.ui.qt_theme import apply_theme
 from ipsgm.app_settings import load_app_settings
 from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
@@ -333,11 +333,8 @@ class IPSGMQtApplication(QMainWindow):
 
     def open_guide(self):
         dialog = MeetGuide(self)
-        dialog.exec()
-        action = dialog.action
-        dialog.deleteLater()
-        if action:
-            action()
+        dialog.finished.connect(lambda _: dialog.action and dialog.action())
+        show_window(dialog)
 
     def reset_directory(self):
         self.search_input.clear()
@@ -382,8 +379,7 @@ class IPSGMQtApplication(QMainWindow):
         clear.clicked.connect(self.clear_all_data)
         dialog.layout().addWidget(clear)
         dialog.settings_saved.connect(self._settings_updated)
-        dialog.exec()
-        dialog.deleteLater()
+        show_window(dialog)
 
     def _settings_updated(self, settings: dict[str, Any]) -> None:
         apply_theme(str(settings.get("theme", "light")))
@@ -392,19 +388,19 @@ class IPSGMQtApplication(QMainWindow):
         self.refresh_dashboard()
 
     def open_event_selection(self) -> None:
-        self._workspace(QtEventSelectionDialog(self))
+        self._workspace(QtEventSelectionDialog)
 
     def open_chest_allocator(self) -> None:
-        self._workspace(ChestNumberAllocatorDialog(self))
+        self._workspace(ChestNumberAllocatorDialog)
 
     def open_money_calculator(self) -> None:
-        self._workspace(QtMoneyCalculatorDialog(self))
+        self._workspace(QtMoneyCalculatorDialog)
 
     def open_room_allocation(self) -> None:
-        self._workspace(QtRoomAllocationDialog(self))
+        self._workspace(QtRoomAllocationDialog)
 
     def open_points_entry(self) -> None:
-        self._workspace(QtPointsEntryDialog(self))
+        self._workspace(QtPointsEntryDialog)
 
     def clear_all_data(self) -> None:
         first = QMessageBox.warning(
@@ -452,13 +448,13 @@ class IPSGMQtApplication(QMainWindow):
             QMessageBox.critical(self, "Clear data failed", str(exc))
 
     def open_database_backup(self) -> None:
-        self._workspace(QtDatabaseBackupDialog(self))
+        self._workspace(QtDatabaseBackupDialog)
 
     def open_student_management(self) -> None:
-        self._workspace(StudentManagementDialog(self))
+        self._workspace(StudentManagementDialog)
 
     def open_staff_management(self) -> None:
-        self._workspace(StaffManagementDialog(self))
+        self._workspace(StaffManagementDialog)
 
     def refresh_dashboard(self):
         if self._load_worker is not None:
@@ -521,11 +517,14 @@ class IPSGMQtApplication(QMainWindow):
                 self.refresh_dashboard()
                 return
         dialog = CollegeEditor(self, self.colleges, record)
-        if dialog.exec():
+
+        def saved():
             self.search_input.clear()
             self.group.setCurrentIndex(0)
             self.refresh_dashboard()
-        dialog.deleteLater()
+
+        dialog.accepted.connect(saved)
+        show_window(dialog)
 
     def delete_selected_college(self) -> None:
         college_id = self._selected_id()
@@ -565,14 +564,21 @@ class IPSGMQtApplication(QMainWindow):
         selected = self.table.selectionModel().selectedRows()
         if selected:
             row = self.model.rows[selected[0].row()]
-            self._workspace(CollegeParticipantsDialog(self, row.id, f"{row.code} · {row.name}"))
+            self._workspace(CollegeParticipantsDialog, row.id, f"{row.code} · {row.name}")
 
-    def _workspace(self, dialog):
+    def _workspace(self, dialog_type, *args):
+        for window in self.findChildren(dialog_type, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if not window.isVisible() or (args and window.college_id != args[0]):
+                continue
+            if window.isMinimized():
+                window.showNormal()
+            window.raise_()
+            window.activateWindow()
+            return
+        dialog = dialog_type(self, *args)
         prepare_workspace(dialog)
-        dialog.exec()
-        dialog.deleteLater()
-        self.refresh_dashboard()
-
+        dialog.finished.connect(self.refresh_dashboard)
+        show_window(dialog)
 
 class _ParticipantLoadWorker(QRunnable):
     def __init__(self, college_id: int, competition_level: str = "REGIONAL") -> None:
@@ -922,8 +928,7 @@ class StaffManagementDialog(QDialog):
 
     def event_settings(self):
         dialog = StaffEventSettings(self)
-        dialog.exec()
-        dialog.deleteLater()
+        show_window(dialog)
 
     def refresh_staff(self, *_args: Any) -> None:
         try:
@@ -1227,7 +1232,7 @@ class StaffManagementDialog(QDialog):
 
             save.clicked.connect(save_games)
             cancel.clicked.connect(dialog.reject)
-            dialog.exec()
+            show_window(dialog)
         except Exception as exc:
             QMessageBox.critical(self, "Could not edit staff games", str(exc))
 
@@ -1440,7 +1445,9 @@ class StudentManagementDialog(QDialog):
                 return
             self.selected_student_id = student_id
             self.pin.setText(str(row["pin_number"]))
-            self.pin.setEnabled(False)
+            if _column == 0:
+                self.pin.setFocus()
+                self.pin.selectAll()
             self.college.setEnabled(False)
             self.name.setText(str(row["participant_name"] or ""))
             self.gender.setCurrentText(str(row["gender"] or "Male"))
@@ -1455,6 +1462,7 @@ class StudentManagementDialog(QDialog):
         try:
             payload = {
                 "participant_name": self.name.text().strip(),
+                "pin_number": self.pin.text().strip(),
                 "gender": self.gender.currentText(),
             }
             with get_connection() as connection:
@@ -1463,7 +1471,7 @@ class StudentManagementDialog(QDialog):
                     college_id = self.college_ids.get(self.college.currentText())
                     if college_id is None:
                         raise ValueError("Select a college before adding a student.")
-                    payload.update({"college_id": college_id, "pin_number": self.pin.text().strip()})
+                    payload["college_id"] = college_id
                     service.create_student(payload)
                     message = "Student record created."
                 else:
@@ -1706,7 +1714,7 @@ class StudentManagementDialog(QDialog):
                     QMessageBox.critical(dialog, "Event update failed", str(exc))
 
             save.clicked.connect(save_choices)
-            dialog.exec()
+            show_window(dialog)
         except Exception as exc:
             QMessageBox.critical(self, "Could not edit events", str(exc))
 

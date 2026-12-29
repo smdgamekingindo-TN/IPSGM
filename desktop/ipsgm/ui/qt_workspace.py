@@ -3,6 +3,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 
+def show_window(dialog):
+    dialog.setWindowFlags(Qt.WindowType.Window)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.show()
+
+
 def prepare_workspace(dialog):
     # A scrollable body retains the minimum width of long forms and tables.
     # Keep the return button outside it, even when scrolled to the bottom.
@@ -16,7 +22,20 @@ def prepare_workspace(dialog):
     layout.setContentsMargins(10, 8, 10, 8)
     back = QPushButton("←  Dashboard")
     back.setAutoDefault(False)
-    back.clicked.connect(dialog.reject)
+
+    def return_to_dashboard():
+        dashboard = dialog.parentWidget()
+        if dashboard is None:
+            dialog.reject()
+            return
+        dialog.showMinimized()
+        dashboard.refresh_dashboard()
+        if dashboard.isMinimized():
+            dashboard.showNormal()
+        dashboard.raise_()
+        dashboard.activateWindow()
+
+    back.clicked.connect(return_to_dashboard)
     layout.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
     scroll = QScrollArea()
     scroll.setFrameShape(QFrame.Shape.NoFrame)

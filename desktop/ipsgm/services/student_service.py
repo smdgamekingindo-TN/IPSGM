@@ -282,8 +282,11 @@ class StudentService:
         existing = self.students.get(student_id)
         if existing is None or not existing["is_active"]:
             raise ValueError("Active student record not found.")
+        pin = str(data.get("pin_number", existing["pin_number"]) or "").strip().upper()
+        if not pin:
+            raise ValueError("PIN is required.")
         payload = {
-            "pin_number": str(data.get("pin_number") or existing["pin_number"]).strip().upper(),
+            "pin_number": pin,
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender,
             "date_of_birth": existing["date_of_birth"],
@@ -303,7 +306,13 @@ class StudentService:
                 else existing["industrial_training_in_academic_schedule"]
             ),
         }
-        if not self.students.update(student_id, payload):
+        try:
+            updated = self.students.update(student_id, payload)
+        except sqlite3.IntegrityError as exc:
+            if "UNIQUE constraint failed: students.college_id, students.pin_number" in str(exc):
+                raise ValueError("This PIN already exists for the selected college.") from exc
+            raise
+        if not updated:
             raise ValueError("Active student record not found.")
         return True
 

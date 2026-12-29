@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ipsgm.ui.qt_dropdown import Dropdown
+from ipsgm.ui.qt_receipts import ReceiptHistory
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.payment_service import PaymentService
@@ -39,7 +40,12 @@ class QtMoneyCalculatorDialog(QDialog):
         root = QVBoxLayout(self)
         heading = QLabel("Fee calculator")
         heading.setObjectName("pageTitle")
-        root.addWidget(heading)
+        title = QHBoxLayout()
+        title.addWidget(heading, 1)
+        receipts = QPushButton("Generate receipts…")
+        receipts.clicked.connect(lambda: self.open_receipts())
+        title.addWidget(receipts)
+        root.addLayout(title)
         root.addWidget(QLabel(
             "Track student and participating-faculty fees by college. "
             "Partial payments remain visible; selected-person collection records only the outstanding balance."
@@ -331,6 +337,15 @@ class QtMoneyCalculatorDialog(QDialog):
         finally:
             self.table.setUpdatesEnabled(True)
 
+    def open_receipts(self, numbers=()):
+        history = self.findChild(ReceiptHistory)
+        if history is None:
+            history = ReceiptHistory(self)
+        history.reload(numbers, self.college_ids.get(self.college_filter.currentText()))
+        history.showNormal()
+        history.raise_()
+        history.activateWindow()
+
     def mark_selected_paid(self) -> None:
         selected_people = [p for p in self.selected_people() if p["due"] > p["paid"]]
         if not selected_people:
@@ -352,7 +367,8 @@ class QtMoneyCalculatorDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        recorded = collected = 0
+        numbers = set()
+        collected = 0
         failures = []
         try:
             with get_connection() as connection:
@@ -360,23 +376,36 @@ class QtMoneyCalculatorDialog(QDialog):
                 for person in selected_people:
                     amount = int(person["due"]) - int(person["paid"])
                     try:
-                        service.record_payment(
+                        receipt = service.record_payment(
                             college_id=int(person["college_id"]),
                             charge_code=person["charge"], level_code=person["level"],
                             amount=amount / 100, payment_method=self.method.currentData(),
                             notes=person["marker"],
                         )
-                        recorded += 1
+                        numbers.add(receipt["receipt_number"])
                         collected += amount
                     except Exception as exc:
                         failures.append(f'{person["code"]}: {exc}')
             self.calculate()
-            message = f"Payments recorded: {recorded}\nCollected: {self._money(collected)}"
+            message = f"Payments recorded: {len(numbers)}\nCollected: {self._money(collected)}"
             if failures:
                 message += "\n\nFailed:\n" + "\n".join(failures[:12])
-            QMessageBox.information(self, "Payment result", message)
         except Exception as exc:
-            QMessageBox.critical(self, "Payment not recorded", str(exc))
+            QMessageBox.critical(self, "Payment update failed", str(exc))
+            return
+        if not numbers:
+            QMessageBox.information(self, "Payment result", message)
+            return
+        answer = QMessageBox.question(
+            self, "Payment saved", message + "\n\nGenerate individual or college receipts now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.open_receipts(numbers)
+        else:
+            history = self.findChild(ReceiptHistory)
+            if history and history.isVisible():
+                history.reload()
 
     def mark_unpaid(self):
         people = [person for person in self.selected_people() if person["paid"]]
@@ -398,3 +427,6 @@ class QtMoneyCalculatorDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Payment update failed", str(exc))
         self.calculate()
+        history = self.findChild(ReceiptHistory)
+        if history and history.isVisible():
+            history.reload()

@@ -62,6 +62,16 @@ class StudentServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "PIN already exists"):
             self.create_student(participant_name="Second Student")
 
+    def test_update_pin_rejects_blank_and_duplicate(self):
+        student_id = self.create_student()
+        self.create_student(pin_number="OTHER")
+        for pin in ("", "   ", "other"):
+            with self.subTest(pin=pin), self.assertRaisesRegex(ValueError, "PIN"):
+                self.service.update_student(student_id, {
+                    "participant_name": "Student One", "pin_number": pin,
+                })
+        self.assertEqual(self.service.students.get(student_id)["pin_number"], "26010-CM-001")
+
     def test_eligibility_check_is_persisted(self):
         student_id = self.create_student()
         result = self.service.evaluate_eligibility(student_id, "Regional")
