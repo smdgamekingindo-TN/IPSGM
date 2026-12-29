@@ -338,7 +338,6 @@ class StudentService:
         level = str(competition_level or "").strip().upper()
         if level not in {"REGIONAL", "STATE"}:
             raise ValueError("Competition level must be Regional or State.")
-        result = self.evaluate_eligibility(student_id, competition_level)
         level_id = self._competition_level_id(level)
         has_event = self.connection.execute(
             """SELECT EXISTS (
@@ -372,6 +371,10 @@ class StudentService:
         if age > 21:
             raise ValueError(f"Student is {age} years old. Only students aged 21 or below can be approved.")
 
+        # Re-read DOB and calculate age on every approval attempt before
+        # running eligibility checks. Never rely on an age stored at import
+        # time or during a previous click.
+        result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])
             explanation = "; ".join(reasons[:3]) or result["status"]
