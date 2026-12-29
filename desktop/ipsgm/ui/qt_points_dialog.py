@@ -222,8 +222,20 @@ class QtPointsEntryDialog(QDialog):
                            WHERE a.event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?)
                              AND a.is_active=1 AND s.is_active=1
+                             AND EXISTS (
+                                 SELECT 1 FROM payment_records pr
+                                 JOIN fee_rules fr ON fr.charge_code=pr.charge_code
+                                 WHERE pr.college_id=s.college_id AND pr.is_voided=0
+                                   AND pr.level_code=?
+                                   AND pr.charge_code='STUDENT_'||?
+                                   AND pr.notes=('PERSON_PAYMENT|STUDENT|'||s.id||'|'||?)
+                                 GROUP BY pr.college_id, pr.charge_code, pr.notes, fr.amount_paise
+                                 HAVING SUM(pr.amount_paise)>=fr.amount_paise
+                             )
                            ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
-                        (event_id, level_id, college_id, college_id),
+                        (event_id, level_id, college_id, college_id,
+                         self.level.currentText().upper(), self.level.currentText().upper(),
+                         self.level.currentText().upper()),
                     ).fetchall()]
                 else:
                     rows = [dict(row) for row in connection.execute(
