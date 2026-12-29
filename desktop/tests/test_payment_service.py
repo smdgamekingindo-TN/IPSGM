@@ -61,9 +61,69 @@ class PaymentServiceTests(unittest.TestCase):
         self.assertEqual(student_line["paid"], 200.0)
         self.assertEqual(student_line["balance"], 200.0)
 
+    def test_receipt_remaining_only_includes_eligible_students(self):
+        self._add_participant()
+        self.service.record_payment(college_id=self.college_id, charge_code="STUDENT_REGIONAL",
+                                    level_code="REGIONAL", amount=400)
+        payments = self.service.list_all_payments()
+        self.assertEqual(self.service.receipt_balance_paise(payments), 0)
+        self.connection.execute(
+            """INSERT INTO students (college_id,pin_number,participant_name,approval_status)
+               VALUES (?,'PIN-002','Student Two','APPROVED')""", (self.college_id,)
+        )
+        self.assertEqual(self.service.receipt_balance_paise(payments), 0)
+        self.connection.execute(
+            """INSERT INTO event_assignments(student_id,event_id,competition_level_id,chest_number)
+               SELECT (SELECT id FROM students WHERE pin_number='PIN-002'), event_id,
+                      competition_level_id,'010-kbd-02' FROM event_assignments LIMIT 1"""
+        )
+        self.assertEqual(self.service.receipt_balance_paise(payments), 40000)
+
+    def test_101_students_with_two_missing_events(self):
+        from ipsgm.services.fee_acknowledgement import build_pages
+        self._add_participant()
+        self.connection.executemany(
+            """INSERT INTO students(college_id,pin_number,participant_name,approval_status)
+               VALUES (?,?,?,'APPROVED')""",
+            [(self.college_id, f"PIN-{i:03}", f"Student {i}") for i in range(2, 102)],
+        )
+        ids = [r[0] for r in self.connection.execute("SELECT id FROM students ORDER BY id")]
+
+        def assign(student_ids):
+            self.connection.executemany(
+                """INSERT INTO event_assignments(student_id,event_id,competition_level_id,chest_number)
+                   SELECT ?,event_id,competition_level_id,? FROM event_assignments LIMIT 1""",
+                [(sid, f"010-{sid}") for sid in student_ids],
+            )
+
+        def pay(sid):
+            self.service.record_payment(
+                college_id=self.college_id, charge_code="STUDENT_REGIONAL", level_code="REGIONAL",
+                amount=400, notes=f"PERSON_PAYMENT|STUDENT|{sid}|REGIONAL",
+            )
+
+        assign(ids[1:99])
+        self.connection.commit()
+        with self.assertRaisesRegex(ValueError, "active event"):
+            pay(ids[-1])
+        for sid in ids[:99]:
+            pay(sid)
+        def student_line():
+            return build_pages(self.connection, kind="Students only")[0].lines[0]
+
+        self.assertEqual(student_line().count, 99)
+        self.assertEqual(student_line().remaining, 0)
+        assign(ids[99:])
+        self.assertEqual(student_line().remaining, 80000)
+        for sid in ids[99:]:
+            pay(sid)
+        self.assertEqual(student_line().paid_count, 101)
+        self.assertEqual(student_line().remaining, 0)
+
     def test_consolidated_college_receipts(self):
         from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
-        export = PaymentReceiptPDFService.export_colleges
+        from functools import partial
+        export = partial(PaymentReceiptPDFService.export_colleges, include_institution=True)
         pdf = Path(self.temp_dir.name) / "colleges.pdf"
         with self.assertRaisesRegex(ValueError, "No valid payments"):
             export(self.connection, pdf)
@@ -74,7 +134,7 @@ class PaymentServiceTests(unittest.TestCase):
             self.service.record_payment(college_id=college_id, charge_code="INSTITUTION_CONTRIBUTION",
                                         amount=10, payment_method="CASH")
         self.assertEqual(export(self.connection, pdf), 2)
-        folder = PaymentReceiptPDFService.export_separate(self.connection, self.temp_dir.name)
+        folder = PaymentReceiptPDFService.export_separate(self.connection, self.temp_dir.name, include_institution=True)
         self.assertEqual(len(list(folder.glob("*.pdf"))), 2)
         for file in folder.glob("*.pdf"):
             self.assertTrue(file.read_bytes().startswith(b"%PDF"))
@@ -124,7 +184,7 @@ class PaymentServiceTests(unittest.TestCase):
                         level_code="REGIONAL", amount=amount,
                     )
 
-    def test_faculty_fee_is_one_time_per_staff_member_even_with_multiple_events(self):
+    def _add_faculty_with_two_events(self):
         from ipsgm.services.staff_service import StaffService
 
         staff = StaffService(self.connection)
@@ -151,6 +211,10 @@ class PaymentServiceTests(unittest.TestCase):
                 competition_level="REGIONAL",
             )
 
+        return faculty_id
+
+    def test_faculty_fee_is_one_time_per_staff_member_even_with_multiple_events(self):
+        faculty_id = self._add_faculty_with_two_events()
         summary = self.service.college_summary(
             college_id=self.college_id, competition_level="Regional"
         )
@@ -173,6 +237,41 @@ class PaymentServiceTests(unittest.TestCase):
         )
         self.assertEqual(faculty_line["paid"], 500.0)
         self.assertEqual(faculty_line["balance"], 0.0)
+
+    def test_acknowledgement_options_and_reversal(self):
+        from ipsgm.services.fee_acknowledgement import build_pages
+        from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
+        self._add_participant()
+        faculty = self._add_faculty_with_two_events()
+        student = self.connection.execute("SELECT id FROM students").fetchone()[0]
+        marker = f"PERSON_PAYMENT|STUDENT|{student}|REGIONAL"
+        for code, amount, notes in [
+            ("STUDENT_REGIONAL", 100, marker),
+            ("FACULTY_EVENT", 500, f"PERSON_PAYMENT|STAFF|{faculty}|REGIONAL"),
+        ]:
+            self.service.record_payment(college_id=self.college_id, charge_code=code,
+                                        level_code="REGIONAL", amount=amount, notes=notes)
+        self.service.record_payment(college_id=self.college_id,
+                                    charge_code="INSTITUTION_CONTRIBUTION", amount=100)
+        combined, = build_pages(self.connection)
+        self.assertEqual([(r.count, r.paid_count, r.remaining) for r in combined.lines],
+                         [(1, 0, 30000), (1, 1, 0)])
+        with self.assertRaisesRegex(ValueError, "No valid payments"):
+            build_pages(self.connection, level="STATE")
+        for kind, amount in [("Students only", 10000), ("Staff only", 50000)]:
+            receipt, = build_pages(self.connection, kind=kind)
+            self.assertEqual([r.paid for r in receipt.lines], [amount])
+        options = dict(kind="Separate", include_institution=True)
+        students, staff = build_pages(self.connection, **options)
+        self.assertEqual([r.paid for r in students.lines], [10000, 10000])
+        self.assertEqual([r.paid for r in staff.lines], [50000])
+        self.assertNotEqual(students.reference, staff.reference)
+        folder = PaymentReceiptPDFService.export_separate(self.connection, self.temp_dir.name, **options)
+        self.assertEqual(len(list(folder.glob("*.pdf"))), 2)
+        self.service.mark_person_unpaid(self.college_id, marker)
+        remaining, = build_pages(self.connection, kind="Separate")
+        self.assertEqual(remaining.kind, "Staff only")
+        self.assertEqual(build_pages(self.connection)[0].lines[0].remaining, 40000)
 
     def test_payment_history_is_scoped_to_college_and_level(self):
         self._add_participant()

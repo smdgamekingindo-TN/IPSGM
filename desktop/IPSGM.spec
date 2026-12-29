@@ -13,7 +13,7 @@ a = Analysis(
     [str(ROOT / ("qt_main.py" if linux else "main.py"))],
     pathex=[str(ROOT)],
     binaries=ctk_binaries,
-    datas=ctk_datas + [(str(ROOT / "migrations"), "migrations"), (str(ROOT / "assets" / "ipsgm_icon.png"), "assets"), (str(ROOT / "assets" / "ipsgm_icon.ico"), "assets")],
+    datas=ctk_datas + [(str(ROOT / "assets" / "andhra_polytechnic.jpg"), "assets"), (str(ROOT / "migrations"), "migrations"), (str(ROOT / "assets" / "ipsgm_icon.png"), "assets"), (str(ROOT / "assets" / "ipsgm_icon.ico"), "assets")],
     hiddenimports=ctk_hiddenimports,
     hookspath=[],
     hooksconfig={},

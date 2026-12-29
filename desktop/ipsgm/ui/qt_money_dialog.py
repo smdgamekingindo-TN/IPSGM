@@ -15,6 +15,7 @@ from ipsgm.ui.qt_receipts import ReceiptHistory
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.payment_service import PaymentService
+from ipsgm.services.fee_calculation_service import FeeCalculationService
 
 
 class QtMoneyCalculatorDialog(QDialog):
@@ -42,6 +43,10 @@ class QtMoneyCalculatorDialog(QDialog):
         heading.setObjectName("pageTitle")
         title = QHBoxLayout()
         title.addWidget(heading, 1)
+        title.addWidget(QLabel("Receipt type"))
+        self.receipt_type = Dropdown()
+        self.receipt_type.addItems(ReceiptHistory.TYPES)
+        title.addWidget(self.receipt_type)
         receipts = QPushButton("Generate receipts…")
         receipts.clicked.connect(lambda: self.open_receipts())
         title.addWidget(receipts)
@@ -110,6 +115,12 @@ class QtMoneyCalculatorDialog(QDialog):
         self.summary.setObjectName("muted")
         filters.addWidget(self.summary)
         root.addLayout(filters)
+        self.event_hint = QLabel(
+            "Use the No event filter to review students with no fee due. Assign or match an active event "
+            "in Student Management, then refresh the calculator."
+        )
+        self.event_hint.setWordWrap(True)
+        root.addWidget(self.event_hint)
 
         self.table = QTableWidget(0, len(self.HEADERS))
         self.table.setHorizontalHeaderLabels(self.HEADERS)
@@ -129,12 +140,6 @@ class QtMoneyCalculatorDialog(QDialog):
         self.selection_label = QLabel()
         actions.addWidget(self.selection_label)
         actions.addStretch(1)
-        actions.addWidget(QLabel("Payment method"))
-        self.method = Dropdown()
-        for method in PaymentService.METHODS:
-            self.method.addItem(method.replace("_", " "), method)
-        self.method.setCurrentIndex(self.method.findData("UPI"))
-        actions.addWidget(self.method)
         unpaid = QPushButton("Mark as unpaid")
         unpaid.clicked.connect(self.mark_unpaid)
         actions.addWidget(unpaid)
@@ -167,7 +172,9 @@ class QtMoneyCalculatorDialog(QDialog):
                 matches = any(term in self.table.item(row, col).text().casefold() for col in range(3))
             self.table.setRowHidden(row, not matches)
             count += int(matches)
-        self.summary.setText(f"{count} shown  ·  Totals include all rows in this college selection")
+        missing = sum(key.startswith("STUDENT-") and not person["due"] for key, person in self.people.items())
+        self.summary.setText(f"{count} shown  ·  {missing} students without an eligible event")
+        self.event_hint.setVisible(bool(missing))
         self.selection_changed()
 
     def selected_people(self):
@@ -210,6 +217,7 @@ class QtMoneyCalculatorDialog(QDialog):
                 student_rate = int(student_rate_row["amount_paise"])
                 faculty_rate = int(faculty_rate_row["amount_paise"])
 
+                eligible = FeeCalculationService(connection).eligible_student_ids(selected_college, level)
                 students = connection.execute(
                     """SELECT s.id, s.college_id, s.pin_number AS person_code,
                               s.participant_name AS person_name,
@@ -274,7 +282,7 @@ class QtMoneyCalculatorDialog(QDialog):
                     "level": level, "marker": marker, "code": row["person_code"],
                     "name": row["person_name"], "college": row["college_name"],
                     "sports": row["sports"] or "—",
-                    "games": row["games"] or "—", "due": student_rate, "paid": paid,
+                    "games": row["games"] or "—", "due": student_rate if person_id in eligible else 0, "paid": paid,
                 }
             for row in staff:
                 person_id = int(row["id"])
@@ -294,13 +302,14 @@ class QtMoneyCalculatorDialog(QDialog):
             self.people = people
             self.table.setUpdatesEnabled(False)
             self.table.setRowCount(len(people))
-            total_due = total_paid = 0
+            total_due = total_paid = total_balance = 0
             for row_index, (key, person) in enumerate(people.items()):
                 due = int(person["due"])
                 paid = int(person["paid"])
                 balance = max(due - paid, 0)
                 total_due += due
                 total_paid += paid
+                total_balance += balance
                 status = "NO EVENT" if due == 0 else "PAID" if balance == 0 else "PARTIAL" if paid else "UNPAID"
                 values = (
                     person["code"], person["name"], person["college"],
@@ -323,7 +332,7 @@ class QtMoneyCalculatorDialog(QDialog):
             self.count_label.setText(str(len(people)))
             self.due_label.setText(self._money(total_due))
             self.paid_label.setText(self._money(total_paid))
-            self.balance_label.setText(self._money(max(total_due-total_paid, 0)))
+            self.balance_label.setText(self._money(total_balance))
             self.filter_people()
         except Exception as exc:
             self.table.clearSelection()
@@ -341,6 +350,10 @@ class QtMoneyCalculatorDialog(QDialog):
         history = self.findChild(ReceiptHistory)
         if history is None:
             history = ReceiptHistory(self)
+            history.kind.setCurrentText(self.receipt_type.currentText())
+            history.kind.currentTextChanged.connect(self.receipt_type.setCurrentText)
+            self.receipt_type.currentTextChanged.connect(history.kind.setCurrentText)
+        history.level.setCurrentText(self.level_filter.currentText())
         history.reload(numbers, self.college_ids.get(self.college_filter.currentText()))
         history.showNormal()
         history.raise_()
@@ -361,7 +374,7 @@ class QtMoneyCalculatorDialog(QDialog):
         answer = QMessageBox.question(
             self, "Confirm payment collection",
             f"Record full outstanding payment for {len(selected_people)} selected person(s)?\n"
-            f"Total: {self._money(total)}\n\n{preview}\n\nPayment method: {self.method.currentText()}",
+            f"Total: {self._money(total)}\n\n{preview}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
@@ -379,7 +392,7 @@ class QtMoneyCalculatorDialog(QDialog):
                         receipt = service.record_payment(
                             college_id=int(person["college_id"]),
                             charge_code=person["charge"], level_code=person["level"],
-                            amount=amount / 100, payment_method=self.method.currentData(),
+                            amount=amount / 100, payment_method="CASH",
                             notes=person["marker"],
                         )
                         numbers.add(receipt["receipt_number"])
@@ -397,7 +410,7 @@ class QtMoneyCalculatorDialog(QDialog):
             QMessageBox.information(self, "Payment result", message)
             return
         answer = QMessageBox.question(
-            self, "Payment saved", message + "\n\nGenerate individual or college receipts now?",
+            self, "Payment saved", message + "\n\nGenerate receipts now?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if answer == QMessageBox.StandardButton.Yes:
@@ -405,7 +418,7 @@ class QtMoneyCalculatorDialog(QDialog):
         else:
             history = self.findChild(ReceiptHistory)
             if history and history.isVisible():
-                history.reload()
+                history.reload(college_id=history.college.currentData())
 
     def mark_unpaid(self):
         people = [person for person in self.selected_people() if person["paid"]]
@@ -414,7 +427,7 @@ class QtMoneyCalculatorDialog(QDialog):
             return
         if QMessageBox.warning(
             self, "Void payments",
-            f"Mark {len(people)} selected people unpaid? Their receipts will remain in history as voided.",
+            f"Mark {len(people)} selected people unpaid? Their receipts will be removed from the receipt list.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
@@ -429,4 +442,4 @@ class QtMoneyCalculatorDialog(QDialog):
         self.calculate()
         history = self.findChild(ReceiptHistory)
         if history and history.isVisible():
-            history.reload()
+            history.reload(college_id=history.college.currentData())

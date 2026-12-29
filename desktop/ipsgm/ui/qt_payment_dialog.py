@@ -30,7 +30,6 @@ class QtPaymentManagementDialog(QDialog):
         self._summary_lines: list[dict] = []
         self._payments: list[dict] = []
         self._build()
-        self._update_payment_method()
         self.refresh_summary()
 
     def _build(self) -> None:
@@ -75,15 +74,8 @@ class QtPaymentManagementDialog(QDialog):
         self.paid_amount.setReadOnly(True)
         self.amount = QLineEdit()
         self.amount.setReadOnly(True)
-        self.method = Dropdown()
-        self.method.addItems(list(PaymentService.METHODS))
-        self.method.currentIndexChanged.connect(self._update_payment_method)
-        self.transaction_id = QLineEdit()
-        self.transaction_id.setPlaceholderText("Enter UPI transaction ID")
         self.form.addRow("Total paid (₹)", self.paid_amount)
         self.form.addRow("Remaining amount (₹)", self.amount)
-        self.form.addRow("Payment method", self.method)
-        self.form.addRow("Transaction ID", self.transaction_id)
         root.addLayout(self.form)
 
         record = QPushButton("Record Payment & Generate Receipt")
@@ -94,12 +86,6 @@ class QtPaymentManagementDialog(QDialog):
 
     def _selected_college_id(self) -> int | None:
         return self.college_ids.get(self.college.currentText())
-
-    def _update_payment_method(self, *_args) -> None:
-        is_upi = self.method.currentText().strip().upper() == "UPI"
-        self.form.setRowVisible(self.transaction_id, is_upi)
-        if not is_upi:
-            self.transaction_id.clear()
 
     def refresh_summary(self, *_args) -> None:
         college_id = self._selected_college_id()
@@ -144,8 +130,6 @@ class QtPaymentManagementDialog(QDialog):
         if not outstanding:
             QMessageBox.warning(self, "Nothing to pay", "There is no remaining amount for this college.")
             return
-        is_upi = self.method.currentText().strip().upper() == "UPI"
-        transaction_id = self.transaction_id.text().strip() if is_upi else ""
         try:
             receipts = []
             total = 0.0
@@ -158,12 +142,10 @@ class QtPaymentManagementDialog(QDialog):
                         charge_code=code,
                         level_code=None if code == "INSTITUTION_CONTRIBUTION" else self.level.currentText(),
                         amount=f'{line["balance"]:.2f}',
-                        payment_method=self.method.currentText(),
-                        reference_number=transaction_id,
+                        payment_method="CASH",
                     )
                     receipts.append(receipt)
                     total += float(receipt["amount"])
-            self.transaction_id.clear()
             self.refresh_summary()
             numbers = ", ".join(r["receipt_number"] for r in receipts)
             QMessageBox.information(
@@ -218,15 +200,14 @@ class QtPaymentManagementDialog(QDialog):
                 writer = csv.writer(handle)
                 writer.writerow([
                     "Receipt Number", "College", "Charge", "Level",
-                    "Amount (INR)", "Paid On", "Payment Method",
-                    "Reference Number", "Notes", "Status",
+                    "Amount (INR)", "Paid On",
+                    "Notes", "Status",
                 ])
                 for row in rows:
                     writer.writerow([
                         row["receipt_number"], row["college_name"],
                         row["charge_description"], row["level_code"] or "ONE-TIME",
                         f'{row["amount_paise"] / 100:.2f}', row["paid_on"],
-                        row["payment_method"], row["reference_number"] or "",
                         row["notes"] or "", "Voided" if row["is_voided"] else "Paid",
                     ])
             QMessageBox.information(

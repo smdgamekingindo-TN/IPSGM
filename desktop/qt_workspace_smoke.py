@@ -118,8 +118,13 @@ def main() -> None:
             students.save_student()
         dashboard.open_money_calculator()
         calculator = dashboard.findChild(QtMoneyCalculatorDialog)
+        assert calculator.receipt_type.currentText() == "Students only"
+        calculator.receipt_type.setCurrentText("Separate")
         calculator.open_receipts({"TEST-1", "TEST-2"})
         history = calculator.findChild(ReceiptHistory)
+        assert history.options() == dict(level="Regional", kind="Separate", include_institution=False)
+        history.kind.setCurrentText("Students only")
+        assert calculator.receipt_type.currentText() == "Students only"
         assert len(history.table.selectionModel().selectedRows()) == 2, errors
         pdf = Path(data_dir) / "receipt.pdf"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(pdf), "")), patch.object(QMessageBox, "information"):
@@ -152,12 +157,24 @@ def main() -> None:
         assert [person["code"] for person in fees.selected_people()] == ["PIN2"], errors
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             fees.collect_button.click()
+        assert not hasattr(fees, "method")
+        with get_connection() as connection:
+            assert connection.execute("SELECT payment_method FROM payment_records ORDER BY id DESC LIMIT 1").fetchone()[0] == "CASH"
         issued = fees.findChild(ReceiptHistory)
         assert issued and issued.isVisible() and issued.college.currentData() == key, errors
         assert len(issued.table.selectionModel().selectedRows()) == 1
         with patch.object(QFileDialog, "getExistingDirectory", return_value=data_dir), patch.object(QMessageBox, "information"):
             issued.export_separate()
         assert len(list(Path(data_dir).glob("IPSGM-receipts-*/*.pdf"))) == 1, errors
+        assert issued.panel.isHidden()
+        fees.payment_filter.setCurrentText("All statuses")
+        fees.search.setText("PIN2")
+        fees.table.selectAll()
+        with patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Yes):
+            fees.reverse_button.click()
+        assert issued.table.rowCount() == 2, errors
+        fees.search.clear()
+        fees.payment_filter.setCurrentText("Unpaid")
         issued.close()
         fees.type_filter.setCurrentText("Staff")
         assert not list(fees.selected_people())
@@ -172,10 +189,7 @@ def main() -> None:
         assert not hasattr(payments, "charge")
         assert not hasattr(payments, "notes")
         assert payments.amount.isReadOnly() and payments.paid_amount.isReadOnly()
-        payments.method.setCurrentText("CASH")
-        assert payments.transaction_id.isHidden()
-        payments.method.setCurrentText("UPI")
-        assert not payments.transaction_id.isHidden()
+        assert not hasattr(payments, "method") and not hasattr(payments, "transaction_id")
         payments.close()
         event_selection = QtEventSelectionDialog(None)
         event_selection.college.setCurrentIndex(event_selection.college.findData(key))

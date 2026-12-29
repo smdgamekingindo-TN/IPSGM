@@ -15,7 +15,7 @@ The desktop application stores its SQLite database in the operating system's per
 
 ## Fee payment ledger
 
-The Fees & Contributions workspace can record actual college payments separately from calculated dues. Each payment receives a unique receipt number and stores the charge, competition level where applicable, date, payment method, optional transaction reference and notes.
+The Fees & Contributions workspace can record actual college payments separately from calculated dues. Each payment receives a unique receipt number and stores the charge, competition level where applicable, date and notes. Qt records new payments as cash automatically.
 
 - Supports partial payments against student Regional/State fees, participating-faculty event fees and the one-time institution contribution.
 - Rejects a payment that exceeds the currently calculated outstanding balance for that charge.
@@ -124,12 +124,16 @@ Press F1 on the dashboard to open **Getting started**. Follow the task links or 
 
 Use **Staff → Staff event rules** to choose individual or team events and set player and substitute limits. Choose **Fee calculator** for individual collections and reversals. Choose **Generate receipts** in the fee calculator, or answer **Yes** after recording payments. The receipt window preselects the new payments.
 
-- Select one or more rows and choose **Save selected as PDF** for individual receipts.
-- Pick a college and choose **College receipt PDF** for a consolidated receipt.
-- Choose **All colleges PDF** for one file with each paid college starting on a new page.
-- Choose **Separate PDFs for all colleges** to create a new folder with one PDF per paid college.
+The acknowledgement header uses the [Andhra Polytechnic, Kakinada crest](https://andhrapolytechnickakinada.ac.in//media/andhrapolytechnickakinada_ac_in/1672074065.jpg) bundled for offline printing. The meet year follows the dashboard setting.
 
-College receipts include all valid payments in the current database across competition levels, including partial payments. Voided payments stay in the searchable history. Reprints use the current participant name and PIN. Search and row selection only affect individual exports.
+The receipt type defaults to **Students only**. Select one college or **All colleges** and choose **Regional** or **State**. A4 acknowledgements use the configured academic year and summarize the current roster without listing names or PINs.
+
+- **Combined** includes students and participating staff on the same page. **Students only** and **Staff only** restrict the counts and totals to that category.
+- **Separate** creates one acknowledgement for each category with a valid payment. The optional institution contribution appears once per college on the first page in the export.
+- **Save one PDF** combines the pages in one file. **Save separate PDFs** creates a new folder containing one file per acknowledgement.
+- **Individual receipts** opens the transaction list for reprinting selected 80 mm slips.
+
+Student totals include approved active students with an active assignment at the selected level or a matched event preference. Use **No event** in the calculator to review excluded students. Only fully settled participants count as paid. Partial payments reduce the balance. A dash indicates that a count does not apply or a historical payment cannot be attributed to individual participants. Reversals remove payments from new exports and retain the database audit record. Previously saved PDFs remain unchanged.
 
 In Student Management, click a PIN, edit it in the form and choose **Update Student**. Use **Dashboard** to switch back while keeping the workspace open. Reopening the same workspace brings it forward with the form intact.
 

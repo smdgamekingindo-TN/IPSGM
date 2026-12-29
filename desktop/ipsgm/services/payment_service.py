@@ -37,7 +37,7 @@ class PaymentService:
 
     def record_payment(
         self, *, college_id: int, charge_code: str, amount,
-        paid_on: str | None = None, payment_method: str = "UPI",
+        paid_on: str | None = None, payment_method: str = "CASH",
         level_code: str | None = None, reference_number: str | None = None,
         notes: str | None = None,
     ) -> dict:
@@ -67,6 +67,19 @@ class PaymentService:
         with self.connection:
             # Serialize balance validation and insertion to avoid concurrent over-collection.
             self.connection.execute("UPDATE colleges SET updated_at=updated_at WHERE id=?", (college_id,))
+            if charge_code.startswith("STUDENT_") and (notes or "").startswith("PERSON_PAYMENT|STUDENT|"):
+                parts = notes.split("|")
+                eligible = FeeCalculationService(self.connection).eligible_student_ids(college_id, charge_level)
+                if (len(parts) != 4 or not parts[2].isdigit() or int(parts[2]) not in eligible
+                        or parts[3] != charge_level or charge_code != f"STUDENT_{charge_level}"):
+                    raise ValueError("Check approval and assign or match an active event for this student.")
+                already_paid = self.connection.execute(
+                    """SELECT COALESCE(SUM(amount_paise),0) FROM payment_records
+                       WHERE college_id=? AND charge_code=? AND notes=? AND COALESCE(is_voided,0)=0""",
+                    (college_id, charge_code, notes),
+                ).fetchone()[0]
+                if amount_paise + already_paid > self._rate(charge_code):
+                    raise ValueError("Payment exceeds this student's balance. Refresh the calculator.")
             due = self._current_due_paise(college_id, charge_code, charge_level)
             paid = self._paid_paise(college_id, charge_code, charge_level)
             outstanding = due - paid
@@ -196,6 +209,23 @@ class PaymentService:
                 (int(college_id), str(marker)),
             )
         return int(cursor.rowcount)
+
+    def receipt_balance_paise(self, payments: list[dict]) -> int:
+        """Match the calculator's approved student roster for the levels on the receipt."""
+        college_id = payments[0]["college_id"]
+        levels = {row["level_code"] for row in payments}
+        remaining = 0
+        for level in levels - {None}:
+            code = f"STUDENT_{level}"
+            due = self._current_due_paise(college_id, code, level)
+            remaining += max(0, due - self._paid_paise(college_id, code, level))
+            faculty = self._current_due_paise(college_id, "FACULTY_EVENT", level)
+            remaining += max(0, faculty - self._paid_paise(college_id, "FACULTY_EVENT", level))
+        if None in levels:
+            code = "INSTITUTION_CONTRIBUTION"
+            due = self._current_due_paise(college_id, code, None)
+            remaining += max(0, due - self._paid_paise(college_id, code, None))
+        return remaining
 
     def _current_due_paise(self, college_id: int, charge_code: str, level_code: str | None) -> int:
         if charge_code == "INSTITUTION_CONTRIBUTION":

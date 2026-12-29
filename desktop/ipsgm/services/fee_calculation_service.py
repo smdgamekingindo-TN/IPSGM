@@ -20,6 +20,33 @@ class FeeCalculationService:
             raise RuntimeError(f"Required fee rule is missing: {charge_code}.")
         return int(row["amount_paise"]), int(row["minimum_amount_paise"])
 
+    def eligible_student_ids(self, college_id: int | None, level: str) -> set[int]:
+        """Approved students with an active assignment or a matched event preference."""
+        level_id = self._level_id(level.upper())
+        return {
+            row["student_id"] for row in self.connection.execute(
+                """SELECT s.id AS student_id
+                   FROM students s
+                   WHERE (? IS NULL OR s.college_id=?) AND s.is_active=1
+                     AND s.approval_status='APPROVED'
+                     AND (
+                         EXISTS (
+                             SELECT 1 FROM event_assignments a
+                             JOIN events e ON e.id=a.event_id AND e.is_active=1
+                             WHERE a.student_id=s.id
+                               AND a.competition_level_id=? AND a.is_active=1
+                         )
+                         OR EXISTS (
+                             SELECT 1 FROM participant_event_preferences p
+                             JOIN events e ON e.id=p.event_id AND e.is_active=1
+                             WHERE p.student_id=s.id AND p.event_id IS NOT NULL
+                               AND p.match_status IN ('MATCHED', 'ASSIGNED')
+                         )
+                     )""",
+                (college_id, college_id, level_id),
+            ).fetchall()
+        }
+
     def calculate_college(
         self,
         *,
@@ -43,29 +70,7 @@ class FeeCalculationService:
         officiating_rate, _ = self._fee_rule("OFFICIATING_FACULTY_HONORARIUM_DAY")
         institution_rate, institution_minimum = self._fee_rule("INSTITUTION_CONTRIBUTION")
 
-        participant_ids = [
-            row["student_id"] for row in self.connection.execute(
-                """SELECT s.id AS student_id
-                   FROM students s
-                   WHERE s.college_id=? AND s.is_active=1
-                     AND s.approval_status='APPROVED'
-                     AND (
-                         EXISTS (
-                             SELECT 1 FROM event_assignments a
-                             JOIN events e ON e.id=a.event_id AND e.is_active=1
-                             WHERE a.student_id=s.id
-                               AND a.competition_level_id=? AND a.is_active=1
-                         )
-                         OR EXISTS (
-                             SELECT 1 FROM participant_event_preferences p
-                             JOIN events e ON e.id=p.event_id AND e.is_active=1
-                             WHERE p.student_id=s.id AND p.event_id IS NOT NULL
-                               AND p.match_status IN ('MATCHED', 'ASSIGNED')
-                         )
-                     )""",
-                (college_id, level_id),
-            ).fetchall()
-        ]
+        participant_ids = self.eligible_student_ids(college_id, level)
         faculty_count = int(self.connection.execute(
             """SELECT COUNT(DISTINCT s.id) FROM staff_members s
                WHERE s.college_id=? AND s.is_active=1 AND s.approval_status='APPROVED'

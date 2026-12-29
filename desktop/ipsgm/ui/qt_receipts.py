@@ -1,40 +1,62 @@
 """Search and reprint persisted fee receipts."""
 from PySide6.QtCore import Qt, QItemSelectionModel
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+    QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
 from ipsgm.services.payment_receipt_pdf_service import PaymentReceiptPDFService
 from ipsgm.services.payment_service import PaymentService
 
 
 class ReceiptHistory(QDialog):
+    TYPES = ("Students only", "Combined", "Staff only", "Separate")
+
     def __init__(self, parent):
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Fee receipts · IPSGM")
-        self.resize(1050, 560)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(
-            "College receipts include all valid payments across levels. "
-            "Search and row selection apply only to individual receipts."
-        ))
-        college_bar = QHBoxLayout()
-        self.college = QComboBox()
-        self.college.setMinimumContentsLength(20)
+        layout.addWidget(QLabel("Fee payment acknowledgement"))
+        self.college = Dropdown()
+        self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.college.setMinimumContentsLength(35)
         self.college.currentIndexChanged.connect(lambda: self.filter_rows(self.search.text()))
-        college_bar.addWidget(self.college, 1)
-        self.single = QPushButton("College receipt PDF")
-        self.single.clicked.connect(lambda: self.export_colleges(self.college.currentData()))
-        college_bar.addWidget(self.single)
-        batch = QPushButton("All colleges PDF")
-        batch.clicked.connect(lambda: self.export_colleges(None))
-        college_bar.addWidget(batch)
-        separate = QPushButton("Separate PDFs for all colleges")
+        layout.addWidget(self.college)
+        options = QHBoxLayout()
+        self.level = Dropdown()
+        self.level.addItems(["Regional", "State"])
+        self.kind = Dropdown()
+        self.kind.addItems(self.TYPES)
+        for label, field in [("Competition", self.level), ("Receipt type", self.kind)]:
+            options.addWidget(QLabel(label))
+            options.addWidget(field, 1)
+        layout.addLayout(options)
+        self.institution = QCheckBox("Include institution contribution once per college")
+        layout.addWidget(self.institution)
+        hint = QLabel("Separate creates one page per paid category. Only the first includes the contribution if selected.")
+        hint.setWordWrap(True)
+        hint.setVisible(False)
+        self.kind.currentTextChanged.connect(lambda kind: hint.setVisible(kind == "Separate"))
+        layout.addWidget(hint)
+        buttons = QHBoxLayout()
+        single = QPushButton("Save one PDF")
+        single.clicked.connect(lambda: self.export_colleges(self.college.currentData()))
+        buttons.addWidget(single)
+        separate = QPushButton("Save separate PDFs")
         separate.clicked.connect(self.export_separate)
-        college_bar.addWidget(separate)
-        layout.addLayout(college_bar)
+        buttons.addWidget(separate)
+        layout.addLayout(buttons)
+        details = QPushButton("Individual receipts")
+        details.setCheckable(True)
+        layout.addWidget(details)
+        self.panel = QWidget()
+        panel_layout = QVBoxLayout(self.panel)
+        layout.addWidget(self.panel)
+        self.panel.hide()
+        details.toggled.connect(self.toggle_details)
         bar = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search receipt number, college, PIN, name or status…")
@@ -42,15 +64,15 @@ class ReceiptHistory(QDialog):
         self.search.textChanged.connect(self.filter_rows)
         bar.addWidget(self.search)
         refresh = QPushButton("Refresh")
-        refresh.clicked.connect(lambda: self.reload())
+        refresh.clicked.connect(lambda: self.reload(college_id=self.college.currentData()))
         bar.addWidget(refresh)
         self.save = QPushButton("Save selected as PDF")
         self.save.setEnabled(False)
         self.save.clicked.connect(self.export)
         bar.addWidget(self.save)
-        layout.addLayout(bar)
+        panel_layout.addLayout(bar)
         headers = ("Receipt", "Date", "Status", "Amount (₹)", "Participant", "College",
-                   "Competition", "Method", "Fee")
+                   "Competition", "Fee")
         self.table = QTableWidget(0, len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -60,22 +82,32 @@ class ReceiptHistory(QDialog):
         self.table.itemSelectionChanged.connect(
             lambda: self.save.setEnabled(bool(self.table.selectedItems()))
         )
-        layout.addWidget(self.table)
+        panel_layout.addWidget(self.table)
+
+    def toggle_details(self, visible):
+        self.panel.setVisible(visible)
+        if visible:
+            self.resize(1050, 560)
+        else:
+            self.adjustSize()
 
     def reload(self, numbers=(), college_id=None):
         self.search.clear()
         self.table.setRowCount(0)
         try:
             with get_connection() as connection:
-                rows = PaymentService(connection).list_all_payments()
+                rows = [row for row in PaymentService(connection).list_all_payments()
+                        if not row["is_voided"]]
             self.college.clear()
-            self.college.addItem("All colleges · all levels")
+            self.college.addItem("All colleges")
             colleges = {row["college_id"]: f'{row["college_code"]} · {row["college_name"]}' for row in rows}
             for key, name in colleges.items():
                 self.college.addItem(name, key)
             if numbers:
                 paid_ids = {row["college_id"] for row in rows if row["receipt_number"] in numbers}
                 college_id = next(iter(paid_ids)) if len(paid_ids) == 1 else None
+            if college_id is not None and college_id not in colleges:
+                self.college.addItem("Selected college · no payments", college_id)
             self.college.setCurrentIndex(max(0, self.college.findData(college_id)))
             rows.sort(key=lambda row: row["id"], reverse=True)
             self.table.setRowCount(len(rows))
@@ -84,7 +116,7 @@ class ReceiptHistory(QDialog):
                           "Void" if row["is_voided"] else "Valid",
                           f'{row["amount_paise"]/100:,.2f}', row["participant"] or "—",
                           f'{row["college_code"]} · {row["college_name"]}',
-                          row["level_code"] or "Institution", row["payment_method"],
+                          row["level_code"] or "Institution",
                           row["charge_description"])
                 for column, value in enumerate(values):
                     self.table.setItem(index, column, QTableWidgetItem(str(value)))
@@ -97,13 +129,14 @@ class ReceiptHistory(QDialog):
                     )
             self.table.resizeColumnsToContents()
             self.table.scrollToTop()
+            if self.panel.isHidden():
+                self.adjustSize()
         except Exception as exc:
             QMessageBox.critical(self, "Receipt history unavailable", str(exc))
 
     def filter_rows(self, text):
         self.table.clearSelection()
         college_id = self.college.currentData()
-        self.single.setEnabled(college_id is not None)
         query = text.strip().casefold()
         for row in range(self.table.rowCount()):
             match = any(query in self.table.item(row, col).text().casefold()
@@ -111,13 +144,18 @@ class ReceiptHistory(QDialog):
             key = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
             self.table.setRowHidden(row, not match or college_id not in (None, key))
 
+    def options(self):
+        return dict(level=self.level.currentText(), kind=self.kind.currentText(),
+                    include_institution=self.institution.isChecked())
+
     def export_separate(self):
         directory = QFileDialog.getExistingDirectory(self, "Choose where to create the receipts folder")
         if not directory:
             return
         try:
             with get_connection() as connection:
-                folder = PaymentReceiptPDFService.export_separate(connection, directory)
+                folder = PaymentReceiptPDFService.export_separate(
+                    connection, directory, self.college.currentData(), **self.options())
             QMessageBox.information(self, "College receipts saved", str(folder))
         except ValueError as exc:
             QMessageBox.information(self, "College receipts", str(exc))
@@ -126,8 +164,9 @@ class ReceiptHistory(QDialog):
 
     def export_colleges(self, college_id):
         name = "All-colleges" if college_id is None else f"College-{college_id}"
+        name += f"-{self.level.currentText()}-{self.kind.currentText()}"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Consolidated receipts for all levels", name + "-receipts.pdf", "PDF (*.pdf)"
+            self, "Save acknowledgements", name + "-receipts.pdf", "PDF (*.pdf)"
         )
         if not path:
             return
@@ -135,8 +174,9 @@ class ReceiptHistory(QDialog):
             path += ".pdf"
         try:
             with get_connection() as connection:
-                count = PaymentReceiptPDFService.export_colleges(connection, path, college_id)
-            QMessageBox.information(self, "College receipts saved", f"Colleges: {count}\n{path}")
+                count = PaymentReceiptPDFService.export_colleges(
+                    connection, path, college_id, **self.options())
+            QMessageBox.information(self, "College receipts saved", f"Receipts: {count}\n{path}")
         except ValueError as exc:
             QMessageBox.information(self, "College receipts", str(exc))
         except Exception as exc:
