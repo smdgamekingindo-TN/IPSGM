@@ -338,19 +338,6 @@ class StudentService:
         level = str(competition_level or "").strip().upper()
         if level not in {"REGIONAL", "STATE"}:
             raise ValueError("Competition level must be Regional or State.")
-        student = self.students.get(int(student_id))
-        if student is None or not student["is_active"]:
-            raise ValueError("Active student record not found.")
-        dob = _date_of_birth(student["date_of_birth"])
-        if dob is None:
-            raise ValueError("Date of birth is required before this student can be approved.")
-        today = date.today()
-        if dob > today:
-            raise ValueError("Date of birth cannot be in the future.")
-        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
-        if age > 21:
-            raise ValueError(f"Student is {age} years old. Only students aged 21 or below can be approved.")
-
         result = self.evaluate_eligibility(student_id, competition_level)
         level_id = self._competition_level_id(level)
         has_event = self.connection.execute(
@@ -372,6 +359,19 @@ class StudentService:
             raise ValueError(
                 "At least one valid event must be selected before this student can be approved."
             )
+        student = self.students.get(int(student_id))
+        if student is None or not student["is_active"]:
+            raise ValueError("Active student record not found.")
+        dob = _date_of_birth(student["date_of_birth"])
+        if dob is None:
+            raise ValueError("Date of birth is required before this student can be approved.")
+        today = date.today()
+        if dob > today:
+            raise ValueError("Date of birth cannot be in the future.")
+        age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+        if age > 21:
+            raise ValueError(f"Student is {age} years old. Only students aged 21 or below can be approved.")
+
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])
             explanation = "; ".join(reasons[:3]) or result["status"]
