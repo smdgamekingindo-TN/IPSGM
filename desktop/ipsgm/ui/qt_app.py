@@ -595,10 +595,15 @@ class IPSGMQtApplication(QMainWindow):
 
     def _workspace(self, dialog_type, *args):
         for window in self.findChildren(dialog_type, options=Qt.FindChildOption.FindDirectChildrenOnly):
-            if not window.isVisible() or (args and window.college_id != args[0]):
+            if args and window.college_id != args[0]:
                 continue
+            # Dashboard navigation hides workspaces so their form state is
+            # retained. Reopen the existing instance instead of creating a
+            # duplicate and losing the user's unsaved edits.
             if window.isMinimized():
                 window.showNormal()
+            else:
+                window.show()
             window.raise_()
             window.activateWindow()
             return
