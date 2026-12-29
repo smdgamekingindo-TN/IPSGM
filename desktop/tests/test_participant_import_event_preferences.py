@@ -58,7 +58,7 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
         )
         self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
         preference = self.service.list_event_preferences()[0]
-        self.assertEqual(preference["event_name"], "100m × 4 Relay")
+        self.assertEqual(preference["event_name"], "100mx4 Relay")
         self.assertEqual(preference["match_status"], "MATCHED")
 
     def test_unrecognized_event_choice_is_preserved_for_manual_review(self):
@@ -156,7 +156,7 @@ class ParticipantImportEventPreferenceTests(unittest.TestCase):
         self.assertTrue(all(row["match_status"] == "MATCHED" for row in preferences))
         self.assertEqual(
             {row["event_name"] for row in preferences},
-            {"Table Tennis Singles", "Table Tennis Doubles"},
+            {"Table Tennis(Single)", "Table Tennis(Double)"},
         )
 
     def test_identity_conflict_does_not_attach_event_choices_to_existing_participant(self):

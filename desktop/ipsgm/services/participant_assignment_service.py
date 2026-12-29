@@ -4,6 +4,7 @@ def _chest_event_short_name(event_name, configured_code, event_code=None):
     """Use concise, recognizable codes for games and athletics events."""
     import re
     name = " ".join(str(event_name or "").casefold().replace("&", " and ").split())
+    name = re.sub(r"\((single|double)\)$", r" \1s", name)
     aliases = {
         "badminton singles": "BDS", "badminton doubles": "BDD",
         "table tennis singles": "TTS", "table tennis doubles": "TTD",

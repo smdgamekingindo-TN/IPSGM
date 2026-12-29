@@ -236,7 +236,7 @@ class ParticipantImportServiceTests(unittest.TestCase):
         )
         self.assertEqual(result["event_preferences"], {"matched": 1, "unmatched": 0})
         preference = self.service.list_event_preferences()[0]
-        self.assertEqual(preference["event_name"], "Table Tennis Doubles")
+        self.assertEqual(preference["event_name"], "Table Tennis(Double)")
         self.assertEqual(preference["event_code"], "game-b-table-tennis-doubles")
 
     def test_unmatched_event_import_returns_a_specific_pending_reason(self):

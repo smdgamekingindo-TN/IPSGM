@@ -6,6 +6,7 @@ import re
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 
+from ipsgm.repositories.student_repository import student_mobile
 from ipsgm.services.participant_data_validator import GENDER_ALIASES
 from ipsgm.services.participant_eligibility_service import _date_of_birth
 from ipsgm.services.participant_import_service import ParticipantImportService
@@ -71,7 +72,7 @@ def entry_rows(sheet, rows, index, fields, gender):
                    gender=gender or None, sports=[], games=[event], where=where, entry_form=True,
                    date_of_birth=dob.isoformat() if dob else None, branch_department=branch,
                    year_of_study=year, year_or_branch=" · ".join(filter(None, (branch, year))) or None,
-                   mobile=clean(cell("Mobile Number")) or None)
+                   mobile=student_mobile(cell("Mobile Number")))
 
 
 def merge_entries(rows):
@@ -264,7 +265,7 @@ def read_sheet(sheet, kind):
             item.update(branch_department=branch or None, year_of_study=year or None,
                         year_or_branch=" · ".join(filter(None, (branch, year))) or None,
                         participant_name=person, pin_number=re.sub(r"\s+", "", pin).upper(),
-                        mobile=get("mobile") or None, date_of_birth=get("dateofbirth") or None,
+                        mobile=student_mobile(get("mobile")), date_of_birth=get("dateofbirth") or None,
                         games=get("games"), sports=get("sports"))
             if detailed:
                 if re.search(r"\bath+e?let", title):

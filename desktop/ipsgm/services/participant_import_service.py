@@ -98,7 +98,8 @@ class ParticipantImportService:
 
     @staticmethod
     def _normalize_event_label(value: str) -> str:
-        return re.sub(r"[^a-z0-9]+", "", value.casefold())
+        key = re.sub(r"[^a-z0-9]+", "", value.casefold().replace("×", "x"))
+        return re.sub(r"(single|double)s$", r"\1", key)
 
     def _match_event(self, label: str, gender: str | None):
         # The workbook column is authoritative: Sports choices can only match

@@ -72,8 +72,8 @@ class MeetExcelTests(unittest.TestCase):
         self.assertEqual(import_workbooks(self.db, "Students", [games, combined]), (1, 1, 0, 0, []))
         names = {r[0] for r in self.db.execute("""SELECT e.event_name FROM events e
                  JOIN participant_event_preferences p ON p.event_id=e.id""")}
-        self.assertEqual(names, {"Badminton Singles", "Badminton Doubles", "Table Tennis Singles",
-                                 "Table Tennis Doubles", "100 Metres"})
+        self.assertEqual(names, {"Badminton(Single)", "Badminton(Double)", "Table Tennis(Single)",
+                                 "Table Tennis(Double)", "100 Metres"})
         self.assertEqual(self.db.execute("SELECT college_code FROM colleges").fetchone()[0], "010")
 
     def test_table_tennis_singles_and_doubles_remain_distinct(self):
@@ -162,6 +162,33 @@ class MeetExcelTests(unittest.TestCase):
             for row in records:
                 row["gender"] = "Male"
         return path, sheets
+
+    def test_boys_entry_names_and_mobile_text(self):
+        events = [
+            "Volleyball", "Kabaddi", "Kho-Kho", "Badminton(Single)", "Badminton(Double)",
+            "Ball Badminton", "Table Tennis(Single)", "Table Tennis(Double)", "Chess",
+            "100 Metres", "200 Metres", "400 Metres", "800 Metres", "1500 Metres",
+            "Long Jump", "High Jump", "Shot Put", "Javelin", "Discus",
+            "100mx4 Relay", "400mx4 Relay",
+        ]
+        entries = self.entry_sheet([
+            ["010 - Andhra Polytechnic", event, f"24010-EC-{i:03}", f"Player {i}",
+             "", "", "", "0123456789.0" if i else 9876543210.0]
+            for i, event in enumerate(events)
+        ])
+        result = import_workbooks(self.db, "Students", [entries])
+        self.assertEqual(result[:4], (21, 0, 0, 0))
+        matched = self.db.execute("""
+            SELECT e.event_name FROM participant_event_preferences p
+            JOIN students s ON s.id=p.student_id JOIN events e ON e.id=p.event_id
+            ORDER BY s.pin_number
+        """)
+        self.assertEqual([r[0] for r in matched], events)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(DISTINCT event_id) FROM participant_event_preferences"
+        ).fetchone()[0], 21)
+        self.assertEqual({r[0] for r in self.db.execute("SELECT mobile FROM students")},
+                         {"0123456789", "9876543210"})
 
     def test_one_row_per_event(self):
         from datetime import date

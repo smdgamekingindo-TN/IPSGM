@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import Any
+
+
+def student_mobile(value: Any) -> str | None:
+    """Keep phone numbers as text, dropping only spreadsheet decimal padding."""
+    text = "" if value is None else str(value).strip()
+    return re.sub(r"^([0-9]+)\.0+$", r"\1", text) or None
 
 
 class StudentRepository:
@@ -21,7 +28,7 @@ class StudentRepository:
                 :year_or_branch, :branch_department, :year_of_study, :mobile, :regular_student, :industrial_training,
                 :industrial_training_in_academic_schedule, :source_import_batch
             )""",
-            data,
+            {**data, "mobile": student_mobile(data.get("mobile"))},
         )
         return int(cursor.lastrowid)
 
@@ -65,7 +72,7 @@ class StudentRepository:
                 industrial_training_in_academic_schedule=:industrial_training_in_academic_schedule,
                 updated_at=CURRENT_TIMESTAMP
                WHERE id=:id AND is_active=1""",
-            {**data, "id": student_id},
+            {**data, "mobile": student_mobile(data.get("mobile")), "id": student_id},
         )
         return cursor.rowcount == 1
 
