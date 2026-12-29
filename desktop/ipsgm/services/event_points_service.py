@@ -29,6 +29,29 @@ class EventPointsService:
             return cls.GAMES_POINTS.get(position, 0)
         raise ValueError("Unknown event category.")
 
+    def _require_student_payment(self, assignment_id: int) -> None:
+        paid = self.connection.execute(
+            """SELECT EXISTS (
+                   SELECT 1
+                   FROM event_assignments a
+                   JOIN students s ON s.id=a.student_id
+                   JOIN competition_levels cl ON cl.id=a.competition_level_id
+                   JOIN fee_rules fr ON fr.charge_code=('STUDENT_'||cl.code)
+                   JOIN payment_records pr
+                     ON pr.college_id=s.college_id
+                    AND pr.charge_code=fr.charge_code
+                    AND pr.level_code=cl.code
+                    AND pr.notes=('PERSON_PAYMENT|STUDENT|'||s.id||'|'||cl.code)
+                    AND pr.is_voided=0
+                   WHERE a.id=?
+                   GROUP BY s.id, s.college_id, cl.code, fr.amount_paise
+                   HAVING SUM(pr.amount_paise)>=fr.amount_paise
+               )""",
+            (int(assignment_id),),
+        ).fetchone()[0]
+        if not paid:
+            raise ValueError("Student payment must be fully paid before points can be assigned.")
+
     def record_result(self, *, assignment_id: int, place: int,
                       tied: bool = False, result_note: str | None = None) -> int:
         """Compatibility path for old placement-based records and qualification history."""
@@ -43,6 +66,7 @@ class EventPointsService:
         ).fetchone()
         if row is None:
             raise ValueError("Select an active participant assignment.")
+        self._require_student_payment(int(assignment_id))
         if int(place) == 4 and row["sport_type"] == "games":
             raise ValueError("The official games points table does not award fourth-place points.")
         if int(place) == 4 and row["sport_type"] == "athletics" and not tied:
@@ -208,6 +232,7 @@ class EventPointsService:
         ).fetchone()
         if row is None or not row["is_active"] or not row["student_active"]:
             raise ValueError("Select an active participant assignment.")
+        self._require_student_payment(int(assignment_id))
         existing = self.connection.execute(
             "SELECT id FROM event_result_entries WHERE assignment_id=?",
             (int(assignment_id),),
