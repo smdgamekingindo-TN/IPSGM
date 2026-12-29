@@ -629,12 +629,18 @@ class _ParticipantLoadWorker(QRunnable):
                 room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS full_name,
+                              COALESCE(mobile, '') AS mobile,
+                              COALESCE(date_of_birth, '') AS date_of_birth,
+                              COALESCE(branch_department, '') AS branch,
+                              COALESCE(year_of_study, '') AS year,
                               id, 'STUDENT' AS kind
-                       FROM students WHERE college_id=? AND is_active=1""",
+                       FROM students WHERE college_id=? AND is_active=1"""",
                     (self.college_id,),
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'') AS person_code, full_name,
+                              '' AS mobile, '' AS date_of_birth,
+                              '' AS branch, '' AS year,
                               id, 'STAFF' AS kind
                        FROM staff_members
                        WHERE college_id=? AND is_active=1
@@ -672,6 +678,10 @@ class _ParticipantLoadWorker(QRunnable):
                 data.append((
                     person["person_code"] or "—",
                     person["full_name"],
+                    person["mobile"] or "—",
+                    person["date_of_birth"] or "—",
+                    person["branch"] or "—",
+                    person["year"] or "—",
                     room_text,
                     status,
                 ))
@@ -684,7 +694,8 @@ class CollegeParticipantsDialog(QDialog):
     """Searchable combined student and participating-faculty roster."""
 
     HEADERS = (
-        "PIN / CFMS ID", "Name", "Assigned Room(s)", "Payment",
+        "PIN / CFMS ID", "Name", "Mobile", "Date of Birth",
+        "Branch", "Year", "Assigned Room(s)", "Payment",
     )
 
     def __init__(self, parent: QWidget, college_id: int, college_label: str) -> None:
@@ -704,7 +715,7 @@ class CollegeParticipantsDialog(QDialog):
         layout.addWidget(heading)
         toolbar = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search ID, name, assigned room or payment…")
+        self.search.setPlaceholderText("Search ID, name, mobile, branch, year, room or payment…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
         toolbar.addWidget(self.search, 1)
@@ -729,6 +740,11 @@ class CollegeParticipantsDialog(QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 150)
+        self.table.setColumnWidth(2, 120)
+        self.table.setColumnWidth(3, 110)
+        self.table.setColumnWidth(4, 95)
+        self.table.setColumnWidth(5, 70)
         layout.addWidget(self.table, 1)
         self.status_label = QLabel("Loading data from the existing IPSGM database…")
         layout.addWidget(self.status_label)
@@ -1714,8 +1730,6 @@ class StudentManagementDialog(QDialog):
                 chosen = {event_id for event_id, check in checks.items() if check.isChecked()}
                 try:
                     with get_connection() as connection:
-                        if chosen and not batch_id:
-                            raise ValueError("This student has no import batch linked. Re-import the student workbook before editing event choices.")
                         if batch_id and connection.execute(
                             "SELECT id FROM import_batches WHERE id=?", (batch_id,)
                         ).fetchone() is None:
