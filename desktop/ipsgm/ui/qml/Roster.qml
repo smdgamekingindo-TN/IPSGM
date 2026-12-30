@@ -25,7 +25,7 @@ Rectangle {
     })
     property bool dark: false
     property bool motion: false
-    readonly property bool student: titles.length === 10
+    readonly property bool student: !workspace && titles[0] === "PIN"
     readonly property color ink: dark ? "#edf4ff" : "#172c48"
     readonly property color muted: dark ? "#b2c5e1" : "#586d89"
     readonly property color line: dark ? "#31405b" : "#e4eaf3"
@@ -37,7 +37,6 @@ Rectangle {
     property bool reordered: false
     function logical(i) {
         if (!reordered) return i
-        if (student) return [0,1,2,7,8,9,3,4,5,6][i]
         return i === 2 ? titles.length-1 : i > 2 ? i-1 : i
     }
     readonly property real horizontalOffset: grid.contentX - grid.originX
@@ -61,7 +60,7 @@ Rectangle {
             const total = baseWidths.reduce((a,b) => a+b, 0)
             return Math.max(base, Math.floor(base * (width-12) / total))
         }
-        const widths = student ? [128,156,166,122,116,105,70,132,132,118] : [200,260,105,200,125]
+        const widths = student ? [128,156,166,132,132,118] : [200,260,105,200,125]
         const extra = Math.max(0, width-14-widths.reduce((a,b)=>a+b,0))
         return widths[i] + (i === 1 || i === (student ? 2 : 0) ? Math.floor(extra/2) : 0)
     }
@@ -102,12 +101,10 @@ Rectangle {
         rowHeightProvider: row => root.hiddenRows[row] ? 0 : 46
         onWidthChanged: Qt.callLater(forceLayout)
         onColumnsChanged: {
-            if (!root.workspace && columns && !root.reordered && typeof moveColumn === "function") {
+            if (!root.workspace && !root.student && columns && !root.reordered && typeof moveColumn === "function") {
                 Qt.callLater(function() {
                     if (!grid.columns || root.reordered) return
-                    if (root.student) {
-                        for (let i = 0; i < 3; ++i) grid.moveColumn(7+i, 3+i)
-                    } else grid.moveColumn(grid.columns-1, 2)
+                    grid.moveColumn(grid.columns-1, 2)
                     root.reordered = true
                     grid.forceLayout()
                 })

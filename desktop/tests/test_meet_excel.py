@@ -31,13 +31,12 @@ class MeetExcelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Date of birth is required"):
             service.approve_student(sid)
 
-    def test_student_format_choice(self):
+    def test_detailed_form_import_rejects_old_format(self):
         path, sheets = self.entry_sheet([["010 - Andhra Polytechnic", "Chess", "24010-EC-061", "Ravi"]])
-        self.assertEqual(read_workbook(path, "Students", student_format="A"), sheets)
-        with self.assertRaisesRegex(ValueError, "Choose A"):
+        with self.assertRaisesRegex(ValueError, "detailed entry form"):
             read_workbook(path, "Students", student_format="K")
         detailed, _ = self.form("Students", ["Kabaddi"], ["D"])
-        with self.assertRaisesRegex(ValueError, "choose K"):
+        with self.assertRaisesRegex(ValueError, "detailed entry form"):
             read_workbook(detailed, "Students", student_format="A")
 
     def test_k_forms_merge_same_student(self):

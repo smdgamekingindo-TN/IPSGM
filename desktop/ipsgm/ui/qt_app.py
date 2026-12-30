@@ -1303,7 +1303,7 @@ class StaffManagementDialog(QDialog):
 class StudentManagementDialog(QDialog):
     """Qt participant management backed by the existing student services and schema."""
 
-    HEADERS = ("PIN", "Participant", "College", "Mobile", "Date of birth", "Branch", "Year", "Sports", "Games", "Approval")
+    HEADERS = ("PIN", "Participant", "College", "Sports", "Games", "Approval")
 
     def refresh_data(self):
         self.refresh_students()
@@ -1447,9 +1447,6 @@ class StudentManagementDialog(QDialog):
             root.addWidget(self.roster, 1)
             root.addWidget(self.editor)
         else:
-            header = self.table.horizontalHeader()
-            for position, name in enumerate(("Sports", "Games", "Approval"), 3):
-                header.moveSection(header.visualIndex(self.HEADERS.index(name)), position)
             self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             self.table.horizontalScrollBar().setStyleSheet(
                 "QScrollBar:horizontal { height: 16px; }"
@@ -1529,8 +1526,6 @@ class StudentManagementDialog(QDialog):
                 status = displayed_status(row)
                 values = (
                     row["pin_number"], row["participant_name"], row["college_name"],
-                    row["mobile"] or "", row["date_of_birth"] or "",
-                    row["branch_department"] or "", row["year_of_study"] or "",
                     ", ".join(labels.get(sid, {}).get("sports", [])) or "—",
                     ", ".join(labels.get(sid, {}).get("games", [])) or "—", status,
                 )

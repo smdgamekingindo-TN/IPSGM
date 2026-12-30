@@ -123,18 +123,10 @@ def main() -> None:
         buttons = students.findChildren(QPushButton)
         assert not any(b.text() == "Student template" for b in buttons)
         launch = next(b for b in buttons if b.text() == "Import Students")
-        for code in ("K", "A"):
-            def choose():
-                dialog = app.activeModalWidget()
-                choices = {b.text(): b for b in dialog.findChildren(QPushButton)}
-                if set(choices) == {"K", "A"}:
-                    choices[code].click()
-                else:
-                    dialog.reject()
-            with patch("ipsgm.ui.qt_excel.import_excel") as importer:
-                QTimer.singleShot(0, choose)
-                launch.click()
-                importer.assert_called_once_with(students, "Students", code)
+        with patch.object(QFileDialog, "getOpenFileNames", return_value=([], "")) as picker:
+            launch.click()
+            picker.assert_called_once()
+            assert "Athletics" in picker.call_args.args[1]
         students.mobile.setText("0123456789")
         students.dob.setText("31/02/2007")
         assert "Invalid date" in students.entry_info.text()
@@ -341,11 +333,11 @@ def main() -> None:
 
         students, staff = dialogs[:2]
         assert not hasattr(students, "gender") and "Gender" not in students.HEADERS
-        assert {"Mobile", "Date of birth"} <= set(students.HEADERS)
         assert not any(hasattr(staff, key) for key in ("designation", "mobile", "category"))
         assert staff.table.columnCount() == 5
         assert "Staff mobile" not in fees.HEADERS
-        assert students.table.columnCount() == 10
+        assert students.table.columnCount() == 6
+        assert students.HEADERS == ("PIN", "Participant", "College", "Sports", "Games", "Approval")
         assert students.table.item(0, students.HEADERS.index("Approval")).text() == "APPROVED"
         students._load_selected_form(0, 0)
         students.clear_form()
@@ -370,13 +362,14 @@ def main() -> None:
         # Exercise the actual Qt import preview, including cancellation before any write.
         from PySide6.QtCore import QTimer
         from ipsgm.ui.qt_excel import import_excel
-        from ipsgm.services.meet_excel import write_entry_template
+        from openpyxl import Workbook
         entry_path = Path(data_dir) / "registration.xlsx"
-        write_entry_template(entry_path)
-        entries = load_workbook(entry_path)
-        for event in ("100 Meters", "Chess"):
-            entries.active.append(["010 - Andhra Polytechnic", event, "24010-EC-099",
-                                   "Arun Kumar", "01/03/2007", "ECE", "III", "0123456789", "Ignore"])
+        entries = Workbook()
+        sheet = entries.active
+        sheet["A4"] = "GAMES DETAILED ENTRY FORM (BOYS)"
+        sheet["A5"] = "NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic, 010"
+        sheet.append(["Sl.No", "NAME OF THE PARTICIPANT", "PIN", "Kabaddi", "Chess"])
+        sheet.append([1, "Arun Kumar", "24010-EC-099", "✓", "X"])
         entries.save(entry_path)
         entries.close()
         with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(entry_path)], "")), \
@@ -390,7 +383,7 @@ def main() -> None:
                     ).fetchall()
                     assert len(imported) == int(accept), errors
                     if accept:
-                        assert imported[0]["mobile"] == "0123456789"
+                        assert imported[0]["dob_optional"] and not imported[0]["date_of_birth"]
                         assert "remarks" not in imported[0].keys()
                         assert connection.execute(
                             "SELECT COUNT(*) FROM participant_event_preferences WHERE student_id=?",

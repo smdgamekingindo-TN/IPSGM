@@ -7,7 +7,7 @@ from ipsgm.ui.qt_responsive import fit_dialog
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
-    QHBoxLayout, QMessageBox, QPushButton,
+    QMessageBox, QPushButton,
 )
 
 from ipsgm.database.connection import get_connection
@@ -16,42 +16,12 @@ from ipsgm.services.meet_excel import review_student_rows, read_workbook, import
 from ipsgm.ui.qt_dropdown import Dropdown
 
 
-def choose_student_format(parent):
-    dialog = QDialog(parent)
-    dialog.setWindowTitle("Import Students")
-    dialog.resize(350, 160)
-    layout = QHBoxLayout(dialog)
-    layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    layout.setSpacing(18)
-    formats = {"K": "Athletics and Games forms", "A": "One row per event"}
-    for index, (code, hint) in enumerate(formats.items(), 1):
-        button = QPushButton(code)
-        button.setAccessibleName(f"{code} · {hint}")
-        button.setToolTip(hint)
-        button.setFixedSize(106, 60)
-        button.setStyleSheet("""
-            QPushButton { background: #1764d8; color: white; font-size: 22px;
-                          font-weight: bold; border: none; border-radius: 12px; }
-            QPushButton:hover, QPushButton:focus { background: #0d50bd; border: 2px solid #80baff; }
-            QPushButton:pressed { background: #093986; }
-        """)
-        button.clicked.connect(lambda checked=False, choice=index: dialog.done(choice))
-        layout.addWidget(button)
-    result = dialog.exec()
-    dialog.deleteLater()
-    if result:
-        import_excel(parent, "Students", list(formats)[result - 1])
-
-
 def add_excel_actions(parent, layout, kind):
     for verb, handler in (("Import", import_excel), ("Export", export_excel)):
         button = QPushButton(f"{verb} {kind}")
         if verb == "Import":
             button.setObjectName("primaryButton")
-        if kind == "Students" and verb == "Import":
-            button.clicked.connect(lambda: choose_student_format(parent))
-        else:
-            button.clicked.connect(lambda checked=False, fn=handler: fn(parent, kind))
+        button.clicked.connect(lambda checked=False, fn=handler: fn(parent, kind))
         if verb == "Export":
             button.setToolTip("Save visible rows to Excel. An empty list creates a blank template.")
         layout.addWidget(button)
@@ -234,13 +204,14 @@ def _resolve_student_name_conflicts(parent, db, files):
                 visited.append((code, pin, row))
 
 
-def import_excel(parent, kind, student_format=None):
+def import_excel(parent, kind):
     options = import_options(parent, kind)
     if kind in {"Students", "Staff"} and options is None:
         return
     title = f"Import {kind}"
+    student_format = "K" if kind == "Students" else None
     if student_format:
-        title += " · K — Select Athletics, Games or both" if student_format == "K" else " · A — One row per event"
+        title += " · Select Athletics, Games or both"
     paths, _ = QFileDialog.getOpenFileNames(parent, title, "", "Excel workbooks (*.xlsx *.xlsm)")
     if not paths:
         return
@@ -344,7 +315,14 @@ def visible_rows(parent, kind):
         person = records[sid]
         prefix = [person["college_code"], person["college_name"]]
         if kind == "Students":
-            rows.append(prefix + [text if (text := table.item(i, col).text()) != "—" else "" for col in range(table.columnCount()) if col != 2])
+            # Keep the existing workbook layout independent of visible columns.
+            events = [table.item(i, parent.HEADERS.index(field)).text()
+                      for field in ("Sports", "Games", "Approval")]
+            rows.append(prefix + [
+                person["pin_number"], person["participant_name"], person["mobile"] or "",
+                person["date_of_birth"] or "", person["branch_department"] or "",
+                person["year_of_study"] or "", *("" if value == "—" else value for value in events),
+            ])
         else:
             rows.append(prefix + [person["full_name"], person["staff_code"], person["gender"],
                                   ", ".join(games[sid, active_level]),

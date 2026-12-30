@@ -266,7 +266,7 @@ def read_sheet(sheet, kind, *, student_format=None):
         "Male" if re.search(r"\b(boys|men)\b", title) else "")
     if kind == "Students" and {"studentpin", "studentfullname"} <= fields.keys():
         if student_format == "K":
-            raise ValueError(f"{sheet.title}: this is an A sheet. Choose A for one row per event.")
+            raise ValueError(f"{sheet.title}: use the Athletics or Games detailed entry form.")
         return list(entry_rows(sheet, rows, index, fields, "Male"))
     code = name = ""
     for line in meta:
@@ -275,12 +275,9 @@ def read_sheet(sheet, kind, *, student_format=None):
             if match:
                 name, code = match[1].strip(" ,-"), match[2]
     detailed = bool(code) and "collegecode" not in fields
-    if kind == "Students" and student_format:
-        if student_format == "A" and detailed:
-            raise ValueError(f"{sheet.title}: choose K for Athletics and Games forms.")
-        if student_format == "K" and (not detailed or not name):
-            raise ValueError(f"{sheet.title}: format K needs a heading like "
-                             "'NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic, 010'.")
+    if kind == "Students" and student_format == "K" and (not detailed or not name):
+        raise ValueError(f"{sheet.title}: the detailed form needs a heading like "
+                         "'NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic, 010'.")
     if kind == "Staff" and detailed and not gender and "gender" not in fields:
         raise ValueError(f"{sheet.title} needs Boys, Girls, Men or Women in the heading, or a Gender column.")
     events = dict(checked_events(sheet, rows, index)) if detailed else {}
@@ -346,6 +343,8 @@ def read_sheet(sheet, kind, *, student_format=None):
 
 
 def read_workbook(path, kind, *, student_format=None):
+    if student_format not in (None, "K"):
+        raise ValueError("Use the Athletics or Games detailed entry form.")
     book = load_workbook(path, data_only=True)
     try:
         records = [(sheet.title, rows) for sheet in book if (rows := read_sheet(sheet, kind, student_format=student_format))]
