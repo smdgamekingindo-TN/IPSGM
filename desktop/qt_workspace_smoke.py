@@ -382,6 +382,8 @@ def main() -> None:
         rules.save_event()
         assert rules.result() == 1, errors
         from PySide6.QtWidgets import QScrollArea
+        from PySide6.QtTest import QTest
+        layout_errors = []
         for dialog in dialogs:
             if isinstance(dialog, (QtSettingsDialog, QtWinningsDialog)):
                 continue
@@ -390,21 +392,37 @@ def main() -> None:
                 dialog.database_path.setText(long_path)
                 assert dialog.database_path.isReadOnly() and dialog.database_path.text() == long_path
             prepare_workspace(dialog)
+            if isinstance(dialog, QtEventSelectionDialog):
+                dialog.summary.setText("24 students found for " + "Government Polytechnic " * 6 + " · Sports · All")
             dialog.show()
             for width, height in ((1024, 640), (640, 430), (700, 480)):
                 dialog.resize(width, height)
                 app.processEvents()
                 area = dialog.findChild(QScrollArea)
-                assert dialog.width() == width and dialog.height() == height
-                assert area.widget().layout() is not None
-                assert area.horizontalScrollBar().maximum() == 0, dialog.windowTitle()
+                # A scrollbar visibility change posts another viewport resize.
+                # Wait for that event before checking the final usable width.
+                for _ in range(10):
+                    if not area.horizontalScrollBar().maximum():
+                        break
+                    QTest.qWait(20)
+                body = area.widget()
+                assert body.layout() is not None
+                overflow = area.horizontalScrollBar().maximum()
                 bar = area.verticalScrollBar()
                 bar.setValue(bar.maximum())
-                assert area.widget().geometry().bottom() < area.viewport().height()
+                if (dialog.width() != width or dialog.height() != height or overflow
+                        or body.geometry().bottom() >= area.viewport().height()):
+                    minimums = [body.layout().itemAt(i).minimumSize().width()
+                                for i in range(body.layout().count())]
+                    layout_errors.append(
+                        f"{dialog.windowTitle()} requested {width}x{height}, got {dialog.size()}, "
+                        f"viewport {area.viewport().size()}, body {body.size()}, "
+                        f"overflow {overflow}px, minimum widths {minimums}"
+                    )
                 bar.setValue(0)
             dialog.hide()
+        assert not layout_errors, "\n".join(layout_errors)
         from PySide6.QtCore import Qt
-        from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QComboBox
         from ipsgm.ui.qt_dropdown import Dropdown
 

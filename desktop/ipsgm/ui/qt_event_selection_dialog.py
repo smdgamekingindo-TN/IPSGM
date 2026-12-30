@@ -37,9 +37,9 @@ class QtEventSelectionDialog(QDialog):
         title = QLabel("Event Selection")
         title.setObjectName("pageTitle")
         root.addWidget(title)
-        root.addWidget(QLabel(
-            "Select a college, participant type (Students or Staff), and event to view matching participants."
-        ))
+        instructions = QLabel("Choose a college, participant type and event to see the roster.")
+        instructions.setWordWrap(True)
+        root.addWidget(instructions)
 
         filters = WrapRow()
         self.college = Dropdown()
@@ -76,6 +76,8 @@ class QtEventSelectionDialog(QDialog):
         root.addLayout(filters)
 
         self.summary = QLabel("—")
+        # The label starts with a single dash and can grow after any filter change.
+        self.summary.setWordWrap(True)
         self.summary.setObjectName("muted")
         root.addWidget(self.summary)
 
