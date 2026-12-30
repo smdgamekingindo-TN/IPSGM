@@ -20,11 +20,15 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.checkbox import CheckBox
 from kivy.uix.popup import Popup
 
+from mobile.theme import track, surface, tile, strip, transition, rgba, BLUE, BASE, MINT, PANEL, MUTED
+from ipsgm.app_settings import load_app_settings, save_app_settings
 from ipsgm.config import get_database_path
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.student_service import StudentService
+from ipsgm.services.payment_service import PaymentService
+from ipsgm.services.participant_eligibility_service import _date_of_birth
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
@@ -67,32 +71,62 @@ class IPSGMMobileApp(App):
         with get_connection() as db:
             run_migrations(db)
 
-        self.root_layout = BoxLayout(orientation="vertical", padding=dp(12), spacing=dp(8))
-        self.header = Label(text="[b]IPSGM[/b]", markup=True, size_hint_y=None,
-                            height=dp(44), font_size="20sp", halign="left", valign="middle")
-        self.header.bind(size=lambda w, s: setattr(w, "text_size", s))
-        self.root_layout.add_widget(self.header)
+        self.settings = load_app_settings()
+        self.root_layout = surface(BoxLayout(orientation="vertical", padding=dp(14),
+                                             spacing=dp(8)), BASE, 0)
+        self.header = self.line("Dashboard", 42, 21)
+        self.header.bold = True
+        self.meet = tile("", self.show_settings, height=48, size=12)
+        self.meet.size_hint_x = None
+        self.meet.width = dp(105)
+        self.meet.color = rgba(MINT)
+        self.root_layout.add_widget(strip(self.header, self.meet))
         self.content = BoxLayout(orientation="vertical")
         self.root_layout.add_widget(self.content)
-
-        nav_scroll = ScrollView(size_hint_y=None, height=dp(54), do_scroll_y=False,
-                                do_scroll_x=True, bar_width=dp(2))
-        self.nav = BoxLayout(size_hint=(None, 1), width=dp(720), spacing=dp(5))
-        tabs = [
-            ("Home", self.show_dashboard), ("Diagnostics", self.show_diagnostics), ("Backup", self.show_backup), ("Import", self.show_import), ("Import Review", self.show_import_review), ("Colleges", self.show_colleges),
-            ("Students", self.show_students), ("Events", self.show_events),
-            ("Assign", self.show_assignments), ("Points", self.show_points), ("Standings", self.show_standings),
-            ("Fees", self.show_fees), ("Rooms", self.show_rooms), ("Staff", self.show_staff), ("AI Server", self.show_ai_server), ("AI Chat", self.show_ai_chat),
-        ]
-        self.nav.width = dp(94 * len(tabs))
-        for title, callback in tabs:
-            b = Button(text=title, font_size="12sp")
-            b.bind(on_release=lambda _b, fn=callback: fn())
-            self.nav.add_widget(b)
-        nav_scroll.add_widget(self.nav)
-        self.root_layout.add_widget(nav_scroll)
+        self.tabs = [tile(label, fn, height=52, size=13) for label, fn in (
+            ("Home", self.show_dashboard), ("Students", self.show_students),
+            ("Fees", self.show_fees), ("More", self.show_tools))]
+        self.root_layout.add_widget(strip(*self.tabs))
         self.show_dashboard()
         return self.root_layout
+
+    def show_tools(self, *_):
+        groups = [
+            ("Registration", [("Colleges", self.show_colleges), ("Staff", self.show_staff),
+                              ("Import Excel", self.show_import), ("Review imports", self.show_import_review)]),
+            ("Meet day", [("Events", self.show_events), ("Assignments", self.show_assignments),
+                          ("Chest numbers", self.show_chest), ("Rooms", self.show_rooms),
+                          ("Points", self.show_points), ("Standings", self.show_standings)]),
+            ("Administration", [("Meet settings", self.show_settings), ("Backup", self.show_backup),
+                                ("AI server", self.show_ai_server), ("AI chat", self.show_ai_chat)]),
+        ]
+        widgets = []
+        for name, actions in groups:
+            widgets.append(self.line(name, 36, 17))
+            for i in range(0, len(actions), 2):
+                widgets.append(strip(*(tile(*entry) for entry in actions[i:i+2])))
+        widgets.append(tile("Diagnostics", self.show_diagnostics))
+        self.set_screen("More", widgets)
+
+    def show_settings(self, *_):
+        level = self.picker(("Regional", "State"), self.settings["meet_level"])
+        year = self.field("Starting year", self.settings["meet_year"])
+        year.input_filter = "int"
+        motion = self.picker(("Animations on", "Animations off"),
+                             "Animations on" if self.settings["animations"] else "Animations off")
+        status = self.line("The selected meet applies across this device.")
+        def save(*_):
+            try:
+                self.settings = save_app_settings(meet_level=level.text, meet_year=int(year.text),
+                                                  animations=motion.text == "Animations on")
+                self.show_dashboard()
+            except (OSError, ValueError) as exc:
+                self.report_error(status, exc)
+        self.set_screen("Meet settings", [status, self.line("Competition level"), level,
+                         self.line("Starting year"), year, motion, self.action("Save settings", save)])
+
+    def current_level(self):
+        return self.line(self.settings["meet_level"], 34, 16)
 
     def _cleanup_import_temp(self):
         state = getattr(self, "_import_state", None)
@@ -109,7 +143,12 @@ class IPSGMMobileApp(App):
     def set_screen(self, title, widgets):
         if title != "Excel participant import":
             self._cleanup_import_temp()
-        self.header.text = f"[b]{title}[/b]"
+        self.header.text = title
+        self.meet.text = self.settings["meet_level"]
+        current = {"Dashboard": 0, "Students": 1, "Edit student": 1, "Add student": 1,
+                   "College fees": 2, "Collect fees": 2, "Bulk approval": 1}.get(title, 3)
+        for i, tab in enumerate(self.tabs):
+            tab.paint.rgba = rgba(BLUE if i == current else PANEL)
         self.content.clear_widgets()
         scroll = ScrollView(do_scroll_x=False, bar_width=dp(3))
         body = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None,
@@ -119,11 +158,13 @@ class IPSGMMobileApp(App):
             body.add_widget(widget)
         scroll.add_widget(body)
         self.content.add_widget(scroll)
+        transition(scroll, self.settings["animations"])
 
     @staticmethod
     def line(text, height=42, size=14):
         label = Label(
             text=str(text),
+            color=rgba(MUTED) if size < 16 else (1, 1, 1, 1),
             size_hint_y=None,
             height=dp(height),
             font_size=f"{size}sp",
@@ -140,21 +181,22 @@ class IPSGMMobileApp(App):
 
     @staticmethod
     def field(hint, text="", multiline=False):
-        return TextInput(hint_text=hint, text=str(text or ""), multiline=multiline,
+        return TextInput(background_normal="", background_active="", background_color=rgba(PANEL),
+                         foreground_color=(1,1,1,1), hint_text_color=rgba(MUTED), cursor_color=rgba(MINT),
+                         hint_text=hint, text=str(text or ""), multiline=multiline,
                          size_hint_y=None, height=dp(48 if not multiline else 90),
                          padding=(dp(12), dp(12)), font_size="15sp")
 
     @staticmethod
     def picker(values, prompt):
         values = tuple(str(v) for v in values)
-        return Spinner(text=prompt, values=values, size_hint_y=None, height=dp(48),
+        return Spinner(background_normal="", background_down="", background_color=rgba(PANEL),
+                       shorten=True, shorten_from="right", text=prompt, values=values, size_hint_y=None, height=dp(48),
                        font_size="14sp")
 
     @staticmethod
     def action(text, callback):
-        button = Button(text=text, size_hint_y=None, height=dp(50), font_size="15sp")
-        button.bind(on_release=callback)
-        return button
+        return tile(text, callback, BLUE)
 
     @staticmethod
     def rows(sql, params=()):
@@ -223,18 +265,36 @@ class IPSGMMobileApp(App):
         self.set_screen("Diagnostics", widgets)
 
     def show_dashboard(self, *_):
-        with get_connection() as db:
-            stats = [
-                ("Colleges", db.execute("SELECT COUNT(*) FROM colleges WHERE is_active=1").fetchone()[0]),
-                ("Participants", db.execute("SELECT COUNT(*) FROM students WHERE is_active=1").fetchone()[0]),
-                ("Assignments", db.execute("SELECT COUNT(*) FROM event_assignments WHERE is_active=1").fetchone()[0]),
-                ("Student results", db.execute("SELECT COUNT(*) FROM event_result_entries").fetchone()[0]),
-            ]
-        widgets = [self.line("Competition overview", 48, 18)]
-        widgets += [self.line(f"{value}   {name}", 60, 17) for name, value in stats]
-        widgets += [self.line("Offline-first • Data stays on this device", 48)]
-        widgets += [self.line("Use the navigation bar to manage the meet.", 48)]
-        self.set_screen("Dashboard", widgets)
+        stats = self.rows("""SELECT
+            (SELECT count(*) FROM colleges WHERE is_active=1) AS colleges,
+            (SELECT count(*) FROM students WHERE is_active=1) AS students,
+            (SELECT count(*) FROM staff_members WHERE is_active=1) AS staff,
+            (SELECT count(*) FROM students WHERE is_active=1 AND chest_number IS NOT NULL) AS numbers,
+            (SELECT count(*) FROM students WHERE is_active=1 AND approval_status='PENDING') AS pending""")[0]
+        year = self.settings["meet_year"]
+        hero = surface(BoxLayout(orientation="vertical", size_hint_y=None,
+                                 padding=(dp(16), dp(10))), BLUE, 20)
+        track(hero)
+        hero.bind(minimum_height=hero.setter("height"))
+        hero.add_widget(self.line(f"IPSGM   /   {year}–{year+1}", 36, 19))
+        hero.add_widget(self.line(f"{stats['pending']} students awaiting approval", 30, 14))
+
+        def metric(key, label, callback):
+            card = tile(f"[size=24sp][color=62e2ca]{stats[key]:,}[/color][/size]\n{label}",
+                        callback, height=86, size=14)
+            card.markup = True
+            return card
+
+        self.set_screen("Dashboard", [hero,
+            strip(metric("colleges", "Colleges", self.show_colleges),
+                  metric("students", "Students", self.show_students)),
+            strip(metric("staff", "Staff", self.show_staff),
+                  metric("numbers", "Chest numbers", self.show_chest)),
+            self.line("Quick actions", 38, 17),
+            strip(tile("Review pending", lambda *_: self.show_students(state="Pending")),
+                  tile("Import Excel", self.show_import)),
+            strip(tile("Enter points", self.show_points), tile("Standings", self.show_standings)),
+            self.line("Offline   •   Saved on this device", 32, 13)])
 
     def show_import(self, *_):
         colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
@@ -393,8 +453,8 @@ class IPSGMMobileApp(App):
             for r in pending
         }
         preference=self.picker(preference_map,"Choose unmatched imported event choice")
-        events=self.rows("SELECT id,event_code,event_name,gender_category FROM events WHERE is_active=1 ORDER BY event_name")
-        event_map={f"{r['event_code']} • {r['event_name']} • {r['gender_category']}":r['id'] for r in events}
+        events=self.rows("SELECT id,event_code,event_name,gender_category FROM events WHERE is_active=1 AND gender_category IN ('Male','Mixed','Open') ORDER BY event_name")
+        event_map={f"{r['event_code']} • {r['event_name']}":r['id'] for r in events}
         event=self.picker(event_map,"Link to official event")
         status=self.line(f"{len(pending)} unmatched event choice(s) need review.",58)
         def resolve(*_):
@@ -490,106 +550,310 @@ class IPSGMMobileApp(App):
         form += [status, search, result_box]
         self.set_screen("Colleges", form)
 
-    def show_students(self, *_):
+    def batch_controls(self, college, done, *, college_id=None, balances=None):
+        """Share selection across rendered pages while limiting actions to filtered IDs."""
+        from kivy.clock import Clock
+        paying = balances is not None
+        level = self.settings["meet_level"]
+        selected = set()
+        matches = []
+        summary = self.line("", 38)
+        checks = {}
+        action = "Collect" if paying else "Approve"
+
+        def update():
+            count = len(selected)
+            total = sum(balances[i] for i in selected) if paying else 0
+            summary.text = f"{count} of {len(matches)} {'unpaid' if paying else 'pending'} selected" + (f"   ·   ₹{total/100:,.2f}" if paying else "")
+            submit.text = f"{action} ({count})"
+            submit.disabled = not count
+            select.text = "Clear selection" if count and count == len(matches) else "Select all"
+            select.disabled = not matches
+
+        def toggle(_, active, sid):
+            if active:
+                selected.add(sid)
+            else:
+                selected.discard(sid)
+            update()
+
+        def select_all(*_):
+            if len(selected) == len(matches):
+                selected.clear()
+            else:
+                selected.update(r["id"] for r in matches)
+            for sid, check in checks.items():
+                check.active = sid in selected
+            update()
+
+        def reset(rows):
+            selected.clear()
+            checks.clear()
+            matches[:] = rows
+            update()
+
+        def with_checkbox(sid, button):
+            check = CheckBox(size_hint=(None, None), size=(dp(48), dp(56)), active=sid in selected)
+            check.bind(active=lambda w, value: toggle(w, value, sid))
+            checks[sid] = check
+            return strip(check, button)
+
+        def confirm_batch(*_):
+            targets = [r for r in matches if r["id"] in selected]
+            if not targets:
+                return
+            amount = sum(balances[r["id"]] for r in targets) if paying else 0
+            prompt = (f"Record ₹{amount/100:,.2f} cash for {len(targets)} students" if paying else
+                      f"Approve {len(targets)} pending students after eligibility checks")
+            prompt += f" at {college.text} ({level})? Includes selected rows beyond this page."
+            self.confirm(prompt, lambda: process(targets))
+
+        def process(targets):
+            progress = self.line("Checking students…")
+            popup = Popup(title=action, content=progress, auto_dismiss=False, size_hint=(.9, None), height=dp(165))
+            popup.open()
+            failures = []
+            processed = collected = 0
+
+            def step(_dt):
+                nonlocal processed, collected
+                # Yield between small groups so the phone can repaint progress.
+                for row in targets[processed:processed+5]:
+                    sid = row["id"]
+                    try:
+                        with get_connection() as db:
+                            if paying:
+                                PaymentService(db).record_payment(
+                                    college_id=college_id, charge_code=f"STUDENT_{level.upper()}",
+                                    amount=balances[sid]/100, level_code=level.upper(),
+                                    notes=f"PERSON_PAYMENT|STUDENT|{sid}|{level.upper()}")
+                            else:
+                                if not db.execute("SELECT 1 FROM students WHERE id=? AND approval_status='PENDING'",
+                                                  (sid,)).fetchone():
+                                    raise ValueError("Approval status changed.")
+                                StudentService(db).approve_student(sid, level)
+                        if paying:
+                            collected += balances[sid]
+                    except Exception as exc:
+                        failures.append(f"{row['college_code']} · {row['pin_number']} — {exc}")
+                    processed += 1
+                progress.text = f"{processed} of {len(targets)} checked"
+                if processed < len(targets):
+                    Clock.schedule_once(step, 0)
+                    return
+                popup.dismiss()
+                success = processed - len(failures)
+                result = (f"Collected ₹{collected/100:,.2f} from {success} students" if paying else
+                          f"Approved {success} students") + f" · {len(failures)} skipped"
+                self.set_screen("Batch results", [self.line(result, 60, 17),
+                    tile("Back to fees" if paying else "Back to students", lambda *_: done(), BLUE),
+                    *[self.line(reason) for reason in failures]])
+            Clock.schedule_once(step, 0)
+
+        select = tile("Select all", select_all)
+        submit = tile(action, confirm_batch, BLUE)
+        return [summary, strip(select, submit)], reset, with_checkbox
+
+    def show_students(self, *_, state="All statuses", query="", message="", selected_college=None):
+        search = self.field("Search name, PIN or college code", query)
+        status = self.picker(("All statuses", "Pending", "Approved", "Rejected"), state)
+        choices = {f"{r['college_code']} · {r['name']}": r["id"] for r in self.rows(
+            "SELECT id, college_code, name FROM colleges WHERE is_active=1 ORDER BY college_code")}
+        college = self.picker(["All colleges", *choices],
+                              next((k for k, v in choices.items() if v == selected_college), "All colleges"))
+        results = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
+        results.bind(minimum_height=results.setter("height"))
+        count = self.line("", 36)
+
+        def filters():
+            return dict(state=status.text, query=search.text, selected_college=choices.get(college.text))
+
+        controls, reset, with_checkbox = self.batch_controls(college, lambda: self.show_students(**filters()))
+        rows = []
+        def refresh(*_, start=0):
+            if start == 0:
+                results.clear_widgets()
+                term = search.text.strip().casefold()
+                cid = choices.get(college.text)
+                rows[:] = [r for r in self.rows("""SELECT s.id, s.pin_number, s.participant_name,
+                    s.approval_status, c.college_code FROM students s JOIN colleges c ON c.id=s.college_id
+                    WHERE s.is_active=1 AND c.is_active=1 AND (? IS NULL OR s.college_id=?)
+                    AND (?='All statuses' OR s.approval_status=upper(?))
+                    ORDER BY s.participant_name COLLATE NOCASE, s.id""", (cid,cid,status.text,status.text))
+                    if term in f"{r['participant_name']} {r['pin_number']} {r['college_code']}".casefold()]
+                reset(r for r in rows if r["approval_status"] == "PENDING")
+            else:
+                results.remove_widget(more)
+            for row in rows[start:start+25]:
+                def edit(_, sid=row["id"]):
+                    record, = self.rows("""SELECT s.*, c.college_code, c.name AS college_name
+                        FROM students s JOIN colleges c ON c.id=s.college_id WHERE s.id=?""", (sid,))
+                    self.student_form(record, **filters())
+                button = tile(f"{row['participant_name']}   ·   {row['approval_status'].title()}\n"
+                              f"{row['pin_number']}   /   {row['college_code']}", edit, height=64, size=14)
+                results.add_widget(with_checkbox(row["id"], button) if row["approval_status"] == "PENDING" else button)
+            count.text = f"{len(rows)} students   ·   Tap a name to edit" if rows else "No matching students"
+            if len(rows) > start+25:
+                results.add_widget(more)
+        more = tile("Show more", lambda *_: refresh(start=len(results.children)-1), BLUE)
+        for field in (search, status, college):
+            field.bind(text=refresh)
+        refresh()
+        add = tile("Add student", lambda *_: self.student_form(**filters()), BLUE)
+        self.set_screen("Students", ([self.line(message)] if message else []) +
+                        [college, search, strip(status, add), *controls, count, results])
+
+    def student_form(self, record=None, *, state="All statuses", query="", selected_college=None):
+        row = record or {}
         colleges = self.rows("SELECT id, college_code, name FROM colleges WHERE is_active=1 ORDER BY name")
-        college_map = {f"{r['college_code']} • {r['name']}": r['id'] for r in colleges}
-        college = self.picker(college_map, "Select college")
-        pin, name = self.field("PIN number"), self.field("Participant full name")
-        gender = self.picker(("Male", "Female", "Other"), "Gender")
-        search = self.field("Search participant name or PIN")
-        status = self.line("Participants", 46)
-        def create(*_):
+        choices = {f"{r['college_code']} · {r['name']}": r["id"] for r in colleges}
+        college = self.line(f"{row['college_code']} · {row['college_name']}") if row else self.picker(choices, next((k for k, v in choices.items() if v == selected_college), "Choose college"))
+        fields = {key: self.field(label, row.get(key)) for key, label in (
+            ("pin_number", "PIN number"), ("participant_name", "Participant full name"),
+            ("mobile", "Mobile number"), ("date_of_birth", "Date of birth (DD-MM-YYYY)"),
+            ("branch_department", "Branch / Department"), ("year_of_study", "Year of study"))}
+        fields["mobile"].input_type = "tel"
+        events = self.rows("""SELECT id,event_name FROM events WHERE is_active=1
+            AND gender_category IN (?, 'Mixed', 'Open') ORDER BY event_name""", (row.get("gender") or "Male",))
+        options = {r["event_name"]:r["id"] for r in events}
+        event = self.picker(options, "Add event preference (optional)")
+        event.disabled = row.get("approval_status") == "APPROVED"
+        if event.disabled:
+            event.text = "Use Assignments for approved students"
+        status = self.line("Save changes before reviewing approval." if row else "College, PIN and name are required.")
+        def back(message=""):
+            self.show_students(state=state, query=query, message=message, selected_college=selected_college)
+
+        def save(*_):
             try:
-                if college.text not in college_map:
-                    raise ValueError("Select a college.")
+                data = {key: widget.text.strip() for key, widget in fields.items()}
+                if data["date_of_birth"] and not _date_of_birth(data["date_of_birth"]):
+                    raise ValueError("Enter a valid date of birth as DD-MM-YYYY.")
                 with get_connection() as db:
-                    StudentService(db).create_student({
-                        "college_id": college_map[college.text], "pin_number": pin.text,
-                        "participant_name": name.text, "gender": gender.text if gender.text != "Gender" else "",
-                    })
-                status.text = "Participant added."
-                self.show_students()
+                    service = StudentService(db)
+                    if row:
+                        sid = row["id"]
+                        service.update_student(sid, data)
+                    else:
+                        if college.text not in choices:
+                            raise ValueError("Choose a college.")
+                        sid = service.create_student(dict(data, college_id=choices[college.text], gender="Male"))
+                    if not event.disabled and event.text in options:
+                        db.execute("""INSERT INTO participant_event_preferences
+                            (student_id, import_batch_id, source_event_name, event_id, match_status)
+                            SELECT ?, ?, ?, ?, 'MATCHED' WHERE NOT EXISTS (
+                            SELECT 1 FROM participant_event_preferences WHERE student_id=? AND event_id=?)""",
+                            (sid, row.get("source_import_batch"), event.text, options[event.text], sid, options[event.text]))
+                back("Student saved.")
             except Exception as exc:
                 self.report_error(status, exc)
-        widgets = [self.line("Add participant", 40, 17), college, pin, name, gender,
-                   self.action("ADD PARTICIPANT", create), status, search]
-        result_box = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(4))
-        result_box.bind(minimum_height=result_box.setter("height"))
-        def refresh(*_):
-            result_box.clear_widgets()
-            with get_connection() as db:
-                from ipsgm.repositories.student_repository import StudentRepository
-                rows = StudentRepository(db).list(search=search.text)
-            for row in rows:
-                result_box.add_widget(self.line(
-                    f"{row['participant_name']} • {row['pin_number']} • {row['college_code']}", 52
-                ))
+
+        widgets = [college]
+        for field in fields.values():
+            if row:
+                widgets.append(self.line(field.hint_text, 24, 13))
+            widgets.append(field)
+        if row:
+            preferences = self.rows("""SELECT e.event_name FROM events e JOIN participant_event_preferences p
+                ON p.event_id=e.id WHERE p.student_id=? UNION SELECT e.event_name FROM events e
+                JOIN event_assignments a ON a.event_id=e.id JOIN competition_levels l ON l.id=a.competition_level_id
+                WHERE a.student_id=? AND a.is_active=1 AND l.code=?""",
+                (row["id"], row["id"], self.settings["meet_level"].upper()))
+            widgets.append(self.line(", ".join(r["event_name"] for r in preferences) or "No events selected"))
+        widgets += [event, strip(tile("Cancel", lambda *_: back()), tile("Save student", save, BLUE)), status]
+        if row:
+            def review(action):
+                def apply():
+                    try:
+                        with get_connection() as db:
+                            service = StudentService(db)
+                            if action == "Approve":
+                                service.approve_student(row["id"], self.settings["meet_level"])
+                            elif action == "Reject":
+                                service.reject_student(row["id"])
+                            else:
+                                service.students.deactivate(row["id"])
+                        back("Student status updated.")
+                    except Exception as exc:
+                        self.report_error(status, exc)
+                self.confirm(f"{action} {row['participant_name']} ({row['pin_number']}) using saved details?", apply)
+            widgets += [strip(tile("Approve", lambda *_: review("Approve")),
+                              tile("Reject", lambda *_: review("Reject"))),
+                        tile("Deactivate student", lambda *_: review("Deactivate"), "#823042")]
+        self.set_screen("Edit student" if row else "Add student", widgets)
+
+    def confirm(self, text, callback):
+        content = BoxLayout(orientation="vertical", spacing=dp(10))
+        message = ScrollView(do_scroll_x=False)
+        message.add_widget(self.line(text, 66))
+        content.add_widget(message)
+        popup = Popup(title="Confirm", content=content, size_hint=(.92, None), height=dp(245))
+        def accept(*_):
+            popup.dismiss()
+            callback()
+        content.add_widget(strip(tile("Cancel", popup.dismiss), tile("Confirm", accept, BLUE)))
+        popup.open()
+
+    def show_chest(self, *_, message=""):
+        from ipsgm.services.chest_roster import athletics_roster
+        level = self.settings["meet_level"]
+        with get_connection() as db:
+            rows = athletics_roster(db, level)
+        ready = [r["id"] for r in rows if r["approval_status"] == "APPROVED"
+                 and r["fully_paid"] and r["chest_number"] is None]
+        status = self.line(message or "Only approved, fully paid athletes can receive a number.")
+        def allocate():
+            try:
+                with get_connection() as db:
+                    issued = ParticipantAssignmentService(db).allocate_chest_numbers(ready, level=level)
+                self.show_chest(message=f"Confirmed {len(issued)} chest numbers.")
+            except Exception as exc:
+                self.report_error(status, exc)
+        button = tile(f"Allocate all ready ({len(ready)})", lambda *_: self.confirm(
+            f"Assign numbers to all {len(ready)} ready athletes across {level} colleges?", allocate), BLUE)
+        button.disabled = not ready
+        search = self.field("Find by name, PIN, college or number")
+        results = BoxLayout(orientation="vertical", size_hint_y=None)
+        results.bind(minimum_height=results.setter("height"))
+        def refresh(*_, start=0):
+            results.clear_widgets()
+            matches = []
+            for r in rows:
+                state = (f"#{r['chest_number']}" if r["chest_number"] is not None else
+                         r["approval_status"].title() if r["approval_status"] != "APPROVED" else
+                         "Ready" if r["fully_paid"] else "Payment due")
+                text = f"{r['participant_name']}   ·   {state}\n{r['pin_number']}   /   {r['college_code']}   ·   {r['events']}"
+                if search.text.strip().casefold() in text.casefold():
+                    matches.append(text)
+            results.add_widget(self.line(f"{len(matches)} athletes", 32))
+            for text in matches[start:start+20]:
+                results.add_widget(self.line(text, 62))
+            if start:
+                results.add_widget(tile("Previous", lambda *_: refresh(start=start-20)))
+            if len(matches) > start+20:
+                results.add_widget(tile("Next", lambda *_: refresh(start=start+20)))
         search.bind(text=refresh)
         refresh()
-        widgets.append(result_box)
-
-        active_students=self.rows(
-            "SELECT s.* ,c.college_code FROM students s JOIN colleges c ON c.id=s.college_id "
-            "WHERE s.is_active=1 ORDER BY s.participant_name"
-        )
-        student_map={f"{r['participant_name']} • {r['pin_number']} • {r['college_code']}":r for r in active_students}
-        selected=self.picker(student_map,"Select participant to edit or deactivate")
-        edit_name=self.field("Participant name")
-        edit_gender=self.picker(("Male","Female","Other"),"Gender")
-        edit_status=self.line("PIN and college remain unchanged to preserve assignment history.",48)
-        def load_student(*_):
-            row=student_map.get(selected.text)
-            if not row: return
-            edit_name.text=row.get("participant_name") or ""
-            edit_gender.text=row.get("gender") or "Gender"
-        selected.bind(text=load_student)
-        def save_student(*_):
-            try:
-                row=student_map.get(selected.text)
-                if not row: raise ValueError("Select a participant to edit.")
-                with get_connection() as db:
-                    StudentService(db).update_student(row["id"],{
-                        "participant_name":edit_name.text,"gender":edit_gender.text if edit_gender.text in ("Male","Female","Other") else "",
-                        "regular_student":row.get("regular_student"),
-                        "industrial_training":row.get("industrial_training"),
-                        "industrial_training_in_academic_schedule":row.get("industrial_training_in_academic_schedule"),
-                    })
-                edit_status.text="Participant updated."
-                self.show_students()
-            except Exception as exc: self.report_error(edit_status,exc)
-        def deactivate_student(*_):
-            try:
-                row=student_map.get(selected.text)
-                if not row: raise ValueError("Select a participant to deactivate.")
-                with get_connection() as db:
-                    StudentService(db).students.deactivate(row["id"])
-                edit_status.text="Participant deactivated."
-                self.show_students()
-            except Exception as exc: self.report_error(edit_status,exc)
-        widgets += [self.line("Edit / deactivate participant",42,17),selected,edit_name,
-                    edit_gender,
-                    self.action("SAVE PARTICIPANT CHANGES",save_student),
-                    self.action("DEACTIVATE PARTICIPANT",deactivate_student),edit_status]
-        self.set_screen("Participants", widgets)
+        self.set_screen("Chest numbers", [status, button, search, results])
 
     def show_events(self, *_):
-        rows = self.rows("SELECT event_name, sport_type, event_type, gender_category FROM events WHERE is_active=1 ORDER BY event_name")
+        rows = self.rows("SELECT event_name, sport_type, event_type, gender_category FROM events WHERE is_active=1 AND gender_category IN ('Male','Mixed','Open') ORDER BY event_name")
         self.set_screen("Event catalogue", [self.line(
-            f"{r['event_name']} • {r['sport_type'].title()} • {r['event_type'] or 'Game'} • {r['gender_category'] or 'Open'}", 52
+            f"{r['event_name']} • {r['sport_type'].title()} • {r['event_type'] or 'Game'}", 52
         ) for r in rows] or [self.line("No events configured.")])
 
     def show_assignments(self, *_):
         students = self.rows("SELECT s.id,s.pin_number,s.participant_name,c.college_code FROM students s JOIN colleges c ON c.id=s.college_id WHERE s.is_active=1 ORDER BY s.participant_name")
-        events = self.rows("SELECT id,event_name,sport_type FROM events WHERE is_active=1 ORDER BY event_name")
+        events = self.rows("SELECT id,event_name,sport_type FROM events WHERE is_active=1 AND gender_category IN ('Male','Mixed','Open') ORDER BY event_name")
         smap = {f"{r['participant_name']} • {r['pin_number']} • {r['college_code']}":r['id'] for r in students}
         emap = {f"{r['event_name']} ({r['sport_type']})":r['id'] for r in events}
         student, event = self.picker(smap, "Choose participant"), self.picker(emap, "Choose event")
-        level = self.picker(("Regional", "State"), "Competition level")
+        level = self.current_level()
         status = self.line("Assign a participant to an event.", 54)
         def assign(*_):
             try:
                 if student.text not in smap or event.text not in emap or level.text not in ("Regional","State"):
-                    raise ValueError("Select participant, event and competition level.")
+                    raise ValueError("Choose a participant and an event.")
                 with get_connection() as db:
                     result = ParticipantAssignmentService(db).assign(
                         student_id=smap[student.text], event_id=emap[event.text],
@@ -604,24 +868,26 @@ class IPSGMMobileApp(App):
         assignments = self.rows(
             "SELECT s.participant_name,e.event_name,s.chest_number,cl.name AS level FROM event_assignments a "
             "JOIN students s ON s.id=a.student_id JOIN events e ON e.id=a.event_id "
-            "JOIN competition_levels cl ON cl.id=a.competition_level_id WHERE a.is_active=1 "
-            "ORDER BY a.assigned_at DESC LIMIT 100"
+            "JOIN competition_levels cl ON cl.id=a.competition_level_id WHERE a.is_active=1 AND cl.code=? "
+            "ORDER BY a.assigned_at DESC LIMIT 100", (level.text.upper(),)
         )
         widgets.extend(self.line(f"{r['participant_name']} • {r['event_name']} • {r['level']} • {r['chest_number'] or ''}", 54) for r in assignments)
         self.set_screen("Event assignments", widgets)
 
     def show_points(self, *_):
-        events = self.rows("SELECT id,event_name,sport_type FROM events WHERE is_active=1 ORDER BY event_name")
+        with get_connection() as db:
+            EventPointsService(db).sync_approved_event_preferences(competition_level=self.settings["meet_level"])
+        events = self.rows("SELECT id,event_name,sport_type FROM events WHERE is_active=1 AND gender_category IN ('Male','Mixed','Open') ORDER BY event_name")
         emap = {f"{r['event_name']} ({r['sport_type']})":r for r in events}
         event = self.picker(emap, "Choose event")
-        level = self.picker(("Regional", "State"), "Competition level")
+        level = self.current_level()
         participant = self.picker((), "Choose assigned participant")
         place = self.picker(("1","2","3","4"), "Place")
         tied_row = BoxLayout(size_hint_y=None, height=dp(42))
         tied_row.add_widget(Label(text="Fourth-place tie (athletics only)", halign="left"))
         tied = CheckBox(size_hint=(None,None), size=(dp(42),dp(42)))
         tied_row.add_widget(tied)
-        status = self.line("Select event, level and participant.", 52)
+        status = self.line("Choose an event and a participant.", 52)
         amap = {}
         def load(*_):
             participant.text = "Choose assigned participant"
@@ -633,7 +899,7 @@ class IPSGMMobileApp(App):
                 "SELECT a.id,s.participant_name,s.pin_number,c.college_code FROM event_assignments a "
                 "JOIN students s ON s.id=a.student_id JOIN colleges c ON c.id=s.college_id "
                 "JOIN competition_levels cl ON cl.id=a.competition_level_id "
-                "WHERE a.event_id=? AND cl.code=? AND a.is_active=1 AND s.is_active=1 ORDER BY s.participant_name",
+                "WHERE a.event_id=? AND cl.code=? AND a.is_active=1 AND s.is_active=1 AND s.approval_status='APPROVED' ORDER BY s.participant_name",
                 (emap[event.text]["id"],level.text.upper())
             )
             for r in rows:
@@ -664,9 +930,8 @@ class IPSGMMobileApp(App):
         self.set_screen("Add Points & Results",widgets)
 
     def show_standings(self, *_):
-        level=self.picker(("Regional","State"),"All competition levels")
+        level=self.current_level()
         sport=self.picker(("All","Athletics","Games"),"All sports")
-        gender=self.picker(("All","Male","Female","Mixed","Open"),"All categories")
         output=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(4))
         output.bind(minimum_height=output.setter("height"))
         def refresh(*_):
@@ -676,38 +941,122 @@ class IPSGMMobileApp(App):
                 data=service.college_standings(
                     competition_level=level.text.upper() if level.text in ("Regional","State") else None,
                     sport_type=sport.text.lower() if sport.text in ("Athletics","Games") else None,
-                    gender_category=gender.text if gender.text in ("Male","Female","Mixed","Open") else None,
+                    gender_category=None,
                 )
             for i,r in enumerate(data,1):
                 output.add_widget(self.line(f"{i}. {r['college_name']} ({r['college_code']}) — {r['total_points']} pts",54))
-        for control in (level,sport,gender): control.bind(text=refresh)
+        for control in (level,sport): control.bind(text=refresh)
         refresh()
-        self.set_screen("College standings",[level,sport,gender,output])
+        self.set_screen("College standings",[level,sport,output])
 
-    def show_fees(self, *_):
-        colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
-        cmap={f"{r['college_code']} • {r['name']}":r['id'] for r in colleges}
-        college=self.picker(cmap,"Choose college")
-        level=self.picker(("Regional","State"),"Competition level")
-        status=self.line("Select college and level to calculate dues.",52)
-        details=BoxLayout(orientation="vertical",size_hint_y=None,spacing=dp(4))
+    def show_fees(self, *_, selected_college=None):
+        colleges = self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
+        choices = {f"{r['college_code']} · {r['name']}": r["id"] for r in colleges}
+        college = self.picker(choices, "Choose college")
+        level = self.settings["meet_level"].upper()
+        status = self.line("", 0)
+        status.bind(texture_size=lambda w, size: setattr(w, "height", size[1] + dp(8) if w.text else 0))
+        status.height = 0
+
+        def card(title, amount, color):
+            box = surface(BoxLayout(orientation="vertical", size_hint_y=None,
+                                    padding=(dp(10), dp(9))), PANEL)
+            box.bind(minimum_height=box.setter("height"))
+            caption = self.line(title, 24, 13)
+            value = self.line(f"₹{amount:,.2f}", 32, 18)
+            value.bold = True
+            value.color = rgba(color)
+            box.add_widget(caption)
+            box.add_widget(value)
+            return box
+
+        details = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8))
         details.bind(minimum_height=details.setter("height"))
+
         def calculate(*_):
+            status.text = ""
             details.clear_widgets()
-            if college.text not in cmap or level.text not in ("Regional","State"): return
+            cid = choices.get(college.text)
+            if cid is None:
+                return
             try:
                 with get_connection() as db:
-                    result=FeeCalculationService(db).calculate_college(college_id=cmap[college.text],competition_level=level.text)
-                details.add_widget(self.line(f"Participants: {result['participant_count']} • Faculty event entries: {result['faculty_event_count']}",52))
-                for line in result["lines"]:
-                    amount="Pending input" if line.get("amount") is None else f"₹{line['amount']:.2f}"
-                    details.add_widget(self.line(f"{line['description']}: {amount}",56))
-                details.add_widget(self.line(f"Level dues: ₹{result['level_dues']:.2f}",52,16))
-                details.add_widget(self.line(f"Total dues: {'Incomplete' if result['total_college_dues'] is None else '₹'+format(result['total_college_dues'],'.2f')}",56,16))
-                details.add_widget(self.line("Accommodation is free; it is not added as a fee.",48))
-            except Exception as exc: self.report_error(status,exc)
-        college.bind(text=calculate); level.bind(text=calculate)
-        self.set_screen("College fee summary",[college,level,status,details])
+                    summary = PaymentService(db).college_summary(college_id=cid, competition_level=level)
+                    eligible = FeeCalculationService(db).eligible_student_ids(cid, level)
+                    rate = db.execute("SELECT amount_paise FROM fee_rules WHERE charge_code=?",
+                                      (f"STUDENT_{level}",)).fetchone()[0]
+                    students = db.execute("""SELECT id, pin_number, participant_name FROM students
+                        WHERE college_id=? AND is_active=1 ORDER BY participant_name""", (cid,)).fetchall()
+                receipts = {}
+                for payment in summary["payments"]:
+                    if not payment["is_voided"] and payment["charge_code"] == f"STUDENT_{level}":
+                        receipts.setdefault(payment["notes"], []).append(payment)
+
+                details.add_widget(strip(
+                    card("Paid", summary["total_paid"], MINT),
+                    card("Balance" if summary["complete"] else "Incomplete balance",
+                         summary["total_balance"], "#FFD087"),
+                ))
+                balances = {sid: rate - sum(p["amount_paise"] for p in receipts.get(
+                    f"PERSON_PAYMENT|STUDENT|{sid}|{level}", [])) for sid in eligible}
+                controls, reset, with_checkbox = self.batch_controls(
+                    college, lambda: self.show_fees(selected_college=cid), college_id=cid, balances=balances)
+                search = self.field("Find eligible student by PIN or name")
+                details.add_widget(search)
+                for control in controls:
+                    details.add_widget(control)
+                results = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(6))
+                results.bind(minimum_height=results.setter("height"))
+                details.add_widget(results)
+
+                def change(marker, amount, name):
+                    def commit():
+                        try:
+                            with get_connection() as db:
+                                service = PaymentService(db)
+                                if amount > 0:
+                                    service.record_payment(college_id=cid, charge_code=f"STUDENT_{level}",
+                                        amount=amount/100, level_code=level, notes=marker)
+                                else:
+                                    service.mark_person_unpaid(cid, marker)
+                            calculate()
+                        except Exception as exc:
+                            self.report_error(status, exc)
+                    prompt = (f"Record ₹{amount/100:,.2f} cash for {name}?" if amount > 0 else
+                              f"Mark {name} unpaid and void their {level.title()} student receipts?")
+                    self.confirm(prompt, commit)
+
+                def refresh(*_, limit=20):
+                    results.clear_widgets()
+                    term = search.text.strip().casefold()
+                    matches = [dict(s, college_code=college.text.split(" · ")[0]) for s in students
+                               if s["id"] in eligible and term in f"{s['participant_name']} · {s['pin_number']}".casefold()]
+                    if limit == 20:
+                        reset(s for s in matches if balances[s["id"]] > 0)
+                    for student in matches[:limit]:
+                        sid = student["id"]
+                        name = f"{student['participant_name']} · {student['pin_number']}"
+                        marker = f"PERSON_PAYMENT|STUDENT|{sid}|{level}"
+                        paid = receipts.get(marker, [])
+                        amount = rate - sum(p["amount_paise"] for p in paid)
+                        action = f"Collect ₹{amount/100:,.2f}" if amount > 0 else "Paid · Mark unpaid"
+                        button = tile(f"{name}\n{action}",
+                            lambda _, m=marker, a=amount, n=name: change(m, a, n), height=68, size=14)
+                        results.add_widget(with_checkbox(sid, button) if amount > 0 else button)
+                        for receipt in paid:
+                            results.add_widget(self.line(f"{receipt['paid_on']}   ·   {receipt['receipt_number']}", 30, 13))
+                    if len(matches) > limit:
+                        results.add_widget(tile("Show more", lambda *_: refresh(limit=limit+20)))
+                    if not matches:
+                        results.add_widget(self.line("No eligible students match this selection."))
+                search.bind(text=refresh)
+                refresh()
+            except Exception as exc:
+                self.report_error(status, exc)
+        college.bind(text=calculate)
+        if selected_college is not None:
+            college.text = next((name for name, key in choices.items() if key == selected_college), "Choose college")
+        self.set_screen("College fees", [college, status, details])
 
     def show_rooms(self, *_):
         colleges=self.rows("SELECT id,college_code,name FROM colleges WHERE is_active=1 ORDER BY name")
@@ -715,7 +1064,7 @@ class IPSGMMobileApp(App):
         host=self.picker(cmap,"Host college")
         number,capacity=self.field("Room number"),self.field("Bed capacity")
         participant=self.picker(cmap,"Participating college")
-        level=self.picker(("Regional","State"),"Competition level")
+        level=self.current_level()
         beds=self.field("Beds allocated")
         status=self.line("Room allocation is college-wise.",52)
         def create(*_):
@@ -787,7 +1136,7 @@ class IPSGMMobileApp(App):
         events=self.rows("SELECT id,event_name,gender_category FROM staff_events WHERE is_active=1 ORDER BY event_name")
         event_map={f"{r['event_name']} • {r['gender_category']}":r['id'] for r in events}
         event_picker=self.picker(event_map,"Select staff event")
-        level_picker=self.picker(("Regional","State"),"Competition level")
+        level_picker=self.current_level()
         def assign_staff(*_):
             try:
                 person=staff_map.get(staff_picker.text)

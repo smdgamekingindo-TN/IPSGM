@@ -37,3 +37,17 @@ The Android client is a mobile-first operator companion, not yet a complete repl
 ## Data
 
 The database is stored in Android's app-private data directory. Uninstalling the app may remove its local database. Export a backup to storage outside the app before uninstalling or relying on this device as the only copy of competition data.
+
+## Navigation and registration
+
+Home, Students, Fees and More stay available at the bottom. Tap the meet level at the top to change the competition level, starting year or animations. More includes import review, staff, room allocation, results, backups and diagnostics.
+
+Use Students to search by PIN, name or college code, review pending registrations, edit study and contact details, or add an event preference. Save changes before approving. Fees records the remaining student participation charge in cash and displays its receipt number. Marking a student unpaid voids the associated receipts for that level. PDF receipts remain a desktop workflow.
+
+Chest numbers are assigned to all ready athletes at the selected level across colleges. Search only narrows the displayed list. The confirmation shows how many athletes will receive numbers. Approval and full payment are required, and existing numbers are retained.
+
+## Bulk operations
+
+- Students → choose a college or All colleges → Select all → Approve. Only matching pending students are selected. Use the checkboxes to exclude individual students. Each approval still runs the eligibility checks. Failed checks appear in the results with the PIN and reason.
+- Fees → choose a college → Select all → Collect. Select outstanding student balances and check the combined cash amount before confirming. Each successful payment creates an individual receipt. Already paid students are excluded.
+- Select all includes matches beyond the visible page. Changing a filter clears selection. Each successful record is saved independently, so after an interruption reopen the list to review remaining students.
