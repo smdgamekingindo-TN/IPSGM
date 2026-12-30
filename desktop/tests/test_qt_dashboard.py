@@ -27,3 +27,11 @@ class DirectoryTests(unittest.TestCase):
             env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
             check=True, timeout=90,
         )
+
+    def test_quick_dashboard(self):
+        subprocess.run(
+            [sys.executable, "qt_quick_smoke.py"],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "QT_QUICK_BACKEND": "software"},
+            check=True, timeout=60,
+        )

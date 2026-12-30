@@ -8,16 +8,17 @@ from __future__ import annotations
 from typing import Any
 
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, ScrollBody, fit_window
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QShortcut, QKeySequence
-from PySide6.QtWidgets import QTableView, QGridLayout
+from PySide6.QtWidgets import QTableView
 from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.ui.qt_chest import ChestNumberAllocatorDialog
 from ipsgm.ui.qt_guide import MeetGuide
 from ipsgm.ui.directory import CollegeRow, COLUMNS
 from ipsgm.ui.qt_directory import DirectoryModel, CollegeEditor
 from ipsgm.ui.qt_theme import nav_icon
-from ipsgm.ui.qt_motion import MeetBanner, NavigationButton
+from ipsgm.ui.qt_motion import MeetBanner, NavigationButton, SlidingEditor
 from openpyxl import Workbook
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout,
@@ -114,16 +115,17 @@ class IPSGMQtApplication(QMainWindow):
         super().__init__()
         self.setWindowTitle("IPSGM Management")
         self.resize(1360, 860)
-        self.setMinimumSize(900, 620)
+        self.setMinimumSize(600, 385)
         self.colleges = CollegeService()
         self.thread_pool = QThreadPool.globalInstance()
         self._load_worker: _DashboardLoadWorker | None = None
         self._build_ui()
+        fit_window(self)
         self.refresh_dashboard()
 
     def _build_ui(self):
         root = QWidget()
-        self.setCentralWidget(root)
+        self.setCentralWidget(ScrollBody(root))
         shell = QHBoxLayout(root)
         shell.setContentsMargins(0, 0, 0, 0)
         shell.setSpacing(0)
@@ -187,7 +189,7 @@ class IPSGMQtApplication(QMainWindow):
         main.setSpacing(16)
         shell.addLayout(main, 1)
         self.banner = MeetBanner()
-        top = QHBoxLayout(self.banner)
+        top = WrapRow(self.banner)
         top.setContentsMargins(22, 16, 22, 16)
         top.setSpacing(10)
         titles = QVBoxLayout()
@@ -197,6 +199,7 @@ class IPSGMQtApplication(QMainWindow):
         title.setObjectName("bannerTitle")
         titles.addWidget(title)
         self.meet_subtitle = QLabel()
+        self.meet_subtitle.setWordWrap(True)
         self.meet_subtitle.setObjectName("bannerSubtitle")
         self._update_meet_year_labels()
         titles.addWidget(self.meet_subtitle)
@@ -220,7 +223,7 @@ class IPSGMQtApplication(QMainWindow):
         top.addWidget(add)
         main.addWidget(self.banner)
 
-        cards = QHBoxLayout()
+        cards = WrapRow()
         self.stat_labels = []
         cards.setSpacing(12)
         for caption, icon, color, tint in (
@@ -258,7 +261,7 @@ class IPSGMQtApplication(QMainWindow):
         layout.setContentsMargins(16, 16, 16, 12)
         layout.setSpacing(12)
         main.addWidget(panel, 1)
-        toolbar = QHBoxLayout()
+        toolbar = WrapRow()
         heading = QLabel("College directory")
         heading.setObjectName("sectionTitle")
         toolbar.addWidget(heading)
@@ -325,7 +328,7 @@ class IPSGMQtApplication(QMainWindow):
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty, 1)
         self.table.hide()
-        footer = QHBoxLayout()
+        footer = WrapRow()
         self.result_count = QLabel()
         self.result_count.setObjectName("muted")
         footer.addWidget(self.result_count, 1)
@@ -490,8 +493,11 @@ class IPSGMQtApplication(QMainWindow):
         worker.signals.finished.connect(self._apply_dashboard_data)
         worker.signals.failed.connect(self._show_load_error)
         self._load_worker = worker
-        self.statusBar().showMessage("Loading meet data…")
+        self._loading()
         self.thread_pool.start(worker)
+
+    def _loading(self):
+        self.statusBar().showMessage("Loading meet data…")
 
     def _finish_load(self):
         self._load_worker = None
@@ -501,9 +507,8 @@ class IPSGMQtApplication(QMainWindow):
             return False
         return True
 
-    def _apply_dashboard_data(self, data):
-        if not self._finish_load():
-            return
+    @staticmethod
+    def _college_rows(data):
         records = []
         for college in data["colleges"]:
             key = int(college["id"])
@@ -513,6 +518,15 @@ class IPSGMQtApplication(QMainWindow):
                 data["rooms"].get(key, ""), college["contact_person"] or "",
                 college["contact_phone"] or "",
             ))
+        return records
+
+    def dashboard_ready(self):
+        return self.stat_labels[0].text() != "—"
+
+    def _apply_dashboard_data(self, data):
+        if not self._finish_load():
+            return
+        records = self._college_rows(data)
         self.banner.animate()
         self.model.records = records
         self.model.rebuild()
@@ -546,8 +560,7 @@ class IPSGMQtApplication(QMainWindow):
         dialog = CollegeEditor(self, self.colleges, record)
 
         def saved():
-            self.search_input.clear()
-            self.group.setCurrentIndex(0)
+            self.reset_directory()
             self.refresh_dashboard()
 
         dialog.accepted.connect(saved)
@@ -595,7 +608,7 @@ class IPSGMQtApplication(QMainWindow):
 
     def _workspace(self, dialog_type, *args):
         for window in self.findChildren(dialog_type, options=Qt.FindChildOption.FindDirectChildrenOnly):
-            if args and window.college_id != args[0]:
+            if window.property("retired") or (args and window.college_id != args[0]):
                 continue
             # Dashboard navigation hides workspaces so their form state is
             # retained. Reopen the existing instance instead of creating a
@@ -718,7 +731,7 @@ class CollegeParticipantsDialog(QDialog):
         heading = QLabel(college_label)
         heading.setObjectName("sectionTitle")
         layout.addWidget(heading)
-        toolbar = QHBoxLayout()
+        toolbar = WrapRow()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search ID, name, mobile, branch, year, room or payment…")
         self.search.setClearButtonEnabled(True)
@@ -750,7 +763,7 @@ class CollegeParticipantsDialog(QDialog):
         self.table.setColumnWidth(3, 110)
         self.table.setColumnWidth(4, 95)
         self.table.setColumnWidth(5, 70)
-        layout.addWidget(self.table, 1)
+        add_workspace_table(self, layout, self.table, 1)
         self.status_label = QLabel("Loading data from the existing IPSGM database…")
         layout.addWidget(self.status_label)
 
@@ -832,15 +845,18 @@ class CollegeParticipantsDialog(QDialog):
 
 def registration_fields(fields, *, widths=None):
     """Keep labels visible after data entry and give the college picker extra space."""
-    grid = QGridLayout()
+    grid = WrapRow()
     for column, (caption, widget) in enumerate(fields):
         label = QLabel(caption)
         label.setObjectName("muted")
         label.setBuddy(widget)
         widget.setAccessibleName(caption)
-        grid.addWidget(label, 0, column)
-        grid.addWidget(widget, 1, column)
-        grid.setColumnStretch(column, widths[column] if widths else (2 if column == len(fields) - 1 else 1))
+        field = QVBoxLayout()
+        field.setSpacing(4)
+        field.addWidget(label)
+        field.addWidget(widget)
+        widget.setMinimumWidth(175 if caption.startswith("College") else 108)
+        grid.addLayout(field, widths[column] if widths else (2 if column == len(fields)-1 else 1))
     return grid
 
 
@@ -863,16 +879,21 @@ class StaffManagementDialog(QDialog):
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
-        heading = QLabel("Faculty & Staff Management")
-        heading.setObjectName("sectionTitle")
-        header = QHBoxLayout()
+        heading = QLabel("Staff Management")
+        heading.setObjectName("pageTitle")
+        header = WrapRow()
         header.addWidget(heading, 1)
         rules = QPushButton("Staff event rules")
         rules.clicked.connect(self.event_settings)
         header.addWidget(rules)
         add_excel_actions(self, header, "Staff")
         root.addLayout(header)
-        root.addWidget(QLabel("Fill in the required fields (*) to add staff. Select a row to edit it. Clear Form starts a new entry."))
+        editor = QFrame()
+        editor.setObjectName("panel")
+        form = QVBoxLayout(editor)
+        self.editor = SlidingEditor(editor, header, "Staff form")
+        if not getattr(self.parentWidget(), "quick_rosters", False):
+            root.addWidget(self.editor)
 
         self.name = QLineEdit()
         self.name.setPlaceholderText("Staff full name")
@@ -885,24 +906,30 @@ class StaffManagementDialog(QDialog):
         self.college.setSizeAdjustPolicy(Dropdown.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college.setPlaceholderText("Choose a college")
         self.college.setCurrentIndex(-1)
-        root.addLayout(registration_fields((
+        form.addLayout(registration_fields((
             ("Full name *", self.name), ("Staff code / CFMS ID", self.code),
             ("Gender", self.gender), ("College *", self.college),
         )))
 
-        actions = QHBoxLayout()
+        actions = WrapRow()
         self.save_button = QPushButton("Add Staff")
         self.save_button.setMinimumWidth(self.save_button.fontMetrics().horizontalAdvance("Update Staff") + 42)
         self.save_button.setObjectName("primaryButton")
         self.save_button.clicked.connect(self.save_staff)
-        actions.addWidget(self.save_button)
+        form_actions = QHBoxLayout()
+        form_actions.addStretch()
+        clear = QPushButton("Clear Form")
+        clear.clicked.connect(self.clear_form)
+        form_actions.addWidget(clear)
+        form_actions.addWidget(self.save_button)
+        form.addLayout(form_actions)
         for label, handler in (
             ("Approve Selected", self.approve_selected),
             ("Reject Selected", self.reject_selected),
             ("Select All", self.select_all),
             ("Edit Games", self.edit_games),
             ("Delete Selected", self.delete_selected),
-            ("Clear Form", self.clear_form),
+
         ):
             button = QPushButton(label)
             if label == "Delete Selected":
@@ -911,7 +938,7 @@ class StaffManagementDialog(QDialog):
             actions.addWidget(button)
         root.addLayout(actions)
 
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search staff name, CFMS ID…")
         self.search.setClearButtonEnabled(True)
@@ -945,7 +972,14 @@ class StaffManagementDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.cellClicked.connect(self._load_selected_form)
-        root.addWidget(self.table, 1)
+        if getattr(self.parentWidget(), "quick_rosters", False):
+            from ipsgm.ui.quick_roster import QuickRoster
+            self.roster = QuickRoster(self)
+            root.addWidget(self.roster, 1)
+            root.addWidget(self.editor)
+        else:
+            root.addWidget(self.table, 1)
+            self.editor.reveal()
 
     def event_settings(self):
         dialog = StaffEventSettings(self)
@@ -977,6 +1011,8 @@ class StaffManagementDialog(QDialog):
                 rows = [row for row in rows if (row["approval_status"] or "PENDING").upper() == target_status]
             self.table.setUpdatesEnabled(False)
             self.table.clearSelection()
+            if hasattr(self, "roster"):
+                self.table.setRowCount(0)
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
@@ -1023,6 +1059,7 @@ class StaffManagementDialog(QDialog):
                 ).fetchone()
             if row is None:
                 return
+            self.editor.reveal()
             self.selected_staff_id = staff_id
             self.name.setText(str(row["full_name"] or ""))
             self.code.setText(str(row["staff_code"] or ""))
@@ -1274,9 +1311,9 @@ class StudentManagementDialog(QDialog):
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
-        heading = QLabel("Student Management")
+        self.student_heading = heading = QLabel("Student Management")
         heading.setObjectName("pageTitle")
-        header = QHBoxLayout()
+        header = WrapRow()
         header.addWidget(heading, 1)
         add_excel_actions(self, header, "Students")
         root.addLayout(header)
@@ -1286,7 +1323,9 @@ class StudentManagementDialog(QDialog):
         form = QVBoxLayout(editor)
         form.setContentsMargins(16, 14, 16, 14)
         form.setSpacing(10)
-        root.addWidget(editor)
+        self.editor = SlidingEditor(editor, header, "Student form")
+        if not getattr(self.parentWidget(), "quick_rosters", False):
+            root.addWidget(self.editor)
         self.pin = QLineEdit()
         self.pin.setPlaceholderText("PIN number")
         self.name = QLineEdit()
@@ -1321,7 +1360,7 @@ class StudentManagementDialog(QDialog):
         reset.clicked.connect(self.clear_form)
         entry_actions.addWidget(reset)
         form.addLayout(entry_actions)
-        actions = QHBoxLayout()
+        actions = WrapRow()
         self.save_button = QPushButton("Add Student")
         self.save_button.setMinimumWidth(self.save_button.fontMetrics().horizontalAdvance("Update Student") + 42)
         self.save_button.setObjectName("primaryButton")
@@ -1343,7 +1382,7 @@ class StudentManagementDialog(QDialog):
             actions.addWidget(button)
         root.addLayout(actions)
 
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search PIN or participant name…")
         self.search.setClearButtonEnabled(True)
@@ -1385,7 +1424,14 @@ class StudentManagementDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.cellClicked.connect(self._load_selected_form)
         self.table.cellDoubleClicked.connect(self.show_eligibility)
-        root.addWidget(self.table, 1)
+        if getattr(self.parentWidget(), "quick_rosters", False):
+            from ipsgm.ui.quick_roster import QuickRoster
+            self.roster = QuickRoster(self)
+            root.addWidget(self.roster, 1)
+            root.addWidget(self.editor)
+        else:
+            root.addWidget(self.table, 1)
+            self.editor.reveal()
 
     def refresh_students(self, *_args: Any) -> None:
         try:
@@ -1442,6 +1488,8 @@ class StudentManagementDialog(QDialog):
                 rows = [row for row in rows if displayed_status(row) == target_status]
             self.table.setUpdatesEnabled(False)
             self.table.clearSelection()
+            if hasattr(self, "roster"):
+                self.table.setRowCount(0)
             self.table.setRowCount(len(rows))
             for row_index, row in enumerate(rows):
                 sid = int(row["id"])
@@ -1491,6 +1539,7 @@ class StudentManagementDialog(QDialog):
                 row = StudentRepository(connection).get(student_id)
             if row is None or not row["is_active"]:
                 return
+            self.editor.reveal()
             self.selected_student_id = student_id
             self.branch.setText(row["branch_department"] or "")
             self.year_of_study.setText(row["year_of_study"] or "")

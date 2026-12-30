@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -42,11 +43,12 @@ class QtMoneyCalculatorDialog(QDialog):
         root = QVBoxLayout(self)
         heading = QLabel("Fee calculator")
         heading.setObjectName("pageTitle")
-        title = QHBoxLayout()
+        title = WrapRow()
         title.addWidget(heading, 1)
         title.addWidget(QLabel("Receipt type"))
         self.receipt_type = Dropdown()
         self.receipt_type.addItems(ReceiptHistory.TYPES)
+        self.receipt_type.setMinimumWidth(155)
         title.addWidget(self.receipt_type)
         receipts = QPushButton("Generate receipts…")
         receipts.clicked.connect(lambda: self.open_receipts())
@@ -57,7 +59,7 @@ class QtMoneyCalculatorDialog(QDialog):
             "Partial payments remain visible; selected-person collection records only the outstanding balance."
         ))
 
-        toolbar = QHBoxLayout()
+        toolbar = WrapRow()
         toolbar.setSpacing(10)
         self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
@@ -89,7 +91,7 @@ class QtMoneyCalculatorDialog(QDialog):
         toolbar.addWidget(refresh)
         root.addLayout(toolbar)
 
-        stats = QHBoxLayout()
+        stats = WrapRow()
         self.count_label = QLabel()
         self.due_label = QLabel()
         self.paid_label = QLabel()
@@ -107,7 +109,7 @@ class QtMoneyCalculatorDialog(QDialog):
             stats.addWidget(card, 1)
         root.addLayout(stats)
 
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search by name, ID or college")
         self.search.setClearButtonEnabled(True)
@@ -135,7 +137,7 @@ class QtMoneyCalculatorDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
 
-        actions = QHBoxLayout()
+        actions = WrapRow()
         select_all = QPushButton("Select all")
         select_all.clicked.connect(self.table.selectAll)
         actions.addWidget(select_all)
@@ -152,7 +154,7 @@ class QtMoneyCalculatorDialog(QDialog):
         self.collect_button = mark_paid
         self.reverse_button = unpaid
         root.addLayout(actions)
-        root.addWidget(self.table, 1)
+        add_workspace_table(self, root, self.table, 1)
         self.search.textChanged.connect(self.filter_people)
         self.type_filter.currentIndexChanged.connect(self.filter_people)
         self.payment_filter.currentIndexChanged.connect(self.filter_people)
@@ -174,6 +176,8 @@ class QtMoneyCalculatorDialog(QDialog):
                 matches = any(term in self.table.item(row, col).text().casefold() for col in range(3))
             self.table.setRowHidden(row, not matches)
             count += int(matches)
+        if hasattr(self.table, "quick_view"):
+            self.table.quick_view.sync_rows()
         missing = sum(key.startswith("STUDENT-") and not person["due"] for key, person in self.people.items())
         self.summary.setText(f"{count} shown  ·  {missing} students without an eligible event")
         self.event_hint.setVisible(bool(missing))
@@ -357,6 +361,7 @@ class QtMoneyCalculatorDialog(QDialog):
             self.receipt_type.currentTextChanged.connect(history.kind.setCurrentText)
         history.level.setCurrentText(self.level_filter.currentText())
         history.reload(numbers, self.college_ids.get(self.college_filter.currentText()))
+        fit_dialog(history)
         history.showNormal()
         history.raise_()
         history.activateWindow()

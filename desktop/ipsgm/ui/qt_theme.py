@@ -158,6 +158,11 @@ def nav_icon(name, color="#D3E3FF"):
     from PySide6.QtCore import Qt
 
     paths = {
+        "overview": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+        "menu": "M3 5h18v14H3zM10 5v14",
+        "refresh": "M20 10a8 8 0 1 0 0 5M20 4v6h-6",
+        "search": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+        "help": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 3q-1 0-1 2M12 17h.1",
         "college": "M2 9l10-6 10 6H2m3 3v6m5-6v6m4-6v6m5-6v6M2 21h20",
         "trophy": "M6 3h12v6a6 6 0 1 1-12 0zM6 5H2v2a5 5 0 0 0 5 5m11-7h4v2a5 5 0 0 1-5 5m-5 3v5m-5 1h10",
         "import": "M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5",

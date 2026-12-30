@@ -15,7 +15,11 @@ def main() -> int:
         run_migrations(connection)
 
     app = create_application()
-    window = IPSGMQtApplication()
+    if "--qml" in sys.argv:
+        from ipsgm.ui.quick_dashboard import QuickDashboard
+        window = QuickDashboard()
+    else:
+        window = IPSGMQtApplication()
     window.show()
     if "--smoke-test" in sys.argv:
         # Exercise the frozen Qt platform plugin, dashboard worker, and database.
@@ -25,7 +29,7 @@ def main() -> int:
             if window._load_worker is not None:
                 QTimer.singleShot(50, check_dashboard)
                 return
-            if not window.isVisible() or window.stat_labels[0].text() == "—":
+            if not window.isVisible() or not window.dashboard_ready():
                 app.exit(1)
                 return
             print("IPSGM dashboard ready", app.platformName(), flush=True)

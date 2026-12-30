@@ -5,6 +5,7 @@ from typing import Any
 
 from openpyxl import Workbook
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
@@ -48,7 +49,7 @@ class QtRoomAllocationDialog(QDialog):
     def _build(self) -> None:
         root = QVBoxLayout(self)
         title = QLabel("Room Allocation & Inventory")
-        title.setObjectName("sectionTitle")
+        title.setObjectName("pageTitle")
         root.addWidget(title)
         root.addWidget(QLabel("Host institution: Andhra Polytechnic, Kakinada"))
 
@@ -66,7 +67,7 @@ class QtRoomAllocationDialog(QDialog):
         inventory_form.addRow("Total participant capacity", self.capacity)
         inventory_form.addRow("Room type", self.room_type)
         root.addLayout(inventory_form)
-        inventory_actions = QHBoxLayout()
+        inventory_actions = WrapRow()
         add_room = QPushButton("Add Room")
         add_room.clicked.connect(self.add_room)
         inventory_actions.addWidget(add_room)
@@ -82,9 +83,9 @@ class QtRoomAllocationDialog(QDialog):
         self.room_table.setHorizontalHeaderLabels(self.ROOM_HEADERS)
         self._configure_table(self.room_table)
         self.room_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        root.addWidget(self.room_table, 2)
+        add_workspace_table(self, root, self.room_table, 2)
 
-        controls = QHBoxLayout()
+        controls = WrapRow()
         self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
@@ -102,7 +103,7 @@ class QtRoomAllocationDialog(QDialog):
         controls.addWidget(self.mode_filter, 2)
         root.addLayout(controls)
 
-        allocation_actions = QHBoxLayout()
+        allocation_actions = WrapRow()
         allocate = QPushButton("Allocate Automatically")
         allocate.setObjectName("primaryButton")
         allocate.clicked.connect(self.allocate)
@@ -126,7 +127,7 @@ class QtRoomAllocationDialog(QDialog):
         self.allocation_table = QTableWidget(0, len(self.ALLOCATION_HEADERS))
         self.allocation_table.setHorizontalHeaderLabels(self.ALLOCATION_HEADERS)
         self._configure_table(self.allocation_table)
-        root.addWidget(self.allocation_table, 2)
+        add_workspace_table(self, root, self.allocation_table, 2)
 
     @staticmethod
     def _configure_table(table: QTableWidget) -> None:
@@ -362,6 +363,7 @@ class QtRoomAllocationDialog(QDialog):
             buttons.accepted.connect(dialog.accept)
             buttons.rejected.connect(dialog.reject)
             form.addRow(buttons)
+            fit_dialog(dialog)
             accepted = dialog.exec()
             room = rooms[picker.currentIndex()]
             choice, amount, notes = picker.currentText(), participants.value(), note.text()
@@ -419,6 +421,7 @@ class QtRoomAllocationDialog(QDialog):
     def open_overview(self) -> None:
         dialog = QtCollegeRoomOverviewDialog(self)
         dialog.setModal(False)
+        fit_dialog(dialog)
         dialog.show()
         if not hasattr(self, "_overview_dialogs"):
             self._overview_dialogs = []
@@ -440,9 +443,9 @@ class QtCollegeRoomOverviewDialog(QDialog):
         self.resize(1280, 760)
         layout = QVBoxLayout(self)
         title = QLabel("College-wise Room Allocation")
-        title.setObjectName("sectionTitle")
+        title.setObjectName("pageTitle")
         layout.addWidget(title)
-        toolbar = QHBoxLayout()
+        toolbar = WrapRow()
         self.level = Dropdown()
         self.level.addItem(meet_level())
         self.level.setEnabled(False)
@@ -460,7 +463,7 @@ class QtCollegeRoomOverviewDialog(QDialog):
         QtRoomAllocationDialog._configure_table(self.table)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.cellDoubleClicked.connect(self.show_college_people)
-        layout.addWidget(self.table, 1)
+        add_workspace_table(self, layout, self.table, 1)
         self.refresh()
 
     def refresh(self, *_args) -> None:
@@ -545,7 +548,7 @@ class QtCollegeRoomOverviewDialog(QDialog):
                               person["approval_status"] or "PENDING")
                     QtRoomAllocationDialog._append_row(roster, values, len(values) + roster.rowCount())
             root.addWidget(QLabel(f"Students: {len(students)} · Staff: {len(staff)}"))
-            root.addWidget(roster, 2)
+            add_workspace_table(detail, root, roster, 2)
             root.addWidget(QLabel(f"{level.title()} room assignments"))
             room_table = QTableWidget(0, 6)
             room_table.setHorizontalHeaderLabels(("Room", "Type", "Allocated People", "Capacity", "Stay Days", "Notes"))
@@ -557,8 +560,8 @@ class QtCollegeRoomOverviewDialog(QDialog):
                      room["capacity"], room["stay_days"], room["notes"] or ""),
                     room_table.rowCount() + 1,
                 )
-            root.addWidget(room_table, 1)
-            detail.show()
+            add_workspace_table(detail, root, room_table, 1)
+            fit_dialog(detail)
             detail.exec()
         except Exception as exc:
             QMessageBox.critical(self, "College details failed", str(exc))

@@ -3,6 +3,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import fit_dialog
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
@@ -90,6 +91,7 @@ def confirm_entries(parent, files, level):
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
+    fit_dialog(dialog)
     return dialog.exec() == QDialog.DialogCode.Accepted
 
 
@@ -117,6 +119,7 @@ def import_options(parent, kind):
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
+    fit_dialog(dialog)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return gender.currentText(), meet_level()

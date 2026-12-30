@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ipsgm.ui.qt_responsive import WrapRow, context_banner
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
@@ -28,9 +29,7 @@ class QtDatabaseBackupDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(8)
-        title = QLabel("Database Backup & Restore")
-        title.setObjectName("sectionTitle")
-        root.addWidget(title)
+        self.status = context_banner(self, root, "Backup and restore", "Active database  ·  " + Path(get_database_path()).name)
         subtitle = QLabel("Backups are verified before saving. Restoring keeps a safety copy first.")
         subtitle.setObjectName("muted")
         root.addWidget(subtitle)
@@ -46,7 +45,7 @@ class QtDatabaseBackupDialog(QDialog):
         path_row.addWidget(self.database_path_label, 1)
         root.addLayout(path_row)
 
-        backup_row = QHBoxLayout()
+        backup_row = WrapRow()
         backup_row.addWidget(QLabel("Save a verified .sqlite3 / .db copy."))
         backup_row.addStretch(1)
         create = QPushButton("Create Backup…")
@@ -55,7 +54,7 @@ class QtDatabaseBackupDialog(QDialog):
         backup_row.addWidget(create)
         root.addLayout(backup_row)
 
-        restore_row = QHBoxLayout()
+        restore_row = WrapRow()
         restore_row.addWidget(QLabel("Replace active DB from a backup file."))
         restore_row.addStretch(1)
         restore = QPushButton("Restore from file")
@@ -81,11 +80,13 @@ class QtDatabaseBackupDialog(QDialog):
             return
         try:
             result = self.service.create_backup(destination)
+            self.status("Verified backup  ·  " + Path(destination).name)
             QMessageBox.information(
                 self, "Backup created",
                 f"Verified database backup saved successfully:\n{result}",
             )
         except Exception as exc:
+            self.status("Backup failed")
             QMessageBox.critical(self, "Backup failed", str(exc))
 
     def restore_backup(self) -> None:
@@ -115,6 +116,7 @@ class QtDatabaseBackupDialog(QDialog):
             )
             self.accept()
         except Exception as exc:
+            self.status("Restore failed")
             QMessageBox.critical(
                 self, "Restore failed",
                 f"The database restore did not complete. The backup service attempted "

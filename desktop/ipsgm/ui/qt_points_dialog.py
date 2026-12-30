@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -50,14 +51,14 @@ class QtPointsEntryDialog(QDialog):
     def _build(self) -> None:
         root = QVBoxLayout(self)
         title = QLabel("Points Entry")
-        title.setObjectName("sectionTitle")
+        title.setObjectName("pageTitle")
         root.addWidget(title)
         root.addWidget(QLabel(
             "Select an event, choose the participant or college team, then record the official finishing position. "
             "Points are calculated by the existing IPSGM scoring rules."
         ))
 
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.level = Dropdown()
         self.level.addItem(meet_level())
         self.level.setEnabled(False)
@@ -95,9 +96,9 @@ class QtPointsEntryDialog(QDialog):
         self.participant_table.setHorizontalHeaderLabels(self.PARTICIPANT_HEADERS)
         self._configure_table(self.participant_table)
         self.participant_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        root.addWidget(self.participant_table, 3)
+        add_workspace_table(self, root, self.participant_table, 3)
 
-        actions = QHBoxLayout()
+        actions = WrapRow()
         self.position = Dropdown()
         self.position.addItems(["1st", "2nd", "3rd", "Tie"])
         actions.addWidget(QLabel("Finishing position"))
@@ -124,7 +125,7 @@ class QtPointsEntryDialog(QDialog):
         self.results_table.setHorizontalHeaderLabels(self.RESULT_HEADERS)
         self._configure_table(self.results_table)
         self.results_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        root.addWidget(self.results_table, 2)
+        add_workspace_table(self, root, self.results_table, 2)
 
     @staticmethod
     def _configure_table(table: QTableWidget) -> None:
@@ -353,6 +354,7 @@ class QtPointsEntryDialog(QDialog):
     def open_winnings(self) -> None:
         dialog = QtWinningsDialog(self)
         dialog.setModal(False)
+        fit_dialog(dialog)
         dialog.show()
         self._winnings_dialog = dialog
 
@@ -469,9 +471,9 @@ class QtWinningsDialog(QDialog):
     def _build(self) -> None:
         root = QVBoxLayout(self)
         title = QLabel("Winnings · Live Results")
-        title.setObjectName("sectionTitle")
+        title.setObjectName("pageTitle")
         root.addWidget(title)
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.level = Dropdown()
         self.level.addItem(meet_level())
         self.level.setEnabled(False)
@@ -495,7 +497,7 @@ class QtWinningsDialog(QDialog):
         self.table.setHorizontalHeaderLabels(self.HEADERS)
         QtPointsEntryDialog._configure_table(self.table)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        root.addWidget(self.table, 1)
+        add_workspace_table(self, root, self.table, 1)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
         root.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)

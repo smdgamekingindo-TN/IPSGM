@@ -1,5 +1,6 @@
 """Search and reprint persisted fee receipts."""
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_window
 from PySide6.QtCore import Qt, QItemSelectionModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
@@ -20,13 +21,18 @@ class ReceiptHistory(QDialog):
         self.setWindowTitle("Fee receipts · IPSGM")
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Payment Receipt"))
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
+        title = QLabel("Payment Receipt")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        layout.addWidget(QLabel("Choose a college and the participants to include."))
         self.college = Dropdown()
         self.college.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.college.setMinimumContentsLength(35)
         self.college.currentIndexChanged.connect(lambda: self.filter_rows(self.search.text()))
         layout.addWidget(self.college)
-        options = QHBoxLayout()
+        options = WrapRow()
         self.level = Dropdown()
         self.level.addItem(meet_level())
         self.level.setEnabled(False)
@@ -43,8 +49,9 @@ class ReceiptHistory(QDialog):
         hint.setVisible(False)
         self.kind.currentTextChanged.connect(lambda kind: hint.setVisible(kind == "Separate"))
         layout.addWidget(hint)
-        buttons = QHBoxLayout()
+        buttons = WrapRow()
         single = QPushButton("Save one PDF")
+        single.setObjectName("primaryButton")
         single.clicked.connect(lambda: self.export_colleges(self.college.currentData()))
         buttons.addWidget(single)
         separate = QPushButton("Save separate PDFs")
@@ -59,7 +66,7 @@ class ReceiptHistory(QDialog):
         layout.addWidget(self.panel)
         self.panel.hide()
         details.toggled.connect(self.toggle_details)
-        bar = QHBoxLayout()
+        bar = WrapRow()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search receipt number, college, PIN, name or status…")
         self.search.setClearButtonEnabled(True)
@@ -84,14 +91,17 @@ class ReceiptHistory(QDialog):
         self.table.itemSelectionChanged.connect(
             lambda: self.save.setEnabled(bool(self.table.selectedItems()))
         )
-        panel_layout.addWidget(self.table)
+        add_workspace_table(self, panel_layout, self.table, 1)
+        layout.addStretch(1)
+        layout.setStretch(layout.indexOf(self.panel), 100)
 
     def toggle_details(self, visible):
         self.panel.setVisible(visible)
         if visible:
             self.resize(1050, 560)
         else:
-            self.adjustSize()
+            self.resize(490, 300)
+        fit_window(self)
 
     def reload(self, numbers=(), college_id=None):
         self.search.clear()
@@ -129,10 +139,13 @@ class ReceiptHistory(QDialog):
                     self.table.selectionModel().select(
                         self.table.model().index(index, 0), flags.Select | flags.Rows
                     )
+            if hasattr(self.table, "quick_view"):
+                self.table.quick_view.sync_rows()
             self.table.resizeColumnsToContents()
             self.table.scrollToTop()
             if self.panel.isHidden():
-                self.adjustSize()
+                self.resize(490, 300)
+            fit_window(self)
         except Exception as exc:
             QMessageBox.critical(self, "Receipt history unavailable", str(exc))
 
@@ -145,6 +158,9 @@ class ReceiptHistory(QDialog):
                         for col in range(self.table.columnCount()))
             key = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
             self.table.setRowHidden(row, not match or college_id not in (None, key))
+
+        if hasattr(self.table, "quick_view"):
+            self.table.quick_view.sync_rows()
 
     def options(self):
         return dict(level=self.level.currentText(), kind=self.kind.currentText(),

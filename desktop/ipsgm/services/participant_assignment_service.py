@@ -241,7 +241,7 @@ class ParticipantAssignmentService:
         }
 
     def allocate_chest_numbers(self, student_ids: list[int], *, level: str | None = None) -> list[dict[str, Any]]:
-        """Assign one competition-wide random integer to each selected student."""
+        """Skip pending students in mixed batches. Return only confirmed numbers."""
         ids = list(dict.fromkeys(int(value) for value in student_ids))
         if not ids:
             return []
@@ -251,18 +251,25 @@ class ParticipantAssignmentService:
             total = len(participants)
             by_id = {int(row["id"]): row for row in participants}
             selected = []
+            eligible = []
             for sid in ids:
                 row = by_id.get(sid)
                 if row is None:
                     raise ValueError(f"Student {sid} has no active athletics participation.")
-                if str(row["approval_status"] or "PENDING").strip().upper() != "APPROVED":
+                status = str(row["approval_status"] or "PENDING").strip().upper()
+                if status == "PENDING":
+                    continue
+                if status != "APPROVED":
                     raise ValueError(f"Student {sid} must be approved before chest-number allocation.")
+                eligible.append(sid)
                 if row["chest_number"] is None:
                     if not row["fully_paid"]:
                         raise ValueError(f"Student {sid} must have a fully paid {level or 'Regional or State'} participation fee.")
                     selected.append(sid)
+            if not eligible:
+                raise ValueError("Students must be approved before chest-number allocation.")
             if not selected:
-                result = [{"student_id": sid, "chest_number": int(by_id[sid]["chest_number"])} for sid in ids]
+                result = [{"student_id": sid, "chest_number": int(by_id[sid]["chest_number"])} for sid in eligible]
                 self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
                 return result
             # The unique index covers inactive students and withdrawn athletes too.
@@ -280,7 +287,7 @@ class ParticipantAssignmentService:
                     raise ValueError(f"Chest number allocation conflict for student {sid}.")
             issued = dict(zip(selected, chosen))
             result = [{"student_id": sid, "chest_number": issued.get(sid, by_id[sid]["chest_number"])}
-                      for sid in ids]
+                      for sid in eligible]
             self.connection.execute("RELEASE SAVEPOINT allocate_global_chest_numbers")
             return result
         except Exception:

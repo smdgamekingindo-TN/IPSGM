@@ -42,6 +42,24 @@ python main.py
 
 Run these commands from the `desktop/` directory.
 
+## Qt Quick dashboard preview
+
+Run `python qt_main.py --qml` from `desktop/` to try the animated dashboard.
+The preview uses your normal SQLite database and settings. Edits persist.
+Use `IPSGM_DATA_DIR` to point to a separate directory for testing.
+Launch without `--qml` to return to the Widgets dashboard.
+
+Students and Staff use Qt Quick tables with sliding registration forms. Click
+a row to edit, Ctrl-click to toggle individual rows, or Shift-click a range.
+The form button hides the editor without clearing a draft. Double-click a
+student to check eligibility. Returning to Dashboard preserves the form.
+Changing levels asks before closing workspaces, including hidden drafts.
+Other workspaces use the existing Qt Widgets screens. Select a college to edit
+it or double-click to open its roster. Ctrl+F searches the directory, Ctrl+N
+adds a college, F5 refreshes and F1 opens the guide. On narrow screens,
+hover over a college for its coordinator and phone. Settings controls the
+theme, meet level and animations.
+
 ## Tests
 ```bash
 python -m unittest discover -s tests -v

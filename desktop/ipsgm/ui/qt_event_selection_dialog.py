@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -34,13 +35,13 @@ class QtEventSelectionDialog(QDialog):
     def _build(self) -> None:
         root = QVBoxLayout(self)
         title = QLabel("Event Selection")
-        title.setObjectName("sectionTitle")
+        title.setObjectName("pageTitle")
         root.addWidget(title)
         root.addWidget(QLabel(
             "Select a college, participant type (Students or Staff), and event to view matching participants."
         ))
 
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.college = Dropdown()
         self.participant_type = Dropdown()
         self.participant_type.addItems(["Students", "Staff"])
@@ -85,7 +86,7 @@ class QtEventSelectionDialog(QDialog):
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        root.addWidget(self.table, 1)
+        add_workspace_table(self, root, self.table, 1)
 
         self.college.currentIndexChanged.connect(self.refresh_participants)
         self.participant_type.currentIndexChanged.connect(self._on_participant_type_changed)
@@ -148,6 +149,8 @@ class QtEventSelectionDialog(QDialog):
             else self.HEADERS
         )
         self.table.setColumnHidden(0, not is_sports)
+        if hasattr(self.table, "quick_view"):
+            self.table.quick_view.sync_columns()
 
         event_id = self.event.currentData()
         if self.event.count() <= 1:

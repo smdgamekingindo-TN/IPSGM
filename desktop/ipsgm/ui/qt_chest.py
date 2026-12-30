@@ -3,6 +3,7 @@ from collections import Counter
 
 from openpyxl import Workbook
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow
 from PySide6.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, QModelIndex, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -84,7 +85,7 @@ class ChestNumberAllocatorDialog(QDialog):
         self.records = []
         root = QVBoxLayout(self)
         root.setSpacing(12)
-        bar = QHBoxLayout()
+        bar = WrapRow()
         title = QLabel("Chest numbers")
         title.setObjectName("pageTitle")
         bar.addWidget(title, 1)
@@ -99,7 +100,7 @@ class ChestNumberAllocatorDialog(QDialog):
         self.hint.setObjectName("muted")
         self.hint.setWordWrap(True)
         root.addWidget(self.hint)
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search by PIN, name, college, event or chest number")
         self.search.setClearButtonEnabled(True)
@@ -113,7 +114,7 @@ class ChestNumberAllocatorDialog(QDialog):
         reset.clicked.connect(self.reset_filters)
         filters.addWidget(reset)
         root.addLayout(filters)
-        row = QHBoxLayout()
+        row = WrapRow()
         self.group = QButtonGroup(self)
         self.tabs = {}
         for state in ("All", *COLORS):
@@ -141,11 +142,11 @@ class ChestNumberAllocatorDialog(QDialog):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(0, 146)
         self.table.setColumnWidth(5, 164)
-        root.addWidget(self.table, 1)
+        add_workspace_table(self, root, self.table, 1)
         self.empty = QLabel()
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self.empty, 1)
-        actions = QHBoxLayout()
+        actions = WrapRow()
         self.status = QLabel()
         actions.addWidget(self.status, 1)
         self.select_ready = QPushButton("Select all")
@@ -219,7 +220,7 @@ class ChestNumberAllocatorDialog(QDialog):
         }.get(active, "Select ready students to assign one number each. Existing numbers stay unchanged."))
         self.empty.setText("No matches. Try another status or reset the filters." if self.records else
                            "No athletics entries yet. Assign an event in Students or match imported Event choices.")
-        self.table.setVisible(bool(visible))
+        getattr(self.table, "quick_view", self.table).setVisible(bool(visible))
         self.empty.setVisible(not visible)
         self.export.setEnabled(bool(visible))
         self.select_ready.setEnabled(any(r["state"] == READY for r in visible))
@@ -231,7 +232,9 @@ class ChestNumberAllocatorDialog(QDialog):
 
     def update_selection(self):
         count = len(self.selected_ready())
-        self.status.setText(f"{self.model.rowCount()} shown   ·   {count} ready selected")
+        skipped = len(self.table.selectionModel().selectedRows()) - count
+        suffix = f"   ·   {skipped} skipped" if skipped else ""
+        self.status.setText(f"{self.model.rowCount()} shown   ·   {count} ready selected{suffix}")
         self.allocate.setText(f"Allocate numbers ({count})" if count else "Allocate numbers")
         self.allocate.setEnabled(bool(count))
 
@@ -257,10 +260,12 @@ class ChestNumberAllocatorDialog(QDialog):
         try:
             with get_connection() as connection:
                 outcomes = ParticipantAssignmentService(connection).allocate_chest_numbers(student_ids, level=meet_level())
+            skipped = len(student_ids) - len(outcomes)
+            note = f"\n{skipped} skipped because approval is pending." if skipped else ""
             self.refresh_candidates()
             QMessageBox.information(
                 self, "Allocation complete",
-                f"Chest numbers allocated / confirmed for {len(outcomes)} student(s)."
+                f"Chest numbers allocated / confirmed for {len(outcomes)} student(s).{note}"
             )
         except Exception as exc:
             QMessageBox.critical(self, "Allocation failed", str(exc))

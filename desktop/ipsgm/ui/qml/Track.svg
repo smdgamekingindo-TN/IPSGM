@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="160" viewBox="0 0 750 160" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="lane"><stop stop-color="#5fbfff" stop-opacity="0"/><stop offset="1" stop-color="#50f6d0" stop-opacity=".82"/></linearGradient>
+    <linearGradient id="mark"><stop stop-color="#c3ecff" stop-opacity="0"/><stop offset="1" stop-color="#dcefff" stop-opacity=".74"/></linearGradient>
+  </defs>
+  <path fill="url(#lane)" d="M40 177 C410 177 300 34 750 34 L750 61 C365 61 445 204 40 204Z"/>
+  <g stroke="url(#mark)" stroke-width="2" fill="none">
+    <path d="M-80 142 C300 142 190 -20 750 -20"/>
+    <path d="M-20 159 C355 159 245 7 750 7"/>
+    <path d="M40 177 C410 177 300 34 750 34"/>
+    <path d="M40 204 C445 204 365 61 750 61"/>
+    <path d="M40 231 C480 231 430 88 750 88"/>
+    <path d="M40 258 C515 258 495 115 750 115"/>
+    <path d="M40 285 C550 285 560 142 750 142"/>
+  </g>
+  <path d="M590 -30L686 185" fill="none" stroke="white" stroke-opacity=".65" stroke-width="3"/>
+  <g font-family="sans-serif" font-size="17" font-weight="bold" font-style="italic" fill="white" opacity=".9">
+    <text x="583" y="33">1</text><text x="595" y="60">2</text><text x="607" y="87">3</text>
+    <text x="619" y="114">4</text><text x="631" y="141">5</text>
+  </g>
+</svg>

@@ -363,10 +363,18 @@ def main() -> None:
             if isinstance(dialog, (QtSettingsDialog, QtWinningsDialog)):
                 continue
             prepare_workspace(dialog)
-            dialog.resize(700, 480)
             dialog.show()
-            app.processEvents()
-            assert dialog.findChild(QScrollArea).widget().layout() is not None
+            for width, height in ((1024, 640), (640, 430), (700, 480)):
+                dialog.resize(width, height)
+                app.processEvents()
+                area = dialog.findChild(QScrollArea)
+                assert dialog.width() == width and dialog.height() == height
+                assert area.widget().layout() is not None
+                assert area.horizontalScrollBar().maximum() == 0, dialog.windowTitle()
+                bar = area.verticalScrollBar()
+                bar.setValue(bar.maximum())
+                assert area.widget().geometry().bottom() < area.viewport().height()
+                bar.setValue(0)
             dialog.hide()
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

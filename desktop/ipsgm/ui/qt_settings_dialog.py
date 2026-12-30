@@ -1,5 +1,6 @@
 """Settings dialog for the meet year and application appearance."""
 from __future__ import annotations
+from ipsgm.ui.qt_responsive import WrapRow, context_banner
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QVBoxLayout
 from ipsgm.ui.qt_dropdown import Dropdown
@@ -11,13 +12,13 @@ class QtSettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("IPSGM Settings")
-        self.resize(440, 260)
+        self.resize(490, 380)
         self.setMinimumWidth(400)
         settings = load_app_settings()
         layout = QVBoxLayout(self)
-        title = QLabel("Application Settings")
-        title.setObjectName("sectionTitle")
-        layout.addWidget(title)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+        self.preview = context_banner(self, layout, "Application settings", "")
         layout.addWidget(QLabel("The selected level applies across all windows."))
         form = QFormLayout()
         self.year = QSpinBox()
@@ -33,12 +34,21 @@ class QtSettingsDialog(QDialog):
         self.theme.addItem("Dark", "dark")
         self.theme.setCurrentIndex(max(0, self.theme.findData(settings["theme"])))
         form.addRow("Application theme", self.theme)
+
+        def preview():
+            year = self.year.value()
+            self.preview(f"IPSGM {year}–{year+1}   ·   {self.level.currentText()}   ·   {self.theme.currentText()} theme")
+
+        self.year.valueChanged.connect(preview)
+        self.level.currentTextChanged.connect(preview)
+        self.theme.currentTextChanged.connect(preview)
+        preview()
         self.animations = QCheckBox("Enable interface animations")
         self.animations.setChecked(settings["animations"])
         form.addRow(self.animations)
         layout.addLayout(form)
         layout.addStretch(1)
-        actions = QHBoxLayout()
+        actions = WrapRow()
         actions.addStretch(1)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -53,7 +63,7 @@ class QtSettingsDialog(QDialog):
         windows = []
         if self.level.currentText() != load_app_settings()["meet_level"] and self.parentWidget():
             windows = [w for w in self.parentWidget().findChildren(QDialog)
-                       if w is not self and w.isVisible() and w.isWindow()]
+                       if w is not self and w.isWindow() and (w.isVisible() or w.property("workspace"))]
             if windows and QMessageBox.question(
                 self, "Switch IPSGM level?",
                 "Switching levels closes other open windows. Unsaved edits will be lost. Continue?",
@@ -68,6 +78,7 @@ class QtSettingsDialog(QDialog):
             QMessageBox.warning(self, "Settings not saved", str(exc))
             return
         for window in reversed(windows):
+            window.setProperty("retired", True)
             window.close()
         self.settings_saved.emit(settings)
         self.accept()
@@ -108,7 +119,7 @@ class StaffEventSettings(QDialog):
         form.addRow("Players per college", self.players)
         form.addRow("Substitutes", self.substitutes)
         layout.addLayout(form)
-        actions = QHBoxLayout()
+        actions = WrapRow()
         actions.addStretch()
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)

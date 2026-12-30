@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 
 from ipsgm.app_settings import meet_level
+from ipsgm.ui.qt_responsive import WrapRow
 from PySide6.QtWidgets import (
     QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
@@ -43,7 +44,7 @@ class QtPaymentManagementDialog(QDialog):
             "remaining amounts."
         ))
 
-        filters = QHBoxLayout()
+        filters = WrapRow()
         self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
         self.level = Dropdown()

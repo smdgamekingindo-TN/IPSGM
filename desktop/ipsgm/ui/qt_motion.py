@@ -1,7 +1,7 @@
 """Small, non-blocking transitions for the Qt workspace."""
-from PySide6.QtCore import QEasingCurve, QPointF, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QPointF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea, QWidget
 
 
 def motion_enabled():
@@ -86,3 +86,97 @@ class MeetBanner(QWidget):
                     if 0 < progress < 1:
                         p.setPen(QPen(QColor("#8EF4E9"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                         p.drawLine(path.pointAtPercent(max(0, progress-.04)), path.pointAtPercent(progress))
+
+
+class SlidingEditor(QWidget):
+    """Reveal a registration form without rebuilding fields or losing focus."""
+    def __init__(self, panel, toolbar, title):
+        super().__init__()
+        from PySide6.QtWidgets import QVBoxLayout, QSizePolicy
+        self.panel = panel
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(panel)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.toggle = QPushButton(title)
+        self.toggle.setObjectName("statusFilter")
+        self.toggle.setCheckable(True)
+        self.toggle.setAutoDefault(False)
+        toolbar.addWidget(self.toggle)
+        self.motion = QVariantAnimation(self)
+        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.motion.setDuration(220)
+        self.motion.valueChanged.connect(self.setFixedHeight)
+        self.motion.finished.connect(self.finish)
+        self.toggle.toggled.connect(self.slide)
+        self.setFixedHeight(0)
+        self.panel.hide()
+
+    def expanded_height(self):
+        return max(self.panel.sizeHint().height(), self.panel.heightForWidth(self.width()))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if (event.oldSize().width() != self.width() and self.toggle.isChecked()
+                and self.motion.state() == QVariantAnimation.State.Stopped):
+            self.setFixedHeight(self.expanded_height())
+
+    def slide(self, opened):
+        self.motion.stop()
+        self.panel.show()
+        self.panel.setEnabled(opened)
+        target = self.expanded_height() if opened else 0
+        if not motion_enabled() or not self.isVisible():
+            self.finish()
+            return
+        self.motion.setStartValue(self.height())
+        self.motion.setEndValue(target)
+        self.motion.start()
+
+    def finish(self):
+        opened = self.toggle.isChecked()
+        self.panel.setVisible(opened)
+        self.setFixedHeight(self.expanded_height() if opened else 0)
+
+        if opened and self.isVisible():
+            # Let the form's new height propagate to the scroll range first.
+            QTimer.singleShot(0, self, self.ensure_visible)
+
+    def ensure_visible(self):
+        area = self.parentWidget()
+        while area and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area and self.isVisible() and self.toggle.isChecked():
+            area.ensureWidgetVisible(self, 0, 6)
+
+    def reveal(self):
+        self.toggle.setChecked(True)
+
+
+class WorkspaceAccent(QWidget):
+    """A short entrance accent that leaves the workspace interactive."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setFixedHeight(3)
+        self.motion = QVariantAnimation(self)
+        self.motion.setStartValue(0.0)
+        self.motion.setEndValue(1.0)
+        self.motion.setDuration(360)
+        self.motion.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.motion.valueChanged.connect(lambda _: self.update())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.motion.stop()
+        if motion_enabled():
+            self.motion.start()
+        else:
+            self.motion.setCurrentTime(self.motion.duration())
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        gradient = QLinearGradient(0, 0, self.width(), 0)
+        gradient.setColorAt(0, QColor("#265ee0"))
+        gradient.setColorAt(1, QColor("#34cdaa"))
+        painter.fillRect(0, 0, int(self.width()*self.motion.currentValue()), self.height(), gradient)
+        painter.end()

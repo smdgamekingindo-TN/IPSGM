@@ -172,6 +172,11 @@ class ParticipantAssignmentServiceTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "must be approved"):
             self.assignments.allocate_chest_numbers([pending_student])
+        self.assignments.assign(student_id=self.student_id, event_id=event_id, competition_level="Regional")
+        results = self.assignments.allocate_chest_numbers([pending_student, self.student_id])
+        self.assertEqual([r["student_id"] for r in results], [self.student_id])
+        self.assertGreater(results[0]["chest_number"], 0)
+        self.assertEqual(self.assignments.allocate_chest_numbers([self.student_id, pending_student]), results)
         self.assertIsNone(self.connection.execute(
             "SELECT chest_number FROM students WHERE id=?", (pending_student,)
         ).fetchone()["chest_number"])
