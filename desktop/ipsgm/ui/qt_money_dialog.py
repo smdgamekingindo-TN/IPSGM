@@ -25,6 +25,9 @@ class QtMoneyCalculatorDialog(QDialog):
 
     HEADERS = ("PIN / Staff ID", "Name", "College", "Sports", "Games", "Due (₹)", "Paid (₹)", "Balance (₹)", "Status")
 
+    def refresh_data(self):
+        self.calculate()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Fee calculator · IPSGM")

@@ -7,7 +7,7 @@ from ipsgm.ui.qt_responsive import fit_dialog
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
-    QMenu, QMessageBox, QPushButton,
+    QHBoxLayout, QMessageBox, QPushButton,
 )
 
 from ipsgm.database.connection import get_connection
@@ -16,17 +16,40 @@ from ipsgm.services.meet_excel import review_student_rows, read_workbook, import
 from ipsgm.ui.qt_dropdown import Dropdown
 
 
+def choose_student_format(parent):
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Import Students")
+    dialog.resize(350, 160)
+    layout = QHBoxLayout(dialog)
+    layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    layout.setSpacing(18)
+    formats = {"K": "Athletics and Games forms", "A": "One row per event"}
+    for index, (code, hint) in enumerate(formats.items(), 1):
+        button = QPushButton(code)
+        button.setAccessibleName(f"{code} · {hint}")
+        button.setToolTip(hint)
+        button.setFixedSize(106, 60)
+        button.setStyleSheet("""
+            QPushButton { background: #1764d8; color: white; font-size: 22px;
+                          font-weight: bold; border: none; border-radius: 12px; }
+            QPushButton:hover, QPushButton:focus { background: #0d50bd; border: 2px solid #80baff; }
+            QPushButton:pressed { background: #093986; }
+        """)
+        button.clicked.connect(lambda checked=False, choice=index: dialog.done(choice))
+        layout.addWidget(button)
+    result = dialog.exec()
+    dialog.deleteLater()
+    if result:
+        import_excel(parent, "Students", list(formats)[result - 1])
+
+
 def add_excel_actions(parent, layout, kind):
     for verb, handler in (("Import", import_excel), ("Export", export_excel)):
         button = QPushButton(f"{verb} {kind}")
         if verb == "Import":
             button.setObjectName("primaryButton")
         if kind == "Students" and verb == "Import":
-            menu = QMenu(button)
-            for code, label in (("K", "One row per event"), ("A", "Athletics and Games forms")):
-                menu.addAction(f"{code} · {label}").triggered.connect(
-                    lambda checked=False, fmt=code: import_excel(parent, kind, fmt))
-            button.setMenu(menu)
+            button.clicked.connect(lambda: choose_student_format(parent))
         else:
             button.clicked.connect(lambda checked=False, fn=handler: fn(parent, kind))
         if verb == "Export":
@@ -217,7 +240,7 @@ def import_excel(parent, kind, student_format=None):
         return
     title = f"Import {kind}"
     if student_format:
-        title += " · A — Select Athletics, Games or both" if student_format == "A" else " · K — One row per event"
+        title += " · K — Select Athletics, Games or both" if student_format == "K" else " · A — One row per event"
     paths, _ = QFileDialog.getOpenFileNames(parent, title, "", "Excel workbooks (*.xlsx *.xlsm)")
     if not paths:
         return

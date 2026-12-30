@@ -106,7 +106,9 @@ class QtDatabaseBackupDialog(QDialog):
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
+            from ipsgm.database.connection import notify_data_change
             safety_copy = self.service.restore_backup(source)
+            notify_data_change()
             QMessageBox.information(
                 self, "Database restored",
                 "The selected backup was restored and migrated successfully.\n\n"

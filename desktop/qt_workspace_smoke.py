@@ -33,6 +33,10 @@ def main() -> None:
         from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 
         app = QApplication([])
+        from ipsgm.ui.qt_refresh import install_refresh
+        from PySide6.QtCore import QTimer
+        from PySide6.QtTest import QTest
+        install_refresh(app)
         from PySide6.QtWidgets import QMessageBox
         from ipsgm.services.college_service import CollegeService
         from ipsgm.ui.qt_directory import CollegeEditor
@@ -50,7 +54,7 @@ def main() -> None:
         guide.choose(dashboard.open_student_management)
         assert guide.action == dashboard.open_student_management
         key = service.create_college(dict(college_code="C1", name="Example", student_strength=0))
-        dashboard.refresh_dashboard()
+        QTest.qWait(400)
         assert dashboard.thread_pool.waitForDone(10000)
         app.processEvents()
         assert dashboard.model.rowCount() == 1, errors
@@ -111,6 +115,26 @@ def main() -> None:
         students.pin.setText("pin 1")
         assert "PIN already registered" in students.entry_info.text()
         students.pin.setText("new0")
+        with get_connection() as connection:
+            connection.execute("UPDATE students SET participant_name='Renamed' WHERE pin_number='PIN2'")
+        QTest.qWait(400)
+        assert students.pin.text() == "new0"
+        assert any(students.table.item(i, 1).text() == "Renamed" for i in range(3))
+        buttons = students.findChildren(QPushButton)
+        assert not any(b.text() == "Student template" for b in buttons)
+        launch = next(b for b in buttons if b.text() == "Import Students")
+        for code in ("K", "A"):
+            def choose():
+                dialog = app.activeModalWidget()
+                choices = {b.text(): b for b in dialog.findChildren(QPushButton)}
+                if set(choices) == {"K", "A"}:
+                    choices[code].click()
+                else:
+                    dialog.reject()
+            with patch("ipsgm.ui.qt_excel.import_excel") as importer:
+                QTimer.singleShot(0, choose)
+                launch.click()
+                importer.assert_called_once_with(students, "Students", code)
         students.mobile.setText("0123456789")
         students.dob.setText("31/02/2007")
         assert "Invalid date" in students.entry_info.text()
@@ -252,7 +276,7 @@ def main() -> None:
         event_selection.college.setCurrentIndex(event_selection.college.findData(key))
         event_selection.participant_type.setCurrentText("Students")
         event_selection.event_type.setCurrentText("Sports")
-        event_selection.event.setCurrentIndex(event_selection.event.findData(event_id))
+        event_selection.event_combo.setCurrentIndex(event_selection.event_combo.findData(event_id))
         assert event_selection.table.rowCount() == 3, errors
         assert not event_selection.table.isColumnHidden(0)
         assert event_selection.table.columnCount() == 4
@@ -290,12 +314,12 @@ def main() -> None:
         assert event_selection.event_type_wrap.isHidden()
         assert event_selection.table.isColumnHidden(0)
         assert event_selection.table.horizontalHeaderItem(1).text() == "CFMS ID"
-        event_selection.event.setCurrentText("All")
+        event_selection.event_combo.setCurrentText("All")
         assert event_selection.table.rowCount() == 1, errors
         assert event_selection.table.item(0, 1).text() == "CFMS123"
         event_selection.participant_type.setCurrentText("Students")
         event_selection.event_type.setCurrentText("Sports")
-        event_selection.event.setCurrentText("All")
+        event_selection.event_combo.setCurrentText("All")
         assert event_selection.table.rowCount() == 4, errors
         event_selection.close()
         # Room allocation provisions the configured host college through the existing service.

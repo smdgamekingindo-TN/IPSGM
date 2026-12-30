@@ -28,6 +28,9 @@ class QtRoomAllocationDialog(QDialog):
     ROOM_HEADERS = ("Room", "Host College", "Room Type", "Capacity", "Allocated", "Allocation Records")
     ALLOCATION_HEADERS = ("Room", "Type", "Host College", "Participant College", "Level", "Allocated", "Capacity")
 
+    def refresh_data(self):
+        self.refresh()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Room Allocation · IPSGM")
@@ -436,6 +439,9 @@ class QtCollegeRoomOverviewDialog(QDialog):
     """College-level occupancy summary with combined student/staff drill-down."""
 
     HEADERS = ("Code", "College", "Students", "Staff", "Total People", "Allocated", "Not Allocated", "Assigned Rooms")
+
+    def refresh_data(self):
+        self.refresh()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)

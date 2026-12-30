@@ -11,13 +11,15 @@ from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService, _date_of_birth
 
 
-def student_age_check(value: Any, *, today: date | None = None) -> tuple[int | None, str]:
+def student_age_check(value: Any, *, optional: bool = False, today: date | None = None) -> tuple[int | None, str]:
     """Return completed years and any age-related approval blocker."""
     try:
         dob = _date_of_birth(value)
     except ValueError as exc:
         return None, str(exc)
     if dob is None:
+        if optional:
+            return None, ""
         return None, "Date of birth is required before this student can be approved."
     today = today or date.today()
     if dob > today:
@@ -378,7 +380,7 @@ class StudentService:
         student = self.students.get(int(student_id))
         if student is None or not student["is_active"]:
             raise ValueError("Active student record not found.")
-        _, issue = student_age_check(student["date_of_birth"])
+        _, issue = student_age_check(student["date_of_birth"], optional=student["dob_optional"])
         if issue:
             raise ValueError(issue)
 

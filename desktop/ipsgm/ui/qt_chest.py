@@ -77,6 +77,9 @@ class RosterModel(QAbstractTableModel):
 
 
 class ChestNumberAllocatorDialog(QDialog):
+    def refresh_data(self):
+        self.refresh_candidates()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Chest numbers · IPSGM")

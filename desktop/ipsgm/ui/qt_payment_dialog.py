@@ -19,6 +19,9 @@ from ipsgm.ui.qt_dropdown import Dropdown
 class QtPaymentManagementDialog(QDialog):
     """Collect college fees using automatically fetched balances."""
 
+    def refresh_data(self):
+        self.refresh_summary()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Fee Collection & Receipts · IPSGM")

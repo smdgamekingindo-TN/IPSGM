@@ -10,16 +10,37 @@ from ipsgm.services.meet_excel import import_workbooks, read_workbook, write_wor
 
 
 class MeetExcelTests(unittest.TestCase):
+    def test_k_only_skips_missing_dob(self):
+        from ipsgm.services.student_service import StudentService
+        path, _ = self.form("Students", ["Kabaddi"], ["D"])
+        rows = read_workbook(path, "Students", student_format="K")
+        import_workbooks(self.db, "Students", [(path, rows)])
+        student = self.db.execute("SELECT * FROM students").fetchone()
+        self.assertIsNone(student["date_of_birth"])
+        service = StudentService(self.db)
+        self.assertTrue(service.approve_student(student["id"]))
+        self.db.execute("UPDATE students SET dob_optional=0")
+        import_workbooks(self.db, "Students", [(path, rows)])
+        self.assertEqual(self.db.execute("SELECT dob_optional FROM students").fetchone()[0], 1)
+        self.db.execute("UPDATE students SET date_of_birth='1990-01-01'")
+        with self.assertRaisesRegex(ValueError, "21 or below"):
+            service.approve_student(student["id"])
+        entries = self.entry_sheet([["010 - Example", "Chess", "26010-EC-004", "Ravi"]])
+        import_workbooks(self.db, "Students", [entries])
+        sid = self.db.execute("SELECT id FROM students WHERE participant_name='Ravi'").fetchone()[0]
+        with self.assertRaisesRegex(ValueError, "Date of birth is required"):
+            service.approve_student(sid)
+
     def test_student_format_choice(self):
         path, sheets = self.entry_sheet([["010 - Andhra Polytechnic", "Chess", "24010-EC-061", "Ravi"]])
-        self.assertEqual(read_workbook(path, "Students", student_format="K"), sheets)
-        with self.assertRaisesRegex(ValueError, "Choose K"):
-            read_workbook(path, "Students", student_format="A")
+        self.assertEqual(read_workbook(path, "Students", student_format="A"), sheets)
+        with self.assertRaisesRegex(ValueError, "Choose A"):
+            read_workbook(path, "Students", student_format="K")
         detailed, _ = self.form("Students", ["Kabaddi"], ["D"])
-        with self.assertRaisesRegex(ValueError, "choose A"):
-            read_workbook(detailed, "Students", student_format="K")
+        with self.assertRaisesRegex(ValueError, "choose K"):
+            read_workbook(detailed, "Students", student_format="A")
 
-    def test_a_forms_merge_same_student(self):
+    def test_k_forms_merge_same_student(self):
         files = []
         for title, headers, marks in (
             ("ATHELETICS", ["100 Meters", "Tripple jump", "High Jump"], ["✓", "X", 0]),
@@ -39,7 +60,7 @@ class MeetExcelTests(unittest.TestCase):
             book.create_sheet()
             path = self.root / f"{title}.xlsx"
             book.save(path)
-            files.append((path, read_workbook(path, "Students", student_format="A")))
+            files.append((path, read_workbook(path, "Students", student_format="K")))
         self.assertEqual(files[0][1][0][1][0]["sports"], ["100 Meters", "Triple Jump"])
         self.assertEqual(files[1][1][0][1][0]["games"], ["Table Tennis Singles", "Table Tennis Doubles"])
         self.assertEqual(import_workbooks(self.db, "Students", files)[:4], (1, 1, 0, 0))

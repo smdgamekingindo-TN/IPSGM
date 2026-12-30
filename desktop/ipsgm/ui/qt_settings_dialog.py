@@ -105,16 +105,16 @@ class StaffEventSettings(QDialog):
         with get_connection() as connection:
             self.events = StaffService(connection).list_staff_event_settings()
         form = QFormLayout()
-        self.event = Dropdown()
+        self.event_combo = Dropdown()
         for row in self.events:
-            self.event.addItem(f'{row["event_name"]} · {row["gender_category"]}')
+            self.event_combo.addItem(f'{row["event_name"]} · {row["gender_category"]}')
         self.format = Dropdown()
         self.format.addItems(["Individual", "Team"])
         self.players = QSpinBox()
         self.players.setRange(1, 30)
         self.substitutes = QSpinBox()
         self.substitutes.setRange(0, 30)
-        form.addRow("Event", self.event)
+        form.addRow("Event", self.event_combo)
         form.addRow("Format", self.format)
         form.addRow("Players per college", self.players)
         form.addRow("Substitutes", self.substitutes)
@@ -131,7 +131,7 @@ class StaffEventSettings(QDialog):
         actions.addWidget(save)
         layout.addLayout(actions)
         self.format.currentIndexChanged.connect(self.update_format)
-        self.event.currentIndexChanged.connect(self.load_event)
+        self.event_combo.currentIndexChanged.connect(self.load_event)
         if self.events:
             self.load_event(0)
 
@@ -156,7 +156,7 @@ class StaffEventSettings(QDialog):
         try:
             with get_connection() as connection:
                 StaffService(connection).update_staff_event_settings(
-                    staff_event_id=self.events[self.event.currentIndex()]["id"],
+                    staff_event_id=self.events[self.event_combo.currentIndex()]["id"],
                     event_format=self.format.currentText(),
                     max_on_field=self.players.value(),
                     max_substitutes=self.substitutes.value(),

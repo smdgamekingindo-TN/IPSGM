@@ -16,6 +16,13 @@ from ipsgm.services.payment_service import PaymentService
 class ReceiptHistory(QDialog):
     TYPES = ("Students only", "Combined", "Staff only", "Separate")
 
+    def refresh_data(self):
+        query = self.search.text()
+        selected = {self.table.item(index.row(), 0).text()
+                    for index in self.table.selectionModel().selectedRows()}
+        self.reload(selected, college_id=self.college.currentData(), preserve_filter=True)
+        self.search.setText(query)
+
     def __init__(self, parent):
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Fee receipts · IPSGM")
@@ -103,7 +110,7 @@ class ReceiptHistory(QDialog):
             self.resize(490, 300)
         fit_window(self)
 
-    def reload(self, numbers=(), college_id=None):
+    def reload(self, numbers=(), college_id=None, *, preserve_filter=False):
         self.search.clear()
         self.table.setRowCount(0)
         try:
@@ -115,7 +122,7 @@ class ReceiptHistory(QDialog):
             colleges = {row["college_id"]: f'{row["college_code"]} · {row["college_name"]}' for row in rows}
             for key, name in colleges.items():
                 self.college.addItem(name, key)
-            if numbers:
+            if numbers and not preserve_filter:
                 paid_ids = {row["college_id"] for row in rows if row["receipt_number"] in numbers}
                 college_id = next(iter(paid_ids)) if len(paid_ids) == 1 else None
             if college_id is not None and college_id not in colleges:

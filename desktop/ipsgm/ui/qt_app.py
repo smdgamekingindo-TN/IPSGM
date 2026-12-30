@@ -111,6 +111,9 @@ class _DashboardLoadWorker(QRunnable):
 class IPSGMQtApplication(QMainWindow):
     """Responsive Qt dashboard; operational screens are migrated incrementally."""
 
+    def refresh_data(self):
+        self.refresh_dashboard()
+
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("IPSGM Management")
@@ -622,7 +625,6 @@ class IPSGMQtApplication(QMainWindow):
             return
         dialog = dialog_type(self, *args)
         prepare_workspace(dialog)
-        dialog.finished.connect(self.refresh_dashboard)
         show_window(dialog)
 
 class _ParticipantLoadWorker(QRunnable):
@@ -715,6 +717,9 @@ class CollegeParticipantsDialog(QDialog):
         "PIN / CFMS ID", "Name", "Mobile", "Date of Birth",
         "Branch", "Year", "Assigned Room(s)", "Payment",
     )
+
+    def refresh_data(self):
+        self._load_participants()
 
     def __init__(self, parent: QWidget, college_id: int, college_label: str) -> None:
         super().__init__(parent)
@@ -864,6 +869,9 @@ class StaffManagementDialog(QDialog):
     """Qt staff management using StaffService and existing staff-event assignments."""
 
     HEADERS = ("Staff Name", "College", "Gender", "Games", "Approval")
+
+    def refresh_data(self):
+        self.refresh_staff()
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -1297,6 +1305,9 @@ class StudentManagementDialog(QDialog):
 
     HEADERS = ("PIN", "Participant", "College", "Mobile", "Date of birth", "Branch", "Year", "Sports", "Games", "Approval")
 
+    def refresh_data(self):
+        self.refresh_students()
+
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle("Student Management · IPSGM")
@@ -1359,6 +1370,7 @@ class StudentManagementDialog(QDialog):
         self.pin.textChanged.connect(self._preview_age)
         self.college.currentIndexChanged.connect(self._preview_age)
         self.dob.textChanged.connect(self._preview_age)
+        self._dob_optional = False
         self._saved_dob = ""
         entry_actions.addWidget(self.entry_info, 1)
         reset = QPushButton("Clear Form")
@@ -1503,7 +1515,7 @@ class StudentManagementDialog(QDialog):
                     return "NO EVENT"
                 return status
             if self.approval_filter.currentText() == "DOB issues":
-                rows = [r for r in rows if student_age_check(r["date_of_birth"])[1]]
+                rows = [r for r in rows if student_age_check(r["date_of_birth"], optional=r["dob_optional"])[1]]
             elif self.approval_filter.currentIndex():
                 target_status = "NO EVENT" if self.approval_filter.currentText() == "No Event" else self.approval_filter.currentText().upper()
                 rows = [row for row in rows if displayed_status(row) == target_status]
@@ -1564,6 +1576,7 @@ class StudentManagementDialog(QDialog):
             self.selected_student_id = student_id
             self.branch.setText(row["branch_department"] or "")
             self.year_of_study.setText(row["year_of_study"] or "")
+            self._dob_optional = bool(row["dob_optional"])
             self._saved_dob = row["date_of_birth"] or ""
             self.pin.setText(str(row["pin_number"]))
             if _column == 0:
@@ -1583,9 +1596,9 @@ class StudentManagementDialog(QDialog):
 
     def _preview_age(self, *_):
         value = self.dob.text().strip()
-        age, issue = student_age_check(value)
+        age, issue = student_age_check(value, optional=self._dob_optional)
         if not value:
-            text = "Enter date of birth to check age."
+            text = "DOB optional · Age not checked" if self._dob_optional else "Enter date of birth to check age."
         elif age is None:
             text = "Invalid date · DD/MM/YYYY" if "must use" in issue else issue
         else:
@@ -1616,7 +1629,7 @@ class StudentManagementDialog(QDialog):
                 "branch_department": self.branch.text().strip(),
                 "year_of_study": self.year_of_study.text().strip(),
             }
-            age, issue = student_age_check(payload["date_of_birth"])
+            age, issue = student_age_check(payload["date_of_birth"], optional=self._dob_optional)
             if payload["date_of_birth"] and age is None:
                 self.dob.setFocus()
                 raise ValueError(issue)
@@ -1659,6 +1672,7 @@ class StudentManagementDialog(QDialog):
 
     def clear_form(self) -> None:
         self.selected_student_id = None
+        self._dob_optional = False
         self._saved_dob = ""
         self.pin.setEnabled(True)
         self.college.setEnabled(True)
@@ -1683,7 +1697,7 @@ class StudentManagementDialog(QDialog):
             QMessageBox.warning(self, "Select students", "Select one or more students first.")
             return
         if self.selected_student_id in ids and self.dob.text().strip() != self._saved_dob:
-            _, issue = student_age_check(self.dob.text())
+            _, issue = student_age_check(self.dob.text(), optional=self._dob_optional)
             if issue:
                 QMessageBox.warning(self, "Check date of birth", issue)
                 self.dob.setFocus()
@@ -1761,7 +1775,7 @@ class StudentManagementDialog(QDialog):
         try:
             with get_connection() as connection:
                 saved = StudentRepository(connection).get(student_id)
-                age, issue = student_age_check(saved["date_of_birth"])
+                age, issue = student_age_check(saved["date_of_birth"], optional=saved["dob_optional"])
                 result = StudentService(connection).evaluate_eligibility(
                     student_id, self.level.currentText()
                 )
@@ -1771,7 +1785,8 @@ class StudentManagementDialog(QDialog):
                 status = "APPROVAL BLOCKED"
                 details.insert(0, issue)
             else:
-                details = [f"Age {age} · Within age limit"] + (details or result.get("passed", []))
+                age_note = "DOB not provided · Age not checked" if age is None else f"Age {age} · Within age limit"
+                details = [age_note] + (details or result.get("passed", []))
             QMessageBox.information(
                 self, f"{self.level.currentText()} eligibility · {status} (saved record)",
                 "\n".join(f"• {value}" for value in details),
@@ -1915,6 +1930,8 @@ class StudentManagementDialog(QDialog):
 
 def create_application() -> QApplication:
     app = QApplication.instance() or QApplication([])
+    from ipsgm.ui.qt_refresh import install_refresh
+    install_refresh(app)
     app.setApplicationName("IPSGM Management")
     app.setOrganizationName("IPSGM")
     apply_theme()

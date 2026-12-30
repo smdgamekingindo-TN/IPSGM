@@ -265,8 +265,8 @@ def read_sheet(sheet, kind, *, student_format=None):
     gender = "Female" if re.search(r"\b(girls|women)\b", title) else (
         "Male" if re.search(r"\b(boys|men)\b", title) else "")
     if kind == "Students" and {"studentpin", "studentfullname"} <= fields.keys():
-        if student_format == "A":
-            raise ValueError(f"{sheet.title}: this is a K sheet. Choose K for one row per event.")
+        if student_format == "K":
+            raise ValueError(f"{sheet.title}: this is an A sheet. Choose A for one row per event.")
         return list(entry_rows(sheet, rows, index, fields, "Male"))
     code = name = ""
     for line in meta:
@@ -276,10 +276,10 @@ def read_sheet(sheet, kind, *, student_format=None):
                 name, code = match[1].strip(" ,-"), match[2]
     detailed = bool(code) and "collegecode" not in fields
     if kind == "Students" and student_format:
-        if student_format == "K" and detailed:
-            raise ValueError(f"{sheet.title}: choose A for Athletics and Games forms.")
-        if student_format == "A" and (not detailed or not name):
-            raise ValueError(f"{sheet.title}: format A needs a heading like "
+        if student_format == "A" and detailed:
+            raise ValueError(f"{sheet.title}: choose K for Athletics and Games forms.")
+        if student_format == "K" and (not detailed or not name):
+            raise ValueError(f"{sheet.title}: format K needs a heading like "
                              "'NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic, 010'.")
     if kind == "Staff" and detailed and not gender and "gender" not in fields:
         raise ValueError(f"{sheet.title} needs Boys, Girls, Men or Women in the heading, or a Gender column.")
@@ -334,6 +334,7 @@ def read_sheet(sheet, kind, *, student_format=None):
                         mobile=student_mobile(get("mobile")), date_of_birth=get("dateofbirth") or None,
                         games=get("games"), sports=get("sports"))
             if detailed:
+                item["dob_optional"] = "dateofbirth" not in fields
                 if re.search(r"\bath+e?let", title):
                     item["sports"] = events[number]
                     item["games"] = []
@@ -353,7 +354,7 @@ def read_workbook(path, kind, *, student_format=None):
     finally:
         book.close()
     if not records:
-        if student_format == "A":
+        if student_format == "K":
             raise ValueError(f"{Path(path).name}: no students found. Fill in the participant name, "
                              "PIN and event marks on an Athletics or Games form.")
         expected = ENTRY_HEADERS if kind == "Students" else HEADERS[kind]
@@ -458,6 +459,15 @@ def import_workbooks(db, kind, files):
                     group = merge_entries(group)
                 report = students.import_records(college_id=cid, source_file=Path(path).name,
                                                  source_sheet=sheet, records=group)
+                if group[0].get("dob_optional"):
+                    # Also support reimporting a detailed form from before the
+                    # DOB policy was recorded. Never change conflicting identities.
+                    db.execute("UPDATE students SET dob_optional=1 WHERE source_import_batch=?",
+                               (report["batch_id"],))
+                    db.executemany(
+                        "UPDATE students SET dob_optional=1 WHERE id=? AND date_of_birth IS NULL AND dob_optional=0",
+                        [(d["student_id"],) for d in report["duplicates"] if d["reason"] == "already_registered"],
+                    )
                 if entry_form:
                     save_entry_details(db, cid, group)
                 added += report["inserted"]

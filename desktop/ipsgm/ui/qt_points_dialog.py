@@ -27,6 +27,9 @@ class QtPointsEntryDialog(QDialog):
     PARTICIPANT_HEADERS = ("Chest No.", "PIN / CFMS ID", "Participant / Team", "College", "Position", "Points")
     RESULT_HEADERS = ("Position", "Participant / Team", "College", "Event", "Points")
 
+    def refresh_data(self):
+        self.refresh_all()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Points Entry · IPSGM")
@@ -82,24 +85,24 @@ class QtPointsEntryDialog(QDialog):
         self.college.addItems(list(self.college_ids))
         self.participant_type = Dropdown()
         self.participant_type.addItems(["Students", "Staff"])
-        self.event = Dropdown()
+        self.event_combo = Dropdown()
         self.mode = Dropdown()
         self.mode.addItems(["Individual", "Team"])
         for label, widget in (
             ("Level", self.level), ("Category", self.category),
             ("College", self.college), ("Participant", self.participant_type),
-            ("Event", self.event), ("Scoring mode", self.mode),
+            ("Event", self.event_combo), ("Scoring mode", self.mode),
         ):
             column = QVBoxLayout()
             column.addWidget(QLabel(label))
             column.addWidget(widget)
-            filters.addLayout(column, 2 if widget in (self.college, self.event) else 1)
+            filters.addLayout(column, 2 if widget in (self.college, self.event_combo) else 1)
         root.addLayout(filters)
         self.level.currentIndexChanged.connect(self.refresh_all)
         self.category.currentIndexChanged.connect(self.on_category_changed)
         self.college.currentIndexChanged.connect(self.refresh_all)
         self.participant_type.currentIndexChanged.connect(self.on_participant_type_changed)
-        self.event.currentIndexChanged.connect(self.refresh_all)
+        self.event_combo.currentIndexChanged.connect(self.refresh_all)
         self.mode.currentIndexChanged.connect(self.refresh_all)
 
         root.addWidget(QLabel("Eligible event participants"))
@@ -173,18 +176,18 @@ class QtPointsEntryDialog(QDialog):
         elif self.category.currentText() == "Games":
             self.mode.setEnabled(True)
         options = self._event_options()
-        self.event.blockSignals(True)
-        self.event.clear()
+        self.event_combo.blockSignals(True)
+        self.event_combo.clear()
         for row in options:
             label = f'{row.get("event_name", "Event")} · {row.get("gender_category", "")}'
             if not is_staff:
                 label = row["event_name"]
-            self.event.addItem(label, (int(row["id"]), "STAFF" if is_staff else "STUDENT"))
-        self.event.blockSignals(False)
+            self.event_combo.addItem(label, (int(row["id"]), "STAFF" if is_staff else "STUDENT"))
+        self.event_combo.blockSignals(False)
         self.refresh_all()
 
     def _selected_event(self):
-        data = self.event.currentData()
+        data = self.event_combo.currentData()
         if not data:
             return None
         event_id, kind = data
@@ -487,6 +490,9 @@ class QtWinningsDialog(QDialog):
 
     HEADERS = ("Position", "Participant / Team Members", "College", "Event", "Points")
 
+    def refresh_data(self):
+        self.refresh_results()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Winnings · Live Results")
@@ -525,13 +531,13 @@ class QtWinningsDialog(QDialog):
         self.level.setEnabled(False)
         self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
-        self.event = Dropdown()
-        self.event.addItems(list(self.event_options))
-        for label, widget in (("Competition level", self.level), ("College", self.college), ("Event", self.event)):
+        self.event_combo = Dropdown()
+        self.event_combo.addItems(list(self.event_options))
+        for label, widget in (("Competition level", self.level), ("College", self.college), ("Event", self.event_combo)):
             column = QVBoxLayout()
             column.addWidget(QLabel(label))
             column.addWidget(widget)
-            filters.addLayout(column, 2 if widget is self.event or widget is self.college else 1)
+            filters.addLayout(column, 2 if widget is self.event_combo or widget is self.college else 1)
         export = QPushButton("Export Points Entry Excel")
         export.clicked.connect(self.export_winnings)
         filters.addWidget(export, alignment=Qt.AlignmentFlag.AlignBottom)
@@ -549,7 +555,7 @@ class QtWinningsDialog(QDialog):
         root.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
         self.level.currentIndexChanged.connect(self.refresh_results)
         self.college.currentIndexChanged.connect(self.refresh_results)
-        self.event.currentIndexChanged.connect(self.refresh_results)
+        self.event_combo.currentIndexChanged.connect(self.refresh_results)
 
     @staticmethod
     def _position(row: dict[str, Any]) -> str:
@@ -559,7 +565,7 @@ class QtWinningsDialog(QDialog):
 
     def _load_rows(self) -> list[dict[str, Any]]:
         college_id = self.college_ids.get(self.college.currentText())
-        selected = self.event_options.get(self.event.currentText())
+        selected = self.event_options.get(self.event_combo.currentText())
         with get_connection() as connection:
             service = EventPointsService(connection)
             if selected is None:
@@ -655,7 +661,7 @@ class QtWinningsDialog(QDialog):
             return
         if not path.casefold().endswith(".xlsx"):
             path += ".xlsx"
-        selected = self.event_options.get(self.event.currentText())
+        selected = self.event_options.get(self.event_combo.currentText())
         try:
             from ipsgm.services.points_workbook_export_service import PointsWorkbookExportService
 

@@ -153,6 +153,7 @@ def main():
             prepare_workspace(dialog)
             dialog.resize(800, 540)
             dialog.show()
+            app.data_refresh.flush()  # Apply pending host-college creation before seeding synthetic rows.
             table = getattr(dialog, field)
             table.setRowCount(2)
             for row in range(2):

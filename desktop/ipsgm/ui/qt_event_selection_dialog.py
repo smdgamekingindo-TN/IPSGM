@@ -22,6 +22,9 @@ class QtEventSelectionDialog(QDialog):
 
     HEADERS = ("Chest No.", "PIN", "Student Name", "Approval")
 
+    def refresh_data(self):
+        self.reload_options()
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Event Selection · IPSGM")
@@ -47,7 +50,7 @@ class QtEventSelectionDialog(QDialog):
         self.participant_type.addItems(["Students", "Staff"])
         self.event_type = Dropdown()
         self.event_type.addItems(["Sports", "Games"])
-        self.event = Dropdown()
+        self.event_combo = Dropdown()
 
         for label, widget, stretch in (
             ("College", self.college, 2),
@@ -67,7 +70,7 @@ class QtEventSelectionDialog(QDialog):
 
         event_column = QVBoxLayout()
         event_column.addWidget(QLabel("Event"))
-        event_column.addWidget(self.event)
+        event_column.addWidget(self.event_combo)
         filters.addLayout(event_column, 2)
 
         refresh = QPushButton("Refresh")
@@ -93,11 +96,11 @@ class QtEventSelectionDialog(QDialog):
         self.college.currentIndexChanged.connect(self.refresh_participants)
         self.participant_type.currentIndexChanged.connect(self._on_participant_type_changed)
         self.event_type.currentIndexChanged.connect(self._populate_events)
-        self.event.currentIndexChanged.connect(self.refresh_participants)
+        self.event_combo.currentIndexChanged.connect(self.refresh_participants)
 
     def reload_options(self) -> None:
         selected_college = self.college.currentData()
-        selected_event = self.event.currentData()
+        selected_event = self.event_combo.currentData()
         colleges = CollegeService().list_colleges()
         with get_connection() as connection:
             self.events = [dict(row) for row in EventService(connection).list_events()
@@ -127,18 +130,18 @@ class QtEventSelectionDialog(QDialog):
         else:
             wanted = "athletics" if self.event_type.currentText() == "Sports" else "games"
             matching = [row for row in self.events if str(row.get("sport_type", "")).casefold() == wanted]
-        self.event.blockSignals(True)
-        self.event.clear()
-        self.event.addItem("All", None)
+        self.event_combo.blockSignals(True)
+        self.event_combo.clear()
+        self.event_combo.addItem("All", None)
         for row in matching:
             gender = row.get("gender_category") or ""
             label = f'{row["event_name"]} · {gender}' if is_staff and gender else str(row["event_name"])
-            self.event.addItem(label, int(row["id"]))
+            self.event_combo.addItem(label, int(row["id"]))
         if selected_event_id is not None:
-            event_index = self.event.findData(selected_event_id)
+            event_index = self.event_combo.findData(selected_event_id)
             if event_index >= 0:
-                self.event.setCurrentIndex(event_index)
-        self.event.blockSignals(False)
+                self.event_combo.setCurrentIndex(event_index)
+        self.event_combo.blockSignals(False)
         self.refresh_participants()
 
     def refresh_participants(self, *_args: Any) -> None:
@@ -154,8 +157,8 @@ class QtEventSelectionDialog(QDialog):
         if hasattr(self.table, "quick_view"):
             self.table.quick_view.sync_columns()
 
-        event_id = self.event.currentData()
-        if self.event.count() <= 1:
+        event_id = self.event_combo.currentData()
+        if self.event_combo.count() <= 1:
             self.table.setRowCount(0)
             self.summary.setText("No events available for the selected inputs.")
             return
@@ -253,10 +256,10 @@ class QtEventSelectionDialog(QDialog):
         count = len(rows)
         if is_staff:
             noun = "staff member" if count == 1 else "staff members"
-            context = f"{self.college.currentText()} · Staff · {self.event.currentText()}"
+            context = f"{self.college.currentText()} · Staff · {self.event_combo.currentText()}"
         else:
             noun = "student" if count == 1 else "students"
-            context = f"{self.college.currentText()} · Students · {self.event_type.currentText()} · {self.event.currentText()}"
+            context = f"{self.college.currentText()} · Students · {self.event_type.currentText()} · {self.event_combo.currentText()}"
         self.summary.setText(
             f"{count} {noun} found for {context}."
             if count

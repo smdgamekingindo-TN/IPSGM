@@ -77,7 +77,7 @@ class StaffService:
                 (event_code, event_name, gender, short_code, event_code),
             )
             self.connection.execute(
-                "UPDATE staff_events SET is_active=1 WHERE event_code=?",
+                "UPDATE staff_events SET is_active=1 WHERE event_code=? AND is_active<>1",
                 (event_code,),
             )
             if event_name == "Cricket":
