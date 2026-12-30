@@ -38,40 +38,55 @@ def refresh_colleges(window, colleges):
 
 
 class DataRefresh(QTimer):
+    """Refresh active windows incrementally instead of blocking the UI in one sweep."""
+
     def __init__(self, app):
         super().__init__(app)
         self.app = app
         self.revision = data_revision()
+        self._pending = []
+        self._scheduled_revision = self.revision
+        self._refreshing = False
         self.timeout.connect(self.flush)
-        self.setSingleShot(True)
+        self.setSingleShot(False)
         self.start(400)
 
     def flush(self):
+        revision = data_revision()
+        if revision is self.revision and not self._pending:
+            return
+        if self.app.activeModalWidget() or self.app.activePopupWidget():
+            return
+        if not self._pending:
+            # Only refresh visible windows. Hidden workspaces are refreshed when
+            # reopened by their existing workspace-opening handlers.
+            self._pending = [
+                window for window in self.app.topLevelWidgets()
+                if isValid(window) and window.isVisible()
+                and not window.property("retired")
+                and hasattr(window, "refresh_data")
+            ]
+            self._scheduled_revision = revision
+            if not self._pending:
+                self.revision = revision
+                return
+        if self._refreshing:
+            return
+        window = self._pending.pop(0)
+        if not isValid(window) or not window.isVisible():
+            return
+        self._refreshing = True
         try:
-            revision = data_revision()
-            if revision is self.revision:
-                return
-            if self.app.activeModalWidget() or self.app.activePopupWidget():
-                return
-            colleges = None
-            for window in self.app.topLevelWidgets():
-                if not isValid(window) or window.property("retired") or not hasattr(window, "refresh_data"):
-                    continue
-                if not window.isVisible() and not window.property("workspace"):
-                    continue
-                try:
-                    if hasattr(window, "college_ids"):
-                        if colleges is None:
-                            colleges = CollegeService().list_colleges()
-                        refresh_colleges(window, colleges)
-                    window.refresh_data()
-                except Exception:
-                    logging.exception("Could not refresh %s", type(window).__name__)
-            self.revision = revision
+            if hasattr(window, "college_ids"):
+                colleges = CollegeService().list_colleges()
+                refresh_colleges(window, colleges)
+            window.refresh_data()
+        except Exception:
+            logging.exception("Could not refresh %s", type(window).__name__)
         finally:
-            if isValid(self):
-                self.start(400)
-
+            self._refreshing = False
+        if not self._pending:
+            self.revision = self._scheduled_revision
 
 def install_refresh(app):
     if not hasattr(app, "data_refresh"):
