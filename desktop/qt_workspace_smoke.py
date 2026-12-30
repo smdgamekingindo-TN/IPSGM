@@ -110,7 +110,14 @@ def main() -> None:
         assert students.pin.isEnabled() and students.pin.selectedText() == "PIN0"
         students.pin.setText("new0")
         students.mobile.setText("0123456789")
+        students.dob.setText("31/02/2007")
+        assert "Invalid date" in students.entry_info.text()
+        students.dob.setText("01/01/1990")
+        assert "Over" in students.entry_info.text()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+            assert not students.save_student()
         students.dob.setText("12/03/2007")
+        assert "Within age limit" in students.entry_info.text()
         students.branch.setText("ECE")
         students.year_of_study.setText("III")
         back = next(b for b in students.findChildren(QPushButton) if "Dashboard" in b.text())
@@ -123,6 +130,20 @@ def main() -> None:
         with get_connection() as connection:
             saved = connection.execute("SELECT mobile,date_of_birth,branch_department,year_of_study FROM students WHERE pin_number='NEW0'").fetchone()
             assert tuple(saved) == ("0123456789", "2007-03-12", "ECE", "III")
+        students.approval_filter.setCurrentText("DOB issues")
+        assert students.table.rowCount() == 2
+        with patch.object(QMessageBox, "information") as info:
+            students.show_eligibility(0, 0)
+            assert "APPROVAL BLOCKED" in info.call_args.args[1]
+        students.table.selectRow(0)
+        students.table.cellClicked.emit(0, 1)
+        students.dob.setText("05/06/2009")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Save) as prompt, \
+                patch.object(QMessageBox, "information"):
+            students.approve_selected()
+            prompt.assert_called_once()
+        assert students.table.rowCount() == 1
+        students.approval_filter.setCurrentIndex(0)
         dashboard.open_money_calculator()
         calculator = dashboard.findChild(QtMoneyCalculatorDialog)
         assert calculator.receipt_type.currentText() == "Students only"

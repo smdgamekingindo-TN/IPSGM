@@ -36,6 +36,13 @@ class QuickRoster(QQuickWidget):
         QApplication.instance().paletteChanged.connect(self.update_theme)
         self.update_theme()
 
+    def wheelEvent(self, event):
+        if event.modifiers() == Qt.ShiftModifier and event.angleDelta().y():
+            self.scene.scrollAcross(event.pixelDelta().y() or event.angleDelta().y())
+            event.accept()
+            return
+        super().wheelEvent(event)
+
     def sync_columns(self):
         model = self.table.model()
         columns = range(model.columnCount())

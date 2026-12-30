@@ -114,6 +114,12 @@ class WheelMotion(QObject):
         if event.type() != QEvent.Type.Wheel:
             return False
         delta = event.angleDelta().y()
+        horizontal = self.parent().horizontalScrollBar()
+        if event.modifiers() == Qt.ShiftModifier and delta and horizontal.maximum():
+            self.animation.stop()
+            horizontal.setValue(horizontal.value() - (event.pixelDelta().y() or delta))
+            event.accept()
+            return True
         if (not motion_enabled() or event.modifiers() or not event.pixelDelta().isNull()
                 or not delta or delta % 120):
             self.animation.stop()

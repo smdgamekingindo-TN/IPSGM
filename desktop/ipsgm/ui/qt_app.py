@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.student_service import StudentService
+from ipsgm.services.student_service import StudentService, student_age_check
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
@@ -1355,6 +1355,8 @@ class StudentManagementDialog(QDialog):
         self.entry_info.setTextFormat(Qt.TextFormat.PlainText)
         self.entry_info.setWordWrap(True)
         self.entry_info.setObjectName("muted")
+        self.dob.textChanged.connect(self._preview_age)
+        self._saved_dob = ""
         entry_actions.addWidget(self.entry_info, 1)
         reset = QPushButton("Clear Form")
         reset.clicked.connect(self.clear_form)
@@ -1403,7 +1405,7 @@ class StudentManagementDialog(QDialog):
         self.level.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.level)
         self.approval_filter = Dropdown()
-        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected", "No Event"])
+        self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected", "No Event", "DOB issues"])
         self.approval_filter.setAccessibleName("Approval status")
         self.approval_filter.currentIndexChanged.connect(self.refresh_students)
         filters.addWidget(self.approval_filter)
@@ -1430,6 +1432,13 @@ class StudentManagementDialog(QDialog):
             root.addWidget(self.roster, 1)
             root.addWidget(self.editor)
         else:
+            header = self.table.horizontalHeader()
+            for position, name in enumerate(("Sports", "Games", "Approval"), 3):
+                header.moveSection(header.visualIndex(self.HEADERS.index(name)), position)
+            self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            self.table.horizontalScrollBar().setStyleSheet(
+                "QScrollBar:horizontal { height: 16px; }"
+                "QScrollBar::handle:horizontal { background: #6487bc; min-width: 40px; }")
             root.addWidget(self.table, 1)
             self.editor.reveal()
 
@@ -1483,7 +1492,9 @@ class StudentManagementDialog(QDialog):
                 if status == "APPROVED" and int(row["id"]) not in participants_with_events:
                     return "NO EVENT"
                 return status
-            if self.approval_filter.currentIndex():
+            if self.approval_filter.currentText() == "DOB issues":
+                rows = [r for r in rows if student_age_check(r["date_of_birth"])[1]]
+            elif self.approval_filter.currentIndex():
                 target_status = "NO EVENT" if self.approval_filter.currentText() == "No Event" else self.approval_filter.currentText().upper()
                 rows = [row for row in rows if displayed_status(row) == target_status]
             self.table.setUpdatesEnabled(False)
@@ -1543,7 +1554,7 @@ class StudentManagementDialog(QDialog):
             self.selected_student_id = student_id
             self.branch.setText(row["branch_department"] or "")
             self.year_of_study.setText(row["year_of_study"] or "")
-            self.entry_info.setText("Editing the selected student")
+            self._saved_dob = row["date_of_birth"] or ""
             self.pin.setText(str(row["pin_number"]))
             if _column == 0:
                 self.pin.setFocus()
@@ -1551,7 +1562,8 @@ class StudentManagementDialog(QDialog):
             self.college.setEnabled(False)
             self.name.setText(str(row["participant_name"] or ""))
             self.mobile.setText(row["mobile"] or "")
-            self.dob.setText(row["date_of_birth"] or "")
+            self.dob.setText(self._saved_dob)
+            self._preview_age()
             self.college.setCurrentText(next(
                 (label for label, cid in self.college_ids.items() if cid == int(row["college_id"])), ""
             ))
@@ -1559,7 +1571,22 @@ class StudentManagementDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Student load failed", str(exc))
 
-    def save_student(self) -> None:
+    def _preview_age(self, *_):
+        value = self.dob.text().strip()
+        age, issue = student_age_check(value)
+        if not value:
+            text = "Enter date of birth to check age."
+        elif age is None:
+            text = "Invalid date · DD/MM/YYYY" if "must use" in issue else issue
+        else:
+            text = f"Age {age} · " + ("Over the 21-year limit" if issue else "Within age limit")
+        self.entry_info.setText(text)
+        self.entry_info.setToolTip(issue or "Age today. Approval also checks events and eligibility.")
+        self.entry_info.setStyleSheet(
+            "color: #d97706; font-weight: 600;" if issue else "color: #13966e; font-weight: 600;"
+        )
+
+    def save_student(self, *, notify=True) -> bool:
         try:
             payload = {
                 "participant_name": self.name.text().strip(),
@@ -1569,6 +1596,10 @@ class StudentManagementDialog(QDialog):
                 "branch_department": self.branch.text().strip(),
                 "year_of_study": self.year_of_study.text().strip(),
             }
+            age, issue = student_age_check(payload["date_of_birth"])
+            if payload["date_of_birth"] and age is None:
+                self.dob.setFocus()
+                raise ValueError(issue)
             with get_connection() as connection:
                 service = StudentService(connection)
                 if self.selected_student_id is None:
@@ -1580,25 +1611,40 @@ class StudentManagementDialog(QDialog):
                     service.create_student(payload)
                     message = "Student record created."
                 else:
+                    reset_approval = (issue and payload["date_of_birth"] != self._saved_dob
+                                      and service.students.get(self.selected_student_id)["approval_status"] == "APPROVED")
+                    if reset_approval and QMessageBox.question(
+                        self, "Review approval", f"{issue}\nSave this change and return the student to Pending?",
+                        QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel
+                    ) != QMessageBox.Yes:
+                        return False
                     service.update_student(self.selected_student_id, payload)
+                    if reset_approval:
+                        service.students.set_approval_status(self.selected_student_id, "PENDING")
                     message = "Student record updated."
-            QMessageBox.information(self, "Student saved", message)
+            if notify:
+                QMessageBox.information(self, "Student saved", message)
             self.clear_form()
             self.refresh_students()
+            return True
         except ValueError as exc:
             QMessageBox.warning(self, "Validation error", str(exc))
         except Exception as exc:
             QMessageBox.critical(self, "Student save failed", str(exc))
+        return False
 
     def clear_form(self) -> None:
         self.selected_student_id = None
-        self.entry_info.setText("Select a row to edit the student. Double-click to check eligibility.")
+        self._saved_dob = ""
         self.pin.setEnabled(True)
         self.college.setEnabled(True)
         for field in (self.pin, self.name):
             field.clear()
         self.mobile.clear()
         self.dob.clear()
+        self.entry_info.setStyleSheet("")
+        self.entry_info.setToolTip("")
+        self.entry_info.setText("Select a row to edit the student. Double-click to check eligibility.")
         self.branch.clear()
         self.year_of_study.clear()
         self.save_button.setText("Add Student")
@@ -1612,6 +1658,18 @@ class StudentManagementDialog(QDialog):
         if not ids:
             QMessageBox.warning(self, "Select students", "Select one or more students first.")
             return
+        if self.selected_student_id in ids and self.dob.text().strip() != self._saved_dob:
+            _, issue = student_age_check(self.dob.text())
+            if issue:
+                QMessageBox.warning(self, "Check date of birth", issue)
+                self.dob.setFocus()
+                return
+            if QMessageBox.question(
+                self, "Unsaved date of birth",
+                "Save all edits to this student before checking the selected students for approval?",
+                QMessageBox.Save | QMessageBox.Cancel, QMessageBox.Cancel
+            ) != QMessageBox.Save or not self.save_student(notify=False):
+                return
         approved, blocked = 0, []
         try:
             with get_connection() as connection:
@@ -1678,15 +1736,20 @@ class StudentManagementDialog(QDialog):
         student_id = int(item.data(Qt.ItemDataRole.UserRole))
         try:
             with get_connection() as connection:
+                saved = StudentRepository(connection).get(student_id)
+                age, issue = student_age_check(saved["date_of_birth"])
                 result = StudentService(connection).evaluate_eligibility(
                     student_id, self.level.currentText()
                 )
             status = result.get("status", "UNKNOWN")
             details = result.get("errors", []) + result.get("reviews", [])
-            if not details:
-                details = result.get("passed", []) or ["No eligibility issues were returned."]
+            if issue:
+                status = "APPROVAL BLOCKED"
+                details.insert(0, issue)
+            else:
+                details = [f"Age {age} · Within age limit"] + (details or result.get("passed", []))
             QMessageBox.information(
-                self, f"{self.level.currentText()} eligibility · {status}",
+                self, f"{self.level.currentText()} eligibility · {status} (saved record)",
                 "\n".join(f"• {value}" for value in details),
             )
         except Exception as exc:

@@ -37,7 +37,13 @@ Rectangle {
     property bool reordered: false
     function logical(i) {
         if (!reordered) return i
+        if (student) return [0,1,2,7,8,9,3,4,5,6][i]
         return i === 2 ? titles.length-1 : i > 2 ? i-1 : i
+    }
+    readonly property real horizontalOffset: grid.contentX - grid.originX
+    function scrollAcross(delta) {
+        grid.cancelFlick()
+        grid.contentX = grid.originX + Math.max(0, Math.min(grid.contentWidth-grid.width, horizontalOffset-delta))
     }
     function jumpToColumn(index) {
         for (let visual = 0; visual < titles.length; ++visual) {
@@ -55,7 +61,7 @@ Rectangle {
             const total = baseWidths.reduce((a,b) => a+b, 0)
             return Math.max(base, Math.floor(base * (width-12) / total))
         }
-        const widths = student ? [138,180,208,116,114,85,65,150,150,125] : [200,260,105,200,125]
+        const widths = student ? [128,156,166,122,116,105,70,132,132,118] : [200,260,105,200,125]
         const extra = Math.max(0, width-14-widths.reduce((a,b)=>a+b,0))
         return widths[i] + (i === 1 || i === (student ? 2 : 0) ? Math.floor(extra/2) : 0)
     }
@@ -83,6 +89,7 @@ Rectangle {
         id: grid
         contentWidth: headings.implicitWidth
         anchors.fill: parent; anchors.topMargin: 38
+        bottomMargin: contentWidth > width ? 16 : 0
         clip: true
         model: root.sourceModel
         selectionModel: root.selection
@@ -98,7 +105,9 @@ Rectangle {
             if (!root.workspace && columns && !root.reordered && typeof moveColumn === "function") {
                 Qt.callLater(function() {
                     if (!grid.columns || root.reordered) return
-                    grid.moveColumn(grid.columns-1, 2)
+                    if (root.student) {
+                        for (let i = 0; i < 3; ++i) grid.moveColumn(7+i, 3+i)
+                    } else grid.moveColumn(grid.columns-1, 2)
                     root.reordered = true
                     grid.forceLayout()
                 })
@@ -106,6 +115,14 @@ Rectangle {
         }
         ScrollBar.vertical: ScrollBar {}
         ScrollBar.horizontal: ScrollBar {
+            height: 16
+            padding: 3
+            minimumSize: 0.08
+            background: Rectangle { color: root.dark ? "#243653" : "#e8effa" }
+            contentItem: Rectangle {
+                radius: 5
+                color: parent.pressed ? "#2563eb" : root.dark ? "#80abef" : "#6487bc"
+            }
             policy: grid.contentWidth > grid.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
         }
         Keys.onReturnPressed: if (currentRow >= 0) root.choose(currentRow,currentColumn,false,false)

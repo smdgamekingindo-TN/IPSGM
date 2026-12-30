@@ -2,10 +2,27 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import date
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
-from ipsgm.services.student_service import StudentService
+from ipsgm.services.student_service import StudentService, student_age_check
+
+
+class StudentAgeTests(unittest.TestCase):
+    def test_age_boundary(self):
+        today = date(2026, 5, 10)
+        self.assertEqual(student_age_check("11/05/2004", today=today), (21, ""))
+        age, issue = student_age_check("2004-05-10", today=today)
+        self.assertEqual(age, 22)
+        self.assertTrue(issue)
+        self.assertEqual(student_age_check("29-02-2008", today=today), (18, ""))
+
+    def test_missing_invalid_and_future_dates(self):
+        for value in ("", "31/02/2008", "202", "2026-05-11"):
+            age, issue = student_age_check(value, today=date(2026, 5, 10))
+            self.assertIsNone(age)
+            self.assertTrue(issue)
 
 
 class StudentServiceTests(unittest.TestCase):
@@ -292,7 +309,7 @@ class StudentServiceTests(unittest.TestCase):
 
 
     def test_student_without_event_cannot_be_approved(self):
-        from ipsgm.services.student_service import StudentService
+        from ipsgm.services.student_service import StudentService, student_age_check
 
         student_id = self.connection.execute(
             """INSERT INTO students
