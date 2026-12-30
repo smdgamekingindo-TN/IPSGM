@@ -19,7 +19,7 @@ HEADERS = {
     "Staff": ("College Code", "College Name", "Staff Name", "Staff Code", "Gender", "Games", "Approval"),
     "Rooms": ("Room Number", "Room Limit", "Room Type"),
 }
-MARKS = {"✓", "✔", "√", "☑", "x", "yes", "1", "true", "y"}
+MARKS = {"✓", "✔", "√", "☑", "tick", "x", "yes", "1", "true", "y"}
 
 
 def clean(value):
@@ -241,7 +241,7 @@ def checked_events(sheet, rows, header):
         yield number, labels
 
 
-def read_sheet(sheet, kind):
+def read_sheet(sheet, kind, *, student_format=None):
     rows = list(sheet.values)
     for index, row in enumerate(rows[:30]):
         fields = {key(value): col for col, value in enumerate(row) if clean(value)}
@@ -265,6 +265,8 @@ def read_sheet(sheet, kind):
     gender = "Female" if re.search(r"\b(girls|women)\b", title) else (
         "Male" if re.search(r"\b(boys|men)\b", title) else "")
     if kind == "Students" and {"studentpin", "studentfullname"} <= fields.keys():
+        if student_format == "A":
+            raise ValueError(f"{sheet.title}: this is a K sheet. Choose K for one row per event.")
         return list(entry_rows(sheet, rows, index, fields, "Male"))
     code = name = ""
     for line in meta:
@@ -273,6 +275,12 @@ def read_sheet(sheet, kind):
             if match:
                 name, code = match[1].strip(" ,-"), match[2]
     detailed = bool(code) and "collegecode" not in fields
+    if kind == "Students" and student_format:
+        if student_format == "K" and detailed:
+            raise ValueError(f"{sheet.title}: choose A for Athletics and Games forms.")
+        if student_format == "A" and (not detailed or not name):
+            raise ValueError(f"{sheet.title}: format A needs a heading like "
+                             "'NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic, 010'.")
     if kind == "Staff" and detailed and not gender and "gender" not in fields:
         raise ValueError(f"{sheet.title} needs Boys, Girls, Men or Women in the heading, or a Gender column.")
     events = dict(checked_events(sheet, rows, index)) if detailed else {}
@@ -336,13 +344,18 @@ def read_sheet(sheet, kind):
     return result
 
 
-def read_workbook(path, kind):
+def read_workbook(path, kind, *, student_format=None):
     book = load_workbook(path, data_only=True)
     try:
-        records = [(sheet.title, rows) for sheet in book if (rows := read_sheet(sheet, kind))]
+        records = [(sheet.title, rows) for sheet in book if (rows := read_sheet(sheet, kind, student_format=student_format))]
+    except ValueError as exc:
+        raise ValueError(f"{Path(path).name}: {exc}") from exc
     finally:
         book.close()
     if not records:
+        if student_format == "A":
+            raise ValueError(f"{Path(path).name}: no students found. Fill in the participant name, "
+                             "PIN and event marks on an Athletics or Games form.")
         expected = ENTRY_HEADERS if kind == "Students" else HEADERS[kind]
         raise ValueError(f"No {kind.lower()} found. Expected columns include " + ", ".join(expected[:4]) + ".")
     return records

@@ -10,6 +10,41 @@ from ipsgm.services.meet_excel import import_workbooks, read_workbook, write_wor
 
 
 class MeetExcelTests(unittest.TestCase):
+    def test_student_format_choice(self):
+        path, sheets = self.entry_sheet([["010 - Andhra Polytechnic", "Chess", "24010-EC-061", "Ravi"]])
+        self.assertEqual(read_workbook(path, "Students", student_format="K"), sheets)
+        with self.assertRaisesRegex(ValueError, "Choose K"):
+            read_workbook(path, "Students", student_format="A")
+        detailed, _ = self.form("Students", ["Kabaddi"], ["D"])
+        with self.assertRaisesRegex(ValueError, "choose A"):
+            read_workbook(detailed, "Students", student_format="K")
+
+    def test_a_forms_merge_same_student(self):
+        files = []
+        for title, headers, marks in (
+            ("ATHELETICS", ["100 Meters", "Tripple jump", "High Jump"], ["✓", "X", 0]),
+            ("GAMES", ["Table Tennis", None, "Chess"], ["Yes", 1, "No"]),
+        ):
+            book = Workbook()
+            sheet = book.active
+            sheet["A4"] = title + " DETAILED ENTRY FORM (BOYS)"
+            sheet["A5"] = "NAME OF THE POLYTECHNIC & CODE: Andhra Polytechnic, 010"
+            for col, value in enumerate(["Sl.No", "NAME OF THE PARTICIPANT", "PIN", *headers], 1):
+                sheet.cell(7, col, value)
+            if title == "GAMES":
+                sheet.merge_cells("D7:E11")
+                sheet["D12"], sheet["E12"] = "Singles", "Doubles"
+            sheet.append([1, "Ravi", "24010-EC-061", *marks])
+            sheet.append(["Date:", "Signature"])
+            book.create_sheet()
+            path = self.root / f"{title}.xlsx"
+            book.save(path)
+            files.append((path, read_workbook(path, "Students", student_format="A")))
+        self.assertEqual(files[0][1][0][1][0]["sports"], ["100 Meters", "Triple Jump"])
+        self.assertEqual(files[1][1][0][1][0]["games"], ["Table Tennis Singles", "Table Tennis Doubles"])
+        self.assertEqual(import_workbooks(self.db, "Students", files)[:4], (1, 1, 0, 0))
+        self.assertEqual(self.db.execute("SELECT COUNT(DISTINCT event_id) FROM participant_event_preferences").fetchone()[0], 4)
+
     def test_aliases_and_reimport_add_only_distinct_events(self):
         from ipsgm.services.meet_excel import review_student_rows
         def entry(label):

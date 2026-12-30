@@ -7,41 +7,31 @@ from ipsgm.ui.qt_responsive import fit_dialog
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QLabel, QTableWidget, QTableWidgetItem, QVBoxLayout, QDialog, QDialogButtonBox, QFormLayout, QFileDialog,
-    QMessageBox, QPushButton,
+    QMenu, QMessageBox, QPushButton,
 )
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.meet_excel import review_student_rows, read_workbook, import_workbooks, write_workbook, write_entry_template
+from ipsgm.services.meet_excel import review_student_rows, read_workbook, import_workbooks, write_workbook
 from ipsgm.ui.qt_dropdown import Dropdown
 
 
 def add_excel_actions(parent, layout, kind):
-    if kind == "Students":
-        template = QPushButton("Student template")
-        template.clicked.connect(lambda: save_student_template(parent))
-        layout.addWidget(template)
     for verb, handler in (("Import", import_excel), ("Export", export_excel)):
         button = QPushButton(f"{verb} {kind}")
         if verb == "Import":
             button.setObjectName("primaryButton")
-        button.clicked.connect(lambda checked=False, fn=handler: fn(parent, kind))
+        if kind == "Students" and verb == "Import":
+            menu = QMenu(button)
+            for code, label in (("K", "One row per event"), ("A", "Athletics and Games forms")):
+                menu.addAction(f"{code} · {label}").triggered.connect(
+                    lambda checked=False, fmt=code: import_excel(parent, kind, fmt))
+            button.setMenu(menu)
+        else:
+            button.clicked.connect(lambda checked=False, fn=handler: fn(parent, kind))
         if verb == "Export":
             button.setToolTip("Save visible rows to Excel. An empty list creates a blank template.")
         layout.addWidget(button)
-
-
-def save_student_template(parent):
-    path, _ = QFileDialog.getSaveFileName(
-        parent, "Save student template", "IPSGM_Student_Entries.xlsx", "Excel workbook (*.xlsx)"
-    )
-    if path:
-        try:
-            write_entry_template(Path(path).with_suffix(".xlsx"))
-            QMessageBox.information(parent, "Template saved",
-                                    "Enter one event per row. Repeat the college, PIN and name for each event.")
-        except Exception as exc:
-            QMessageBox.warning(parent, "Template not saved", str(exc))
 
 
 def confirm_entries(parent, files, level):
@@ -221,15 +211,18 @@ def _resolve_student_name_conflicts(parent, db, files):
                 visited.append((code, pin, row))
 
 
-def import_excel(parent, kind):
+def import_excel(parent, kind, student_format=None):
     options = import_options(parent, kind)
     if kind in {"Students", "Staff"} and options is None:
         return
-    paths, _ = QFileDialog.getOpenFileNames(parent, f"Import {kind}", "", "Excel workbooks (*.xlsx *.xlsm)")
+    title = f"Import {kind}"
+    if student_format:
+        title += " · A — Select Athletics, Games or both" if student_format == "A" else " · K — One row per event"
+    paths, _ = QFileDialog.getOpenFileNames(parent, title, "", "Excel workbooks (*.xlsx *.xlsm)")
     if not paths:
         return
     try:
-        files = [(path, read_workbook(path, kind)) for path in paths]
+        files = [(path, read_workbook(path, kind, student_format=student_format)) for path in paths]
         if options:
             selected_gender, selected_level = options
             gender_value = "Male" if selected_gender in {"Boys", "Men"} else "Female"
