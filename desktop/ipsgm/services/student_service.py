@@ -12,22 +12,8 @@ from ipsgm.services.participant_eligibility_service import ParticipantEligibilit
 
 
 def student_age_check(value: Any, *, optional: bool = False, today: date | None = None) -> tuple[int | None, str]:
-    """Return completed years and any age-related approval blocker."""
-    try:
-        dob = _date_of_birth(value)
-    except ValueError as exc:
-        return None, str(exc)
-    if dob is None:
-        if optional:
-            return None, ""
-        return None, "Date of birth is required before this student can be approved."
-    today = today or date.today()
-    if dob > today:
-        return None, "Date of birth cannot be in the future."
-    age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
-    if age > 21:
-        return age, f"Student is {age} years old. Only students aged 21 or below can be approved."
-    return age, ""
+    """Legacy compatibility: age and date of birth never restrict registration or approval."""
+    return None, ""
 
 
 class StudentService:
@@ -380,9 +366,6 @@ class StudentService:
         student = self.students.get(int(student_id))
         if student is None or not student["is_active"]:
             raise ValueError("Active student record not found.")
-        _, issue = student_age_check(student["date_of_birth"], optional=student["dob_optional"])
-        if issue:
-            raise ValueError(issue)
 
         result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
