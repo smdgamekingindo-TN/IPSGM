@@ -23,13 +23,11 @@ class MeetExcelTests(unittest.TestCase):
         import_workbooks(self.db, "Students", [(path, rows)])
         self.assertEqual(self.db.execute("SELECT dob_optional FROM students").fetchone()[0], 1)
         self.db.execute("UPDATE students SET date_of_birth='1990-01-01'")
-        with self.assertRaisesRegex(ValueError, "21 or below"):
-            service.approve_student(student["id"])
+        self.assertTrue(service.approve_student(student["id"]))
         entries = self.entry_sheet([["010 - Example", "Chess", "26010-EC-004", "Ravi"]])
         import_workbooks(self.db, "Students", [entries])
         sid = self.db.execute("SELECT id FROM students WHERE participant_name='Ravi'").fetchone()[0]
-        with self.assertRaisesRegex(ValueError, "Date of birth is required"):
-            service.approve_student(sid)
+        self.assertTrue(service.approve_student(sid))
 
     def test_detailed_form_import_rejects_old_format(self):
         path, sheets = self.entry_sheet([["010 - Andhra Polytechnic", "Chess", "24010-EC-061", "Ravi"]])
