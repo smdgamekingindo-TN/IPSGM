@@ -44,12 +44,14 @@ class DataRefresh(QTimer):
         self.revision = data_revision()
         self.timeout.connect(self.flush)
         self.setSingleShot(True)
-        self.start(250)
+        self.start(400)
 
     def flush(self):
         try:
             revision = data_revision()
-            if revision is self.revision or self.app.activeModalWidget() or self.app.activePopupWidget():
+            if revision is self.revision:
+                return
+            if self.app.activeModalWidget() or self.app.activePopupWidget():
                 return
             colleges = None
             for window in self.app.topLevelWidgets():
@@ -68,7 +70,7 @@ class DataRefresh(QTimer):
             self.revision = revision
         finally:
             if isValid(self):
-                self.start(250)
+                self.start(400)
 
 
 def install_refresh(app):
