@@ -9,7 +9,7 @@ from openpyxl.styles import Font, PatternFill
 from ipsgm.repositories.student_repository import student_mobile
 from ipsgm.services.participant_data_validator import GENDER_ALIASES
 from ipsgm.services.participant_eligibility_service import _date_of_birth
-from ipsgm.services.participant_import_service import ParticipantImportService
+from ipsgm.services.participant_import_service import ParticipantImportService, same_student
 from ipsgm.services.room_allocation_service import RoomAllocationService, ensure_default_host_college
 from ipsgm.services.staff_service import StaffService
 
@@ -75,6 +75,65 @@ def entry_rows(sheet, rows, index, fields, gender):
                    mobile=student_mobile(cell("Mobile Number")))
 
 
+def review_student_rows(db, files):
+    """Annotate Excel rows for the existing confirmation screen before any writes."""
+    rows = [r for _, sheets in files for _, records in sheets for r in records]
+    by_pin = defaultdict(set)
+    births = defaultdict(set)
+    names = defaultdict(set)
+    events = defaultdict(set)
+    saved = {}
+    for student in db.execute("""SELECT s.id, s.pin_number, s.participant_name, s.date_of_birth,
+                                     c.college_code FROM students s JOIN colleges c ON c.id=s.college_id"""):
+        pin = clean(student["pin_number"]).upper()
+        code = clean(student["college_code"]).upper()
+        identity = (code, pin)
+        saved[student["id"]] = identity
+        by_pin[pin].add(code)
+        names[identity].add(clean(student["participant_name"]).casefold())
+        if student["date_of_birth"]:
+            try:
+                births[identity].add(_date_of_birth(student["date_of_birth"]))
+            except ValueError:
+                births[identity].add("invalid saved DOB")
+    for pref in db.execute("""SELECT student_id, event_id FROM participant_event_preferences
+                              WHERE event_id IS NOT NULL"""):
+        events[saved[pref["student_id"]]].add(pref["event_id"])
+    for row in rows:
+        code, pin = row["college_code"].upper(), row["pin_number"].upper()
+        by_pin[pin].add(code)
+        names[code, pin].add(clean(row["participant_name"]).casefold())
+        if row.get("date_of_birth"):
+            births[code, pin].add(_date_of_birth(row["date_of_birth"]))
+
+    importer = ParticipantImportService(db)
+    cache = {}
+    for row in rows:
+        code, pin = row["college_code"].upper(), row["pin_number"].upper()
+        notes = []
+        if len(by_pin[pin]) > 1:
+            notes.append("Verify colleges " + ", ".join(sorted(by_pin[pin])))
+        if len(births[code, pin]) > 1:
+            notes.append("DOB conflict — skipped")
+            row["skip_conflict"] = True
+        elif len(names[code, pin]) > 1:
+            notes.append("Verify name")
+        repeats = 0
+        for field in ("sports", "games"):
+            for label in importer._event_labels(row.get(field)):
+                key = (label, row.get("gender"))
+                if key not in cache:
+                    cache[key] = importer._match_event(*key)
+                match = cache[key]
+                if match and not row.get("skip_conflict"):
+                    if match["id"] in events[code, pin]:
+                        repeats += 1
+                    events[code, pin].add(match["id"])
+        if repeats:
+            notes.append(f"{repeats} repeated event(s)")
+        row["review"] = " · ".join(notes)
+
+
 def merge_entries(rows):
     """Combine event rows after the operator resolves identity conflicts."""
     people = {}
@@ -101,8 +160,7 @@ def save_entry_details(db, cid, rows):
     for row in rows:
         student = db.execute("SELECT * FROM students WHERE college_id=? AND pin_number=?",
                              (cid, row["pin_number"])).fetchone()
-        if (not student or student["participant_name"].casefold() != row["participant_name"].casefold()
-                or (student["gender"] and row["gender"] and student["gender"] != row["gender"])):
+        if not student or not same_student(student, row):
             continue
         db.execute("""UPDATE students SET branch_department=COALESCE(NULLIF(branch_department,''),?),
                       year_of_study=COALESCE(NULLIF(year_of_study,''),?),
@@ -391,7 +449,8 @@ def import_workbooks(db, kind, files):
                     save_entry_details(db, cid, group)
                 added += report["inserted"]
                 skipped += len(report["duplicates"])
-                conflicts += sum(d["reason"] == "identity_conflict" for d in report["duplicates"])
+                conflicts += sum(d["reason"] == "identity_conflict" or bool(d.get("identity_conflict"))
+                                 for d in report["duplicates"])
                 unmatched += report["event_preferences"]["unmatched"]
                 pending_event_details.extend(
                     detail for detail in report.get("event_preference_details", [])

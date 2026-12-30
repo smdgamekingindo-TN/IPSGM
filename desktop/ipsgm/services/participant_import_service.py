@@ -6,6 +6,19 @@ import uuid
 from typing import Any
 
 from ipsgm.repositories.student_repository import StudentRepository
+from ipsgm.services.participant_eligibility_service import _date_of_birth
+
+
+def same_student(existing, incoming):
+    """A blank optional field alone is not evidence of another student."""
+    for key in ("participant_name", "gender"):
+        old = " ".join(str(existing[key] or "").split()).casefold()
+        new = " ".join(str(incoming.get(key) or "").split()).casefold()
+        if old and new and old != new:
+            return False
+    old, new = existing["date_of_birth"], incoming.get("date_of_birth")
+    return not old or not new or _date_of_birth(old) == _date_of_birth(new)
+
 
 
 class ParticipantImportService:
@@ -173,7 +186,7 @@ class ParticipantImportService:
             if college is None or not college["is_active"]:
                 raise ValueError("Select an active college before importing participants.")
 
-            seen_pins: set[str] = set()
+            new_by_pin = {}
             for index, record in enumerate(records, start=1):
                 pin = re.sub(r"\s+", "", str(record.get("pin_number") or "")).upper()
                 name = " ".join(str(record.get("participant_name") or "").split())
@@ -188,30 +201,26 @@ class ParticipantImportService:
                 ]
                 labels = list(dict.fromkeys(labels))
 
-                if pin in seen_pins:
-                    duplicates.append({
-                        "row": index,
-                        "pin_number": pin,
-                        "student_id": None,
-                        "reason": "duplicate_in_workbook",
-                    })
+                if pin in new_by_pin:
+                    first, choices = new_by_pin[pin]
+                    compatible = same_student(first, record)
+                    if compatible:
+                        choices.extend(labels)
+                        if not first["date_of_birth"]:
+                            first["date_of_birth"] = record.get("date_of_birth")
+                    duplicates.append({"row": index, "pin_number": pin, "student_id": None,
+                                       "reason": "duplicate_in_workbook", "identity_conflict": not compatible})
                     continue
-                seen_pins.add(pin)
 
                 existing = self.students.find_by_pin(college_id, pin)
                 if existing is not None:
-                    same_name = " ".join(str(existing["participant_name"] or "").split()).casefold() == name.casefold()
-                    existing_gender = str(existing["gender"] or "").strip().casefold()
-                    incoming_gender = str(record.get("gender") or "").strip().casefold()
-                    same_gender = not existing_gender or not incoming_gender or existing_gender == incoming_gender
+                    compatible = same_student(existing, record)
                     duplicates.append({
-                        "row": index,
-                        "pin_number": pin,
-                        "student_id": existing["id"],
-                        "reason": "already_registered" if same_name and same_gender else "identity_conflict",
+                        "row": index, "pin_number": pin, "student_id": existing["id"],
+                        "reason": "already_registered" if compatible else "identity_conflict",
                     })
-                    if same_name and same_gender:
-                        duplicate_choices.append((int(existing["id"]), labels, record.get("gender")))
+                    if compatible:
+                        duplicate_choices.append((int(existing["id"]), labels, existing["gender"] or record.get("gender")))
                     continue
 
                 payload = {key: record.get(key) for key in self.STUDENT_FIELDS}
@@ -235,6 +244,7 @@ class ParticipantImportService:
                     "source_import_batch": batch_id,
                 })
                 pending_students.append((payload, labels))
+                new_by_pin[pin] = (payload, labels)
 
             for payload, labels in pending_students:
                 student_id = self.students.create(payload)
@@ -273,11 +283,23 @@ class ParticipantImportService:
                             (int(legacy["id"]),),
                         )
 
-                for label in labels:
+                # Compare official IDs, including choices made manually and aliases
+                # from earlier workbooks. Never downgrade a resolved choice.
+                saved = self.connection.execute(
+                    """SELECT event_id, source_event_name FROM participant_event_preferences
+                       WHERE student_id=? AND event_id IS NOT NULL""", (student_id,)
+                ).fetchall()
+                known_ids = {r["event_id"] for r in saved}
+                resolved = {r["source_event_name"].casefold() for r in saved}
+                for label in dict.fromkeys(labels):
                     matched = self._match_event(label, gender)
+                    if label.casefold() in resolved or (matched and matched["id"] in known_ids):
+                        continue
+                    if matched:
+                        known_ids.add(matched["id"])
                     existing_preference = self.connection.execute(
                         """SELECT id FROM participant_event_preferences
-                           WHERE student_id=? AND source_event_name=?
+                           WHERE student_id=? AND source_event_name=? COLLATE NOCASE
                            ORDER BY id LIMIT 1""",
                         (student_id, label),
                     ).fetchone()

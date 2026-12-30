@@ -108,6 +108,8 @@ def main() -> None:
         row = next(i for i in range(3) if students.table.item(i, 0).text() == "PIN0")
         students.table.cellClicked.emit(row, 0)
         assert students.pin.isEnabled() and students.pin.selectedText() == "PIN0"
+        students.pin.setText("pin 1")
+        assert "PIN already registered" in students.entry_info.text()
         students.pin.setText("new0")
         students.mobile.setText("0123456789")
         students.dob.setText("31/02/2007")
@@ -383,6 +385,10 @@ def main() -> None:
         for dialog in dialogs:
             if isinstance(dialog, (QtSettingsDialog, QtWinningsDialog)):
                 continue
+            if isinstance(dialog, QtDatabaseBackupDialog):
+                long_path = "C:\\Users\\" + "LongAccountName" * 10 + "\\IPSGM\\ipsgm.sqlite3"
+                dialog.database_path.setText(long_path)
+                assert dialog.database_path.isReadOnly() and dialog.database_path.text() == long_path
             prepare_workspace(dialog)
             dialog.show()
             for width, height in ((1024, 640), (640, 430), (700, 480)):

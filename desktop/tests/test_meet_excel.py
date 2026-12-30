@@ -10,6 +10,36 @@ from ipsgm.services.meet_excel import import_workbooks, read_workbook, write_wor
 
 
 class MeetExcelTests(unittest.TestCase):
+    def test_aliases_and_reimport_add_only_distinct_events(self):
+        from ipsgm.services.meet_excel import review_student_rows
+        def entry(label):
+            return ["010 - Andhra Polytechnic", label, "26EC001", "Arun", "01/01/2008"]
+        files = [self.entry_sheet([entry(name) for name in ("100M", "100 Metres", "100 metres", "Volleyball")])]
+        review_student_rows(self.db, files)
+        self.assertIn("repeated event", files[0][1][0][1][1]["review"])
+        import_workbooks(self.db, "Students", files)
+        files = [self.entry_sheet([entry("100 Meters"), entry("volley ball"), entry("Long Jump")])]
+        import_workbooks(self.db, "Students", files)
+        import_workbooks(self.db, "Students", files)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM students").fetchone()[0], 1)
+        self.assertEqual(tuple(self.db.execute("""SELECT count(*), count(distinct event_id)
+            FROM participant_event_preferences""").fetchone()), (3, 3))
+
+    def test_review_flags_other_college_and_blocks_changed_dob(self):
+        from ipsgm.services.meet_excel import review_student_rows
+        base = ["010 - Andhra Polytechnic", "Chess", "26EC001", "Arun", "01/01/2008"]
+        import_workbooks(self.db, "Students", [self.entry_sheet([base])])
+        files = [self.entry_sheet([[base[0], "100M", *base[2:4], "02/01/2008"],
+                                   ["011 - Another College", *base[1:]]])]
+        review_student_rows(self.db, files)
+        first, second = files[0][1][0][1]
+        self.assertTrue(first["skip_conflict"])
+        self.assertIn("DOB conflict", first["review"])
+        self.assertIn("010, 011", second["review"])
+        self.assertEqual(import_workbooks(self.db, "Students", files)[:3], (1, 1, 1))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM participant_event_preferences").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("SELECT count(distinct college_id) FROM students").fetchone()[0], 2)
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

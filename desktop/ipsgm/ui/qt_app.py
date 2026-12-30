@@ -1355,6 +1355,9 @@ class StudentManagementDialog(QDialog):
         self.entry_info.setTextFormat(Qt.TextFormat.PlainText)
         self.entry_info.setWordWrap(True)
         self.entry_info.setObjectName("muted")
+        self._pin_index = {}
+        self.pin.textChanged.connect(self._preview_age)
+        self.college.currentIndexChanged.connect(self._preview_age)
         self.dob.textChanged.connect(self._preview_age)
         self._saved_dob = ""
         entry_actions.addWidget(self.entry_info, 1)
@@ -1446,6 +1449,13 @@ class StudentManagementDialog(QDialog):
         try:
             college_id = self.college_ids.get(self.college_filter.currentText())
             with get_connection() as connection:
+                self._pin_index = {}
+                for person in connection.execute(
+                    """SELECT s.id, s.college_id, s.pin_number, c.college_code FROM students s
+                       JOIN colleges c ON c.id=s.college_id"""
+                ):
+                    key = "".join(person["pin_number"].split()).upper()
+                    self._pin_index.setdefault(key, []).append(person)
                 rows = StudentRepository(connection).list(
                     college_id=college_id, search=self.search.text().strip()
                 )
@@ -1580,6 +1590,16 @@ class StudentManagementDialog(QDialog):
             text = "Invalid date · DD/MM/YYYY" if "must use" in issue else issue
         else:
             text = f"Age {age} · " + ("Over the 21-year limit" if issue else "Within age limit")
+        pin = "".join(self.pin.text().split()).upper()
+        cid = self.college_ids.get(self.college.currentText())
+        others = [r for r in self._pin_index.get(pin, ()) if r["id"] != self.selected_student_id]
+        if others:
+            if any(r["college_id"] == cid for r in others):
+                issue = "PIN already registered here. Use Edit Sports / Games to add events."
+            else:
+                codes = ", ".join(r["college_code"] for r in others)
+                issue = f"Verify PIN · Also registered at {codes}"
+            text = issue
         self.entry_info.setText(text)
         self.entry_info.setToolTip(issue or "Age today. Approval also checks events and eligibility.")
         self.entry_info.setStyleSheet(
@@ -1590,7 +1610,7 @@ class StudentManagementDialog(QDialog):
         try:
             payload = {
                 "participant_name": self.name.text().strip(),
-                "pin_number": self.pin.text().strip(),
+                "pin_number": "".join(self.pin.text().split()).upper(),
                 "mobile": self.mobile.text().strip(),
                 "date_of_birth": self.dob.text().strip(),
                 "branch_department": self.branch.text().strip(),
@@ -1602,6 +1622,10 @@ class StudentManagementDialog(QDialog):
                 raise ValueError(issue)
             with get_connection() as connection:
                 service = StudentService(connection)
+                cid = self.college_ids.get(self.college.currentText())
+                if any(r["id"] != self.selected_student_id and r["college_id"] == cid
+                       for r in self._pin_index.get(payload["pin_number"], ())):
+                    raise ValueError("PIN already registered here. Use Edit Sports / Games to add events.")
                 if self.selected_student_id is None:
                     college_id = self.college_ids.get(self.college.currentText())
                     if college_id is None:

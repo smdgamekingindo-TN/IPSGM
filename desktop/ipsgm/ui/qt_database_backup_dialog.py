@@ -6,7 +6,7 @@ from pathlib import Path
 from ipsgm.ui.qt_responsive import WrapRow, context_banner
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+    QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
     QVBoxLayout,
 )
 
@@ -36,13 +36,12 @@ class QtDatabaseBackupDialog(QDialog):
 
         path_row = QHBoxLayout()
         path_row.addWidget(QLabel("Active DB:"))
-        self.database_path_label = QLabel(str(get_database_path()))
-        self.database_path_label.setWordWrap(True)
-        self.database_path_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
-        self.database_path_label.setObjectName("muted")
-        path_row.addWidget(self.database_path_label, 1)
+        # A Windows path can be a single unbreakable word to QLabel.
+        self.database_path = QLineEdit(str(get_database_path()))
+        self.database_path.setReadOnly(True)
+        self.database_path.setAccessibleName("Active database path")
+        self.database_path.setToolTip(self.database_path.text())
+        path_row.addWidget(self.database_path, 1)
         root.addLayout(path_row)
 
         backup_row = WrapRow()

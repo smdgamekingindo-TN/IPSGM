@@ -9,6 +9,16 @@ from ipsgm.services.participant_import_service import ParticipantImportService
 
 
 class ParticipantImportServiceTests(unittest.TestCase):
+    def test_multiple_events_survive_validation_and_reimport(self):
+        from ipsgm.services.participant_data_validator import ParticipantDataValidator
+        records = [dict(self.record("26CM001", "Arun"), event_name=name)
+                   for name in ("Chess", "100M", "100 Metres")]
+        self.assertEqual(ParticipantDataValidator().validate(records)["summary"]["valid"], 3)
+        for _ in range(2):
+            self.service.import_records(college_id=self.college_id, source_file="events.xlsx",
+                                        source_sheet="Boys", records=records)
+        self.assertEqual(len(self.service.list_event_preferences()), 2)
+
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.database_path = Path(self.temp_dir.name) / "imports.sqlite3"

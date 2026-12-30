@@ -63,7 +63,13 @@ class ParticipantDataValidator:
 
         for pin, indexes in pin_rows.items():
             if len(indexes) > 1:
+                # A student may occupy one row for each event in a college sheet.
+                if all(len({str(normalized[i]["record"].get(field) or "").casefold()
+                            for i in indexes if normalized[i]["record"].get(field)}) <= 1
+                       for field in ("participant_name", "date_of_birth", "gender")):
+                    continue
                 for index in indexes:
+                    normalized[index]["status"] = "invalid"
                     normalized[index]["errors"].append(
                         f"Duplicate PIN '{pin}' appears in rows "
                         + ", ".join(str(i + 1) for i in indexes)

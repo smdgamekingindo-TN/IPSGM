@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from ipsgm.database.connection import get_connection
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.meet_excel import read_workbook, import_workbooks, write_workbook, write_entry_template
+from ipsgm.services.meet_excel import review_student_rows, read_workbook, import_workbooks, write_workbook, write_entry_template
 from ipsgm.ui.qt_dropdown import Dropdown
 
 
@@ -59,27 +59,32 @@ def confirm_entries(parent, files, level):
     heading.setObjectName("pageTitle")
     layout.addWidget(heading)
     layout.addWidget(QLabel(f"{level}     ·     {quantity(rows, 'row')} from {quantity(files, 'workbook')}"))
-    table = QTableWidget(min(len(rows), 50), 4)
-    table.setHorizontalHeaderLabels(["College", "PIN", "Student", "Event"])
+    flagged = [r for r in rows if r.get("review")]
+    preview = flagged + [r for r in rows if not r.get("review")][:max(0, 50-len(flagged))]
+    table = QTableWidget(len(preview), 5)
+    table.setHorizontalHeaderLabels(["College", "PIN", "Student", "Event", "Review"])
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setAlternatingRowColors(True)
     table.setShowGrid(False)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-    for index, row in enumerate(rows[:50]):
+    for index, row in enumerate(preview):
         events = []
         for field in ("sports", "games"):
             value = row.get(field)
             if value:
                 events.extend(value if isinstance(value, list) else [value])
         values = (f'{row["college_code"]} · {row["college_name"]}', row["pin_number"],
-                  row["participant_name"], ", ".join(events))
+                  row["participant_name"], ", ".join(events), row.get("review") or "—")
         for col, value in enumerate(values):
             item = QTableWidgetItem(value)
             item.setToolTip(value)
             table.setItem(index, col, item)
     layout.addWidget(table)
-    prefix = "Showing the first 50 rows. " if len(rows) > 50 else ""
+    table.resizeRowsToContents()
+    prefix = f"Showing {len(preview)} of {len(rows)} rows. "
+    if flagged:
+        prefix += "Review flagged rows first. Different colleges stay separate. Repeated events are ignored. "
     help_text = QLabel(prefix + "Matching PINs in the same college share one student record. "
                        "New events are added without changing approval status.")
     help_text.setWordWrap(True)
@@ -158,6 +163,8 @@ def _resolve_student_name_conflicts(parent, db, files):
     for _, sheets in files:
         for _, rows in sheets:
             for row in rows:
+                if row.get("skip_conflict"):
+                    continue
                 code = str(row.get("college_code") or "").strip().upper()
                 pin = str(row.get("pin_number") or "").strip().upper()
                 incoming_name = " ".join(str(row.get("participant_name") or "").split())
@@ -236,8 +243,9 @@ def import_excel(parent, kind):
                                 else ("", row.get("games", ""))
                             )
         count = sum(len(rows) for _, sheets in files for _, rows in sheets)
-        if kind == "Students" and any(row.get("entry_form") for _, sheets in files
-                                      for _, rows in sheets for row in rows):
+        if kind == "Students":
+            with get_connection() as db:
+                review_student_rows(db, files)
             if not confirm_entries(parent, files, selected_level):
                 return
         else:
@@ -275,9 +283,13 @@ def import_excel(parent, kind):
             parent.refresh_students()
         else:
             parent.refresh_staff()
-    summary = f"Added {added} new records. Found {skipped} repeat rows."
+    summary = f"Added {added} new records."
+    if kind == "Students":
+        summary += f"\n{skipped-conflicts} existing or repeated student entries checked for new events."
+    else:
+        summary += f" Found {skipped} repeat rows."
     if conflicts:
-        summary += f"\nSkipped {conflicts} PINs with conflicting records."
+        summary += f"\nSkipped {conflicts} conflicting entries."
     if unmatched:
         summary += f"\n{unmatched} event choices need review in Students."
         for detail in pending_details[:20]:
