@@ -6,11 +6,51 @@ from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
 from openpyxl import load_workbook
 
+from ipsgm.services.championship import Championship, FORMS
 from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.services.points_workbook_export_service import PointsWorkbookExportService
 
 
 class EventPointsServiceTests(unittest.TestCase):
+    def test_championship_forms(self):
+        for cid, event, pin, points in (
+            (self.college_id, "ath-b-100m", "01", 5),
+            (self.college_id, "ath-b-100m", "02", 2),
+            (self.college_id, "game-b-kabaddi", "03", 5),
+            (self.college_id, "game-b-kabaddi", "04", 5),
+            (self.other_college_id, "ath-b-100m", "05", 15),
+        ):
+            assignment = self.add_assignment(cid, event, pin)
+            self.service.record_score(assignment_id=assignment, points=points)
+        self.connection.execute("UPDATE students SET approval_status='APPROVED'")
+        report = Championship(self.connection, "Regional")
+        self.assertIn("010 · Test College — 12 pts", report.leaders()["Overall"])
+        self.assertIn("020", report.leaders()["Sports"])
+        self.assertFalse(Championship(self.connection, "State").players)
+        for form, cells in {
+            "Final": {"B7":"010", "D7":7, "S7":5, "D8":15, "S8":None, "U6":"Singles"},
+            "Sports": {"B6":"010", "E6":"01", "F6":5, "F7":2, "F8":15},
+            "Games": {"B7":"010", "E7":"03", "H7":5, "H8":5, "K6":"Doubles"},
+        }.items():
+            path = Path(self.temp_dir.name) / FORMS[form]
+            report.export(form, path)
+            sheet = load_workbook(path).active
+            for cell, expected in cells.items():
+                self.assertEqual(sheet[cell].value, expected, (form, cell))
+
+    def test_individual_fourth_place_breaks_tie(self):
+        a = self.add_assignment(self.college_id, "ath-b-100m", "11")
+        b = self.add_assignment(self.other_college_id, "ath-b-200m", "12")
+        self.connection.execute("UPDATE students SET approval_status='APPROVED'")
+        for assignment in (a, b):
+            self.service.record_score(assignment_id=assignment, points=1)
+        def result():
+            return Championship(self.connection, "Regional").leaders()["Individual sports"]
+        self.assertIn("Tie", result())
+        self.service.record_placements(assignment_ids=[a], place=4, tied=True)
+        self.assertIn("Player 11", result())
+        self.assertNotIn("Player 12", result())
+
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.context = get_connection(Path(self.temp_dir.name) / "points.sqlite3")

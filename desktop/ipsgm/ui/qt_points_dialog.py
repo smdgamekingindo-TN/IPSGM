@@ -7,13 +7,14 @@ from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QFileDialog,
+    QFileDialog, QMenu,
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
 )
 
 from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.database.connection import get_connection
+from ipsgm.services.championship import Championship, FORMS
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.event_service import EventService
 from ipsgm.services.staff_service import StaffService
@@ -50,9 +51,22 @@ class QtPointsEntryDialog(QDialog):
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
+        heading = WrapRow()
         title = QLabel("Points Entry")
         title.setObjectName("pageTitle")
-        root.addWidget(title)
+        heading.addWidget(title)
+        heading.addStretch(1)
+        championship = QPushButton("Championship")
+        championship.clicked.connect(self.show_championship)
+        heading.addWidget(championship)
+        export = QPushButton("Export Boys’ Points")
+        menu = QMenu(export)
+        for form, label in zip(FORMS, ("All colleges · Final points", "Sports · Participants", "Games · Participants")):
+            menu.addAction(label).triggered.connect(
+                lambda checked=False, key=form: self.export_points(key))
+        export.setMenu(menu)
+        heading.addWidget(export)
+        root.addLayout(heading)
         root.addWidget(QLabel(
             "Select an event, choose the participant or college team, then record the official finishing position. "
             "Points are calculated by the existing IPSGM scoring rules."
@@ -350,6 +364,38 @@ class QtPointsEntryDialog(QDialog):
             self.refresh_all()
         except Exception as exc:
             QMessageBox.critical(self, "Position not saved", str(exc))
+
+    def show_championship(self):
+        level = self.level.currentText()
+        try:
+            with get_connection() as connection:
+                leaders = Championship(connection, level).leaders()
+        except Exception as exc:
+            QMessageBox.warning(self, "Championship", str(exc))
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Championship")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(f"Boys · {level} · All colleges")
+        box.setInformativeText("\n\n".join(f"{key}\n{value}" for key, value in leaders.items())
+                               + "\n\nOverall requires points in both sports and games.")
+        box.exec()
+
+    def export_points(self, form):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export boys’ points · All colleges", FORMS[form], "Excel (*.xlsx)")
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
+        try:
+            with get_connection() as connection:
+                report = Championship(connection, self.level.currentText())
+            report.export(form, path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
+            return
+        QMessageBox.information(self, "Points exported", path)
 
     def open_winnings(self) -> None:
         dialog = QtWinningsDialog(self)
