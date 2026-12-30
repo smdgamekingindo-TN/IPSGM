@@ -127,17 +127,11 @@ def main() -> None:
             launch.click()
             picker.assert_called_once()
             assert "Athletics" in picker.call_args.args[1]
-        students.mobile.setText("0123456789")
-        students.dob.setText("31/02/2007")
-        assert "Invalid date" in students.entry_info.text()
-        students.dob.setText("01/01/1990")
-        assert "Over" in students.entry_info.text()
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
-            assert not students.save_student()
-        students.dob.setText("12/03/2007")
-        assert "Within age limit" in students.entry_info.text()
-        students.branch.setText("ECE")
-        students.year_of_study.setText("III")
+        # Registration no longer requires DOB, mobile, branch or year.
+        assert students.dob.isHidden() or not students.dob.isVisible()
+        assert students.mobile.isHidden() or not students.mobile.isVisible()
+        assert students.branch.isHidden() or not students.branch.isVisible()
+        assert students.year_of_study.isHidden() or not students.year_of_study.isVisible()
         back = next(b for b in students.findChildren(QPushButton) if "Dashboard" in b.text())
         back.click()
         dashboard.open_student_management()
@@ -147,20 +141,8 @@ def main() -> None:
             students.save_student()
         with get_connection() as connection:
             saved = connection.execute("SELECT mobile,date_of_birth,branch_department,year_of_study FROM students WHERE pin_number='NEW0'").fetchone()
-            assert tuple(saved) == ("0123456789", "2007-03-12", "ECE", "III")
-        students.approval_filter.setCurrentText("DOB issues")
-        assert students.table.rowCount() == 2
-        with patch.object(QMessageBox, "information") as info:
-            students.show_eligibility(0, 0)
-            assert "APPROVAL BLOCKED" in info.call_args.args[1]
-        students.table.selectRow(0)
-        students.table.cellClicked.emit(0, 1)
-        students.dob.setText("05/06/2009")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Save) as prompt, \
-                patch.object(QMessageBox, "information"):
-            students.approve_selected()
-            prompt.assert_called_once()
-        assert students.table.rowCount() == 1
+            assert tuple(saved) == (None, None, None, None)
+        assert "DOB issues" not in [students.approval_filter.itemText(i) for i in range(students.approval_filter.count())]
         students.approval_filter.setCurrentIndex(0)
         dashboard.open_money_calculator()
         calculator = dashboard.findChild(QtMoneyCalculatorDialog)
