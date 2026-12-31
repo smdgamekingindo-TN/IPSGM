@@ -12,6 +12,35 @@ from ipsgm.services.points_workbook_export_service import PointsWorkbookExportSe
 
 
 class EventPointsServiceTests(unittest.TestCase):
+    def test_winners_workbook(self):
+        from ipsgm.services.winners_export import export_winners
+        for pin, event, place, tie in [
+            ("01", "ath-b-100m", 1, False), ("02", "ath-b-100m", 2, False),
+            ("03", "ath-b-100m", 3, False), ("04", "game-b-kabaddi", 1, False),
+            ("05", "game-b-kabaddi", 1, False), ("06", "game-b-chess", 1, True),
+        ]:
+            aid = self.add_assignment(self.other_college_id if place == 2 else self.college_id, event, pin)
+            self.service.record_placements(assignment_ids=[aid], place=place, tied=tie)
+        self.connection.execute("UPDATE students SET approval_status='APPROVED'")
+        path = Path(self.temp_dir.name) / "results.xlsx"
+        export_winners(self.connection, "Regional", path)
+        book = load_workbook(path)
+        sports = next(r for r in book["Sports"].values if "Player 01" in str(r))
+        self.assertEqual(sports[1:], ("1st", "Test College", "010", "01", "Player 01"))
+        runner = next(r for r in book["Sports"].values if "Player 02" in str(r))
+        self.assertEqual(runner[1], "2nd")
+        self.assertEqual(runner[3:], ("020", "02", "Player 02"))
+        self.assertNotIn("Player 03", str(sports))
+        self.assertEqual(tuple(book["Games"].values)[1], ("Event", "1st", "2nd"))
+        games = {r[0]: r[1:] for r in book["Games"].values}
+        self.assertEqual(games["Kabaddi"], ("Test College", "—"))
+        self.assertEqual(games["Chess"], ("—", "—"))
+        book.close()
+        export_winners(self.connection, "State", path)
+        book = load_workbook(path)
+        self.assertFalse(any("Player" in str(r) for sheet in book for r in sheet.values))
+        book.close()
+
     def test_championship_forms(self):
         for cid, event, pin, points in (
             (self.college_id, "ath-b-100m", "01", 5),
@@ -28,15 +57,38 @@ class EventPointsServiceTests(unittest.TestCase):
         self.assertIn("020", report.leaders()["Sports"])
         self.assertFalse(Championship(self.connection, "State").players)
         for form, cells in {
-            "Final": {"B7":"010", "D7":7, "S7":5, "D8":15, "S8":None, "U6":"Singles"},
+            "Final": {"B7":"010", "D7":7, "S7":5, "D8":15, "S8":0, "U6":"Singles"},
             "Sports": {"B6":"010", "E6":"01", "F6":5, "F7":2, "F8":15},
             "Games": {"B7":"010", "E7":"03", "H7":5, "H8":5, "K6":"Doubles"},
         }.items():
             path = Path(self.temp_dir.name) / FORMS[form]
             report.export(form, path)
             sheet = load_workbook(path).active
+            self.assertEqual(sheet.cell(1, sheet.max_column).value, "Total")
+            start = 6 if form == "Sports" else 7
+            for row in sheet.iter_rows(min_row=start, values_only=True):
+                self.assertNotIn(None, row)
+                self.assertEqual(row[-1], sum(row[3 if form == "Final" else 5:-1]))
             for cell, expected in cells.items():
                 self.assertEqual(sheet[cell].value, expected, (form, cell))
+
+    def test_category_ranks(self):
+        for event, scores in (("ath-b-100m", [1, 5, 5]), ("game-b-chess", [2, 1, 3])):
+            for i, score in enumerate(scores):
+                aid = self.add_assignment(self.college_id, event, event[-1] + str(i))
+                self.service.record_score(assignment_id=aid, points=score)
+        self.connection.execute("UPDATE students SET approval_status='APPROVED'")
+        report = Championship(self.connection, "Regional")
+        for form, start, ranks, totals in (("Sports", 6, [1, 1, 3], [5, 5, 1]),
+                                           ("Games", 7, [1, 2, 3], [3, 2, 1])):
+            path = Path(self.temp_dir.name) / FORMS[form]
+            report.export(form, path, ranked=True)
+            book = load_workbook(path)
+            self.assertEqual(book.active["A1"].value, "Rank")
+            rows = list(book.active.values)[start-1:]
+            self.assertEqual([r[0] for r in rows], ranks)
+            self.assertEqual([r[-1] for r in rows], totals)
+            book.close()
 
     def test_individual_fourth_place_breaks_tie(self):
         a = self.add_assignment(self.college_id, "ath-b-100m", "11")

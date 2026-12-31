@@ -28,7 +28,7 @@ def main() -> None:
         from ipsgm.ui.qt_theme import apply_theme
         from ipsgm.ui.qt_money_dialog import QtMoneyCalculatorDialog
         from ipsgm.ui.qt_payment_dialog import QtPaymentManagementDialog
-        from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog, QtWinningsDialog
+        from ipsgm.ui.qt_points_dialog import QtPointsEntryDialog, QtWinningsDialog, ResultsExportDialog
         from ipsgm.ui.qt_event_selection_dialog import QtEventSelectionDialog
         from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 
@@ -336,6 +336,35 @@ def main() -> None:
             assert len(buttons) == 1, type(dialog)
             buttons[0].click()
         assert not errors, errors
+        for dialog in dialogs:
+            if not isinstance(dialog, (QtPointsEntryDialog, QtWinningsDialog)):
+                continue
+            opener = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Export Excel")
+            opener.click()
+            opener.click()
+            picker = dialog.findChild(ResultsExportDialog)
+            assert picker.isVisible() and len(dialog.findChildren(ResultsExportDialog)) == 1
+            choices = [b for b in picker.findChildren(QPushButton) if b.property("report")]
+            assert len(choices) == 8 and all(b.isVisible() for b in choices)
+            for index, action in enumerate(choices):
+                path = Path(data_dir) / f"{type(dialog).__name__}-{index}-{action.text()}.xlsx"
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")), \
+                     patch.object(QMessageBox, "information"), patch.object(QMessageBox, "warning") as warn:
+                    action.click()
+                    assert not warn.called, warn.call_args
+                book = load_workbook(path)
+                if action.property("report") == "Winners":
+                    assert book.sheetnames == [action.text()]
+                    headers = tuple(book.active.values)[1]
+                    if action.text() == "Sports":
+                        assert headers == ("Event", "Place", "College Name", "College Code", "PIN", "Name")
+                    else:
+                        assert headers == ("Event", "1st", "2nd")
+                else:
+                    assert book.active.cell(1, book.active.max_column).value == "Total"
+                    assert (book.active["A1"].value == "Rank") == (action.text() == "Ranked")
+                book.close()
+            picker.close()
         students, staff = dialogs[:2]
         assert not hasattr(students, "gender") and "Gender" not in students.HEADERS
         assert not any(hasattr(staff, key) for key in ("designation", "mobile", "category"))
@@ -358,8 +387,9 @@ def main() -> None:
             book = load_workbook(path)
             assert book.active.title == kind
             headers = {cell.value for cell in book.active[1]}
+            assert not {"Status", "Approval", None} & headers
             if kind == "Students":
-                assert headers == {"College Code", "College Name", "PIN", "Participant Name", "Sports", "Games", "Approval"}
+                assert headers == {"College Code", "College Name", "PIN", "Participant Name", "Sports", "Games"}
             else:
                 assert not {"Mobile", "DOB", "Designation", "Staff Category"} & headers
             book.close()

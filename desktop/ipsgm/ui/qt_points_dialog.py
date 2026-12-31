@@ -1,6 +1,7 @@
 """PySide6 points-entry workspace for student and staff event results."""
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from PySide6.QtCore import QSignalBlocker
@@ -9,7 +10,7 @@ from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFileDialog, QMenu,
+    QFileDialog, QGridLayout, QSizePolicy,
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
 )
@@ -21,6 +22,120 @@ from ipsgm.services.college_service import CollegeService
 from ipsgm.services.event_service import EventService
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.event_points_service import EventPointsService
+
+
+def results_button(window):
+    button = QPushButton("Export Excel")
+    button.setObjectName("primaryButton")
+
+    def show_exports():
+        dialog = window.findChild(ResultsExportDialog)
+        if dialog is None:
+            dialog = ResultsExportDialog(window)
+            fit_dialog(dialog)
+        dialog.showNormal()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    button.clicked.connect(show_exports)
+    return button
+
+
+class ResultsExportDialog(QDialog):
+    """Choose one workbook at a time and keep the picker open for further exports."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.level = parent.level.currentText()
+        self.setWindowTitle("Export Excel · IPSGM")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 18, 22, 18)
+        root.setSpacing(10)
+        top = QHBoxLayout()
+        title = QLabel("Export Excel")
+        title.setObjectName("pageTitle")
+        top.addWidget(title)
+        top.addStretch()
+        scope = QLabel(f"{self.level}  ·  All colleges")
+        scope.setObjectName("muted")
+        top.addWidget(scope)
+        root.addLayout(top)
+
+        def section(text):
+            root.addSpacing(6)
+            heading = QLabel(text)
+            heading.setObjectName("sectionTitle")
+            root.addWidget(heading)
+
+        def choice(label, form, title, **options):
+            button = QPushButton(label)
+            button.setAccessibleName(title)
+            button.setProperty("report", form)
+            button.setObjectName("primaryButton")
+            button.setCursor(Qt.PointingHandCursor)
+            button.setAutoDefault(False)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.clicked.connect(partial(self.export, form, title, **options))
+            return button
+
+        section("Participant points")
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        for row, form in enumerate(("Sports", "Games")):
+            grid.addWidget(QLabel(form), row, 0)
+            for col, label in enumerate(("Ranked", "Unranked"), 1):
+                grid.addWidget(choice(label, form, f"{form} - {label}", ranked=col == 1), row, col)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(2, 1)
+        grid.setColumnMinimumWidth(0, 88)
+        root.addLayout(grid)
+        hint = QLabel("Ranked by total points  ·  Unranked in college order")
+        hint.setObjectName("muted")
+        hint.setWordWrap(True)
+        root.addWidget(hint)
+
+        section("College-wise points")
+        root.addWidget(choice("All games and sports", "Final", "College-wise points"))
+        section("Winners and runners-up")
+        winners = QHBoxLayout()
+        for category in ("Sports", "Games", "Staff Games"):
+            winners.addWidget(choice(category, "Winners", f"{category} Winners and Runners-up",
+                                     category=category), 1)
+        root.addLayout(winners)
+        root.addStretch()
+        close = QPushButton("Close")
+        close.setAutoDefault(False)
+        close.clicked.connect(self.close)
+        root.addWidget(close, alignment=Qt.AlignRight)
+        self.resize(510, 440)
+
+    def export(self, form, title, _checked=False, *, ranked=False, category=None):
+        from ipsgm.services.winners_export import export_winners
+        from ipsgm.ui.qt_batch import run_batch
+
+        level = self.level
+        filename = FORMS["Final"] if form == "Final" else f"IPSGM {level} {title}.xlsx"
+        path, _ = QFileDialog.getSaveFileName(
+            self, f"{title} · All colleges · {level}", filename, "Excel (*.xlsx)")
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
+
+        def write():
+            with get_connection() as connection:
+                if form == "Winners":
+                    export_winners(connection, level, path, category=category)
+                    return
+                report = Championship(connection, level)
+            report.export(form, path, ranked=ranked)
+
+        try:
+            run_batch(self, "Export results", f"Writing {title}…", write)
+        except Exception as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
+            return
+        QMessageBox.information(self, "Results exported", path)
 
 
 class QtPointsEntryDialog(QDialog):
@@ -60,13 +175,7 @@ class QtPointsEntryDialog(QDialog):
         championship = QPushButton("Championship")
         championship.clicked.connect(self.show_championship)
         heading.addWidget(championship)
-        export = QPushButton("Export Boys’ Points")
-        menu = QMenu(export)
-        for form, label in zip(FORMS, ("All colleges · Final points", "Sports · Participants", "Games · Participants")):
-            menu.addAction(label).triggered.connect(
-                lambda checked=False, key=form: self.export_points(key))
-        export.setMenu(menu)
-        heading.addWidget(export)
+        heading.addWidget(results_button(self))
         root.addLayout(heading)
         root.addWidget(QLabel(
             "Select an event, choose the participant or college team, then record the official finishing position. "
@@ -385,22 +494,6 @@ class QtPointsEntryDialog(QDialog):
                                + "\n\nOverall requires points in both sports and games.")
         box.exec()
 
-    def export_points(self, form):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export boys’ points · All colleges", FORMS[form], "Excel (*.xlsx)")
-        if not path:
-            return
-        if not path.lower().endswith(".xlsx"):
-            path += ".xlsx"
-        try:
-            with get_connection() as connection:
-                report = Championship(connection, self.level.currentText())
-            report.export(form, path)
-        except Exception as exc:
-            QMessageBox.warning(self, "Export failed", str(exc))
-            return
-        QMessageBox.information(self, "Points exported", path)
-
     def open_winnings(self) -> None:
         dialog = QtWinningsDialog(self)
         dialog.setModal(False)
@@ -532,9 +625,7 @@ class QtWinningsDialog(QDialog):
             column.addWidget(QLabel(label))
             column.addWidget(widget)
             filters.addLayout(column, 2 if widget is self.event_combo or widget is self.college else 1)
-        export = QPushButton("Export Points Entry Excel")
-        export.clicked.connect(self.export_winnings)
-        filters.addWidget(export, alignment=Qt.AlignmentFlag.AlignBottom)
+        filters.addWidget(results_button(self))
         filters.addWidget(refresh_button(self))
         root.addLayout(filters)
         self.count = QLabel("0 recorded results")
@@ -646,38 +737,3 @@ class QtWinningsDialog(QDialog):
             self.count.setText("Could not refresh winnings.")
             if not silent:
                 QMessageBox.critical(self, "Winnings refresh failed", str(exc))
-
-    def export_winnings(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export IPSGM Points Entry", "IPSGM_Points_Entry.xlsx",
-            "Excel workbook (*.xlsx)",
-        )
-        if not path:
-            return
-        if not path.casefold().endswith(".xlsx"):
-            path += ".xlsx"
-        selected = self.event_options.get(self.event_combo.currentText())
-        try:
-            from ipsgm.services.points_workbook_export_service import PointsWorkbookExportService
-
-            with get_connection() as connection:
-                result = PointsWorkbookExportService(connection).export(
-                    path,
-                    competition_level=self.level.currentText(),
-                    college_id=self.college_ids.get(self.college.currentText()),
-                    student_event_id=(
-                        selected[1] if selected is not None and selected[0] == "STUDENT" else None
-                    ),
-                    staff_event_id=(
-                        selected[1] if selected is not None and selected[0] == "STAFF" else None
-                    ),
-                )
-            QMessageBox.information(
-                self, "Export complete",
-                f'Exported {result["participants"]} participant(s) across '
-                f'{result["sheets"]} import-format worksheet(s).\n'
-                "Event cells contain awarded points instead of tick marks.\n\n"
-                f"Saved to:\n{path}",
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Export failed", str(exc))

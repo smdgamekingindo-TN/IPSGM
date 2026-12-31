@@ -286,9 +286,10 @@ class ChestNumberAllocatorDialog(QDialog):
             workbook = Workbook()
             sheet = workbook.active
             sheet.title = "Chest Numbers"
-            sheet.append(self.model.headers)
+            columns = [i for i, name in enumerate(self.model.headers) if name != "Status"]
+            sheet.append([self.model.headers[i] for i in columns])
             for row in self.model.rows:
-                sheet.append(row["values"])
+                sheet.append([row["values"][i] for i in columns])
             sheet.freeze_panes = "A2"
             sheet.auto_filter.ref = sheet.dimensions
             for cells in sheet.columns:

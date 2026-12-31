@@ -850,12 +850,13 @@ class CollegeParticipantsDialog(QDialog):
             workbook = Workbook()
             sheet = workbook.active
             sheet.title = "Participants"
-            sheet.append(list(self.HEADERS))
+            headers = self.HEADERS[:-1]  # Payment status stays on screen only.
+            sheet.append(headers)
             for row_index in range(self.table.rowCount()):
                 sheet.append([
                     self.table.item(row_index, column).text()
                     if self.table.item(row_index, column) else ""
-                    for column in range(self.table.columnCount())
+                    for column in range(len(headers))
                 ])
             sheet.freeze_panes = "A2"
             sheet.auto_filter.ref = sheet.dimensions

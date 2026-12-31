@@ -13,8 +13,8 @@ from ipsgm.services.staff_service import StaffService
 
 
 HEADERS = {
-    "Students": ("College Code", "College Name", "PIN", "Participant Name", "Sports", "Games", "Approval"),
-    "Staff": ("College Code", "College Name", "Staff Name", "Staff Code", "Gender", "Games", "Approval"),
+    "Students": ("College Code", "College Name", "PIN", "Participant Name", "Sports", "Games"),
+    "Staff": ("College Code", "College Name", "Staff Name", "Staff Code", "Gender", "Games"),
     "Rooms": ("Room Number", "Room Limit", "Room Type"),
 }
 MARKS = {"✓", "✔", "√", "☑", "tick", "x", "yes", "1", "true", "y"}

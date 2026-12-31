@@ -84,7 +84,7 @@ Set `IPSGM_DATA_DIR` to use another data directory. Local database files are exc
 
 Choose **Students → Import Students**. Select one or more boys’ Athletics and Games detailed entry forms. The polytechnic heading supplies the college name and code. Enter each participant’s name and PIN and mark events with a tick, X, Yes or 1. Review the preview before confirming. Matching students gain new events when you import another form.
 
-Student exports contain college code, college name, PIN, participant name, sports, games and approval. The college participants window lists ID, name, rooms and payment status. Use a database backup for full transfers.
+Student exports contain college code, college name, PIN, participant name, sports and games. Approval and payment status stay on screen. The college participants export lists ID, name and rooms. Chest exports omit status, room allocations omit stay days, and the payment CSV excludes voided payments. Use a database backup for full transfers.
 
 - **Staff** accepts the same tick layout with staff events, or an exported staff list. Use Staff Code or CFMS ID when available. Games use the active IPSGM level.
 - **Rooms** reads Room Number and Room Limit. Room Type is optional and defaults to mixed. Use the allocation controls after adding rooms.

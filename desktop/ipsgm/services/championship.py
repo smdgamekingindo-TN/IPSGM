@@ -31,6 +31,16 @@ class Championship:
         self.fourths = Counter()
         self.events = {"Sports": list(SPORTS), "Games": list(GAMES)}
         self.extra = {}
+        # Include active events beyond the original templates even before scoring.
+        for event in connection.execute("""
+            SELECT event_code, event_name, sport_type FROM events
+            WHERE is_active=1 AND gender_category='Male' ORDER BY id
+        """):
+            category = "Games" if event["sport_type"] == "games" else "Sports"
+            code = event["event_code"]
+            if code not in self.events[category]:
+                self.events[category].append(code)
+                self.extra[code] = event["event_name"]
         rows = connection.execute("""
             WITH results AS (
                 SELECT s.college_id, s.id AS student_id, s.participant_name, s.pin_number,
@@ -58,10 +68,6 @@ class Championship:
                 continue
             code, points = row["event_code"], row["points"]
             games = row["sport_type"] == "games"
-            category = "Games" if games else "Sports"
-            if code not in self.events[category]:
-                self.events[category].append(code)
-                self.extra[code] = row["event_name"]
             self.players[sid] = (cid, row["participant_name"], row["pin_number"])
             self.details.setdefault(sid, {})[code] = points
             # One entry per college in a game or relay, even with multiple players.
@@ -101,34 +107,48 @@ class Championship:
         return {"Individual sports": winners(athletes), "Sports": winners(sports),
                 "Games": winners(games), "Overall": winners(overall)}
 
-    def export(self, form, path):
+    def export(self, form, path, *, ranked=False):
         sheet = load_workbook(TEMPLATES / FORMS[form]).active
         final = form == "Final"
         start = 6 if form == "Sports" else 7
         keys = list(SPORTS + GAMES) + list(self.extra) if final else self.events[form]
         offset = 4 if final else 6
-        for col, key in enumerate(keys, offset):
-            if key in self.extra:
+        columns = [*keys, "Total"]
+        for col, key in enumerate(columns, offset):
+            if key == "Total" or key in self.extra:
                 sheet.merge_cells(start_row=1, end_row=start-1, start_column=col, end_column=col)
-                header = sheet.cell(1, col, self.extra[key])
+                header = sheet.cell(1, col, self.extra.get(key, key))
                 header.data_type = "s"
                 header._style = copy(sheet.cell(1, offset)._style)
+                sheet.column_dimensions[header.column_letter].width = 10
                 sheet.cell(start, col)._style = copy(sheet.cell(start, offset)._style)
         if final:
             rows = ((self.colleges[cid], scores) for cid, scores in self.scores.items())
         else:
+            included = set(keys)
             rows = (((*self.colleges[cid], name, pin), self.details[sid])
                     for sid, (cid, name, pin) in self.players.items()
-                    if self.details[sid].keys() & set(keys))
-        for index, (identity, scores) in enumerate(rows):
+                    if not included.isdisjoint(self.details[sid]))
+        entries = [(identity, [scores.get(key, 0) for key in keys])
+                   for identity, scores in rows]
+        if ranked:
+            sheet["A1"] = "Rank"
+            entries.sort(key=lambda entry: -sum(entry[1]))
+        previous_total = None
+        for index, (identity, points) in enumerate(entries):
             row = start + index
             sheet.row_dimensions[row].height = sheet.row_dimensions[start].height
-            values = [index + 1, *identity, *(scores.get(key) for key in keys)]
+            total = sum(points)
+            if not ranked or total != previous_total:
+                position = index + 1
+            previous_total = total
+            values = [position, *identity, *points, total]
             for col, value in enumerate(values, 1):
                 cell = sheet.cell(row, col)
                 cell._style = copy(sheet.cell(start, col)._style)
                 cell.value = value
                 if isinstance(value, str):
                     cell.data_type = "s"
+        sheet.freeze_panes = sheet.cell(start, offset)
         sheet.print_title_rows = f"1:{start-1}"
         sheet.parent.save(path)

@@ -339,14 +339,13 @@ def visible_rows(parent, kind):
         if kind == "Students":
             # Keep the existing workbook layout independent of visible columns.
             events = [table.item(i, parent.HEADERS.index(field)).text()
-                      for field in ("Sports", "Games", "Approval")]
+                      for field in ("Sports", "Games")]
             rows.append(prefix + [
                 person["pin_number"], person["participant_name"], *("" if value == "—" else value for value in events),
             ])
         else:
             rows.append(prefix + [person["full_name"], person["staff_code"], person["gender"],
-                                  ", ".join(games[sid, active_level]),
-                                  person["approval_status"]])
+                                  ", ".join(games[sid, active_level])])
     return rows
 
 

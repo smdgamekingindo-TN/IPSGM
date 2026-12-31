@@ -202,23 +202,25 @@ class QtPaymentManagementDialog(QDialog):
                 rows = PaymentService(connection).list_payments(
                     college_id=college_id, competition_level=self.level.currentText()
                 )
+            # Without a status column a reversal would look like a valid payment.
+            rows = [row for row in rows if not row["is_voided"]]
             with open(path, "w", newline="", encoding="utf-8-sig") as handle:
                 writer = csv.writer(handle)
                 writer.writerow([
                     "Receipt Number", "College", "Charge", "Level",
                     "Amount (INR)", "Paid On",
-                    "Notes", "Status",
+                    "Notes",
                 ])
                 for row in rows:
                     writer.writerow([
                         row["receipt_number"], row["college_name"],
                         row["charge_description"], row["level_code"] or "ONE-TIME",
                         f'{row["amount_paise"] / 100:.2f}', row["paid_on"],
-                        row["notes"] or "", "Voided" if row["is_voided"] else "Paid",
+                        row["notes"] or "",
                     ])
             QMessageBox.information(
                 self, "Export complete",
-                f"Exported {len(rows)} payment record(s) to:\n{path}",
+                f"Exported {len(rows)} payment record(s) (voided payments excluded) to:\n{path}",
             )
         except Exception as exc:
             QMessageBox.critical(self, "Export failed", str(exc))

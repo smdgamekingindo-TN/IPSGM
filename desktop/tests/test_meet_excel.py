@@ -216,7 +216,7 @@ class MeetExcelTests(unittest.TestCase):
         self.assertEqual(import_workbooks(self.db, "Rooms", [file, file]), (1, 1, 0, 0, []))
         self.assertEqual(self.db.execute("SELECT capacity FROM accommodation_rooms").fetchone()[0], 40)
         self.assertFalse(self.db.execute("SELECT * FROM room_allocations").fetchall())
-        write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "", "Chess", "PENDING"]])
+        write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "", "Chess"]])
         sheets = read_workbook(path, "Students")
         self.assertEqual(sheets[0][1][0]["pin_number"], "001")
         import_workbooks(self.db, "Students", [(path, sheets)])

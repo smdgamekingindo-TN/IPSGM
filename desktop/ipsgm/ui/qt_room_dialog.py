@@ -422,12 +422,12 @@ class QtRoomAllocationDialog(QDialog):
             sheet.title = "Room Allocations"
             sheet.append(["Room", "Room Type", "Host College", "Participant College",
                           "College Code", "Competition Level", "Allocated People",
-                          "Room Capacity", "Stay Days", "Notes"])
+                          "Room Capacity", "Notes"])
             for row in rows:
                 sheet.append([
                     row["room_number"], row["room_type"], row["host_college"],
                     row["participant_college"], row["college_code"], row["competition_level"],
-                    row["allocated_students"], row["student_capacity"], row["stay_days"], row["notes"],
+                    row["allocated_students"], row["student_capacity"], row["notes"],
                 ])
             sheet.freeze_panes = "A2"
             sheet.auto_filter.ref = sheet.dimensions
