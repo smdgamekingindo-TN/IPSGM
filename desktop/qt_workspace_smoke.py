@@ -271,7 +271,7 @@ def main() -> None:
         event_selection.event_combo.setCurrentIndex(event_selection.event_combo.findData(event_id))
         assert event_selection.table.rowCount() == 3, errors
         assert not event_selection.table.isColumnHidden(0)
-        assert event_selection.table.columnCount() == 4
+        assert event_selection.table.columnCount() == 6
         assert event_selection.table.horizontalHeaderItem(1).text() == "PIN"
         with get_connection() as connection:
             pending_id = connection.execute(
@@ -308,6 +308,12 @@ def main() -> None:
             book = load_workbook(path)
             headers, *records = book.active.values
             assert len(records) == expected
+            assert headers[:2] == ("College Code", "College Name")
+            table = event_selection.table
+            columns = [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
+            for index, record in enumerate(records):
+                assert record[:2] == ("C1", "Example")
+                assert tuple(table.item(index, columns.index(h)).text() for h in headers[:2]) == record[:2]
             assert "Approval" not in headers and "Status" not in headers
             assert all("PENDING" not in row and "APPROVED" not in row for row in records)
             assert all(row[headers.index("Events")] for row in records)

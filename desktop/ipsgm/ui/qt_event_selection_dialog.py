@@ -24,7 +24,9 @@ from ipsgm.ui.qt_dropdown import Dropdown
 class QtEventSelectionDialog(QDialog):
     """Display students or staff matching the selected college and event."""
 
-    HEADERS = ("Chest No.", "PIN", "Student Name", "Approval")
+    COLLEGE_HEADERS = ("College Code", "College Name")
+    HEADERS = ("Chest No.", "PIN", "Student Name", *COLLEGE_HEADERS, "Approval")
+    STAFF_HEADERS = ("Chest No.", "CFMS ID", "Staff Name", "Gender", *COLLEGE_HEADERS, "Approval")
 
     def refresh_data(self):
         self.reload_options()
@@ -156,12 +158,14 @@ class QtEventSelectionDialog(QDialog):
         self.export_button.setEnabled(False)
         self._export_rows = []
         is_sports = (not is_staff) and (self.event_type.currentText() == "Sports")
-        self.table.setColumnCount(5 if is_staff else 4)
-        self.table.setHorizontalHeaderLabels(
-            ("Chest No.", "CFMS ID", "Staff Name", "Gender", "Approval")
-            if is_staff
-            else self.HEADERS
-        )
+        headers = self.STAFF_HEADERS if is_staff else self.HEADERS
+        self.table.setColumnCount(len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for name in ("Chest No.", "College Code", "Gender", "Approval"):
+            if name in headers:
+                header.setSectionResizeMode(headers.index(name), QHeaderView.ResizeMode.ResizeToContents)
         self.table.setColumnHidden(0, not is_sports)
         if hasattr(self.table, "quick_view"):
             self.table.quick_view.sync_columns()
@@ -247,7 +251,7 @@ class QtEventSelectionDialog(QDialog):
             events.setdefault(key, set()).add(row["event_name"])
 
         identity = ("CFMS ID", "Staff Name", "Gender") if is_staff else ("PIN", "Student Name")
-        self._export_headers = ("College Code", "College Name", *identity, "Events")
+        self._export_headers = (*self.COLLEGE_HEADERS, *identity, "Events")
         if is_sports:
             self._export_headers += ("Chest No.",)
         rows = []
@@ -255,8 +259,9 @@ class QtEventSelectionDialog(QDialog):
             chest = str(row["chest_number"] or "—") if is_sports else "—"
             fields = ((row["staff_code"] or "—", row["full_name"], row["gender"] or "—")
                       if is_staff else (row["pin_number"], row["participant_name"]))
-            rows.append((chest, *fields, (row["approval_status"] or "PENDING").upper()))
-            record = [row["college_code"], row["college_name"], *fields,
+            college = (row["college_code"], row["college_name"])
+            rows.append((chest, *fields, *college, (row["approval_status"] or "PENDING").upper()))
+            record = [*college, *fields,
                       ", ".join(sorted(events[key], key=str.casefold))]
             if is_sports:
                 record.append(chest)

@@ -140,11 +140,13 @@ def main():
         settle()
         scene = events.table.quick_view.scene
         assert scene.property("titles")[1] == "CFMS ID"
+        assert scene.property("titles")[4:6] == ["College Code", "College Name"]
         assert scene.property("hiddenColumns") == [0]
         events.participant_type.setCurrentText("Students")
         events.event_type.setCurrentText("Sports")
         settle()
         assert scene.property("titles")[1] == "PIN"
+        assert scene.property("titles")[3:5] == ["College Code", "College Name"]
         assert scene.property("hiddenColumns") == []
         events.close()
 
