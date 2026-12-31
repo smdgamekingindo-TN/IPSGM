@@ -297,11 +297,29 @@ def main() -> None:
                 """INSERT INTO staff_event_assignments (staff_id,staff_event_id,competition_level_id)
                    VALUES (?,?,?)""", (staff_id, staff_event_id, level_id)
             )
+        from openpyxl import load_workbook
+
+        def check_event_export(expected):
+            path = Path(data_dir) / f"events-{expected}.xlsx"
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")), \
+                 patch.object(QMessageBox, "information"), patch.object(QMessageBox, "warning") as warn:
+                event_selection.export_button.click()
+                assert not warn.called, warn.call_args
+            book = load_workbook(path)
+            headers, *records = book.active.values
+            assert len(records) == expected
+            assert "Approval" not in headers and "Status" not in headers
+            assert all("PENDING" not in row and "APPROVED" not in row for row in records)
+            assert all(row[headers.index("Events")] for row in records)
+            book.close()
+            return headers, records
+
         event_selection.refresh_participants()
         assert event_selection.table.rowCount() == 4, errors
         event_selection.event_type.setCurrentText("Games")
         assert event_selection.table.isColumnHidden(0)
         assert event_selection.table.rowCount() == 0, errors
+        assert not event_selection.export_button.isEnabled()
         event_selection.participant_type.setCurrentText("Staff")
         assert event_selection.event_type_wrap.isHidden()
         assert event_selection.table.isColumnHidden(0)
@@ -309,10 +327,14 @@ def main() -> None:
         event_selection.event_combo.setCurrentText("All")
         assert event_selection.table.rowCount() == 1, errors
         assert event_selection.table.item(0, 1).text() == "CFMS123"
+        headers, records = check_event_export(1)
+        assert "Chest No." not in headers and records[0][headers.index("CFMS ID")] == "CFMS123"
         event_selection.participant_type.setCurrentText("Students")
         event_selection.event_type.setCurrentText("Sports")
         event_selection.event_combo.setCurrentText("All")
         assert event_selection.table.rowCount() == 4, errors
+        headers, records = check_event_export(4)
+        assert "Chest No." in headers and "PIN" in headers
         event_selection.close()
         # Room allocation provisions the configured host college through the existing service.
         dialogs = [

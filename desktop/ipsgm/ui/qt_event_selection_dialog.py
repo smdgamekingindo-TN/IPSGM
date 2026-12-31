@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.services.meet_excel import write_workbook
+from ipsgm.ui.qt_batch import run_batch
+
 from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractItemView, QDialog, QFileDialog, QMessageBox, QHeaderView, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -76,6 +79,10 @@ class QtEventSelectionDialog(QDialog):
 
         refresh = refresh_button(self)
         filters.addWidget(refresh)
+        self.export_button = QPushButton("Export Excel")
+        self.export_button.setObjectName("primaryButton")
+        self.export_button.clicked.connect(self.export_excel)
+        filters.addWidget(self.export_button)
         root.addLayout(filters)
 
         self.summary = QLabel("—")
@@ -146,6 +153,8 @@ class QtEventSelectionDialog(QDialog):
 
     def refresh_participants(self, *_args: Any) -> None:
         is_staff = self.participant_type.currentText() == "Staff"
+        self.export_button.setEnabled(False)
+        self._export_rows = []
         is_sports = (not is_staff) and (self.event_type.currentText() == "Sports")
         self.table.setColumnCount(5 if is_staff else 4)
         self.table.setHorizontalHeaderLabels(
@@ -177,25 +186,18 @@ class QtEventSelectionDialog(QDialog):
             with get_connection() as connection:
                 staff_rows = connection.execute(
                     f"""SELECT DISTINCT s.id AS staff_id, s.staff_code, s.full_name,
-                               s.gender, s.approval_status, c.college_code
+                               s.gender, s.approval_status, c.college_code, c.name AS college_name, e.event_name
                         FROM staff_event_assignments a
                         JOIN staff_members s ON s.id = a.staff_id
+                        JOIN staff_events e ON e.id = a.staff_event_id
                         JOIN colleges c ON c.id = s.college_id
                         WHERE a.competition_level_id=(SELECT id FROM competition_levels WHERE code=?)
                           AND s.is_active = 1{event_clause}{college_clause}
                         ORDER BY c.college_code, s.full_name COLLATE NOCASE""",
                     [meet_level().upper(), *params],
                 ).fetchall()
-            rows = [
-                (
-                    "—",
-                    str(row["staff_code"]),
-                    str(row["full_name"]),
-                    str(row["gender"] or "—"),
-                    str(row["approval_status"] or "PENDING").upper(),
-                )
-                for row in staff_rows
-            ]
+            participants = staff_rows
+            id_key = "staff_id"
         else:
             sport_type = "athletics" if is_sports else "games"
             params = [sport_type]
@@ -210,7 +212,7 @@ class QtEventSelectionDialog(QDialog):
             with get_connection() as connection:
                 assigned_rows = connection.execute(
                     f"""SELECT s.id AS student_id, s.chest_number, s.pin_number, s.participant_name,
-                               s.approval_status
+                               s.approval_status, c.college_code, c.name AS college_name, e.event_name
                         FROM event_assignments a
                         JOIN students s ON s.id = a.student_id
                         JOIN colleges c ON c.id = s.college_id
@@ -223,7 +225,7 @@ class QtEventSelectionDialog(QDialog):
                 ).fetchall()
                 preferred_rows = connection.execute(
                     f"""SELECT s.id AS student_id, s.chest_number, s.pin_number, s.participant_name,
-                               s.approval_status
+                               s.approval_status, c.college_code, c.name AS college_name, e.event_name
                         FROM participant_event_preferences p
                         JOIN students s ON s.id = p.student_id
                         JOIN colleges c ON c.id = s.college_id
@@ -233,18 +235,33 @@ class QtEventSelectionDialog(QDialog):
                         ORDER BY c.college_code, s.participant_name COLLATE NOCASE""",
                     params,
                 ).fetchall()
-            by_student: dict[int, tuple[str, ...]] = {}
-            for row in (*assigned_rows, *preferred_rows):
-                sid = int(row["student_id"])
-                if sid in by_student:
-                    continue
-                by_student[sid] = (
-                    str(row["chest_number"] or "—"),
-                    str(row["pin_number"]),
-                    str(row["participant_name"]),
-                    str(row["approval_status"] or "PENDING").upper(),
-                )
-            rows = list(by_student.values())
+            participants = (*assigned_rows, *preferred_rows)
+            id_key = "student_id"
+
+        # Keep the same participant order and filter snapshot in the view and workbook.
+        people = {}
+        events = {}
+        for row in participants:
+            key = row[id_key]
+            people.setdefault(key, row)
+            events.setdefault(key, set()).add(row["event_name"])
+
+        identity = ("CFMS ID", "Staff Name", "Gender") if is_staff else ("PIN", "Student Name")
+        self._export_headers = ("College Code", "College Name", *identity, "Events")
+        if is_sports:
+            self._export_headers += ("Chest No.",)
+        rows = []
+        for key, row in people.items():
+            chest = str(row["chest_number"] or "—") if is_sports else "—"
+            fields = ((row["staff_code"] or "—", row["full_name"], row["gender"] or "—")
+                      if is_staff else (row["pin_number"], row["participant_name"]))
+            rows.append((chest, *fields, (row["approval_status"] or "PENDING").upper()))
+            record = [row["college_code"], row["college_name"], *fields,
+                      ", ".join(sorted(events[key], key=str.casefold))]
+            if is_sports:
+                record.append(chest)
+            self._export_rows.append(record)
+        self.export_button.setEnabled(bool(rows))
 
         self.table.setUpdatesEnabled(False)
         self.table.setRowCount(len(rows))
@@ -265,3 +282,23 @@ class QtEventSelectionDialog(QDialog):
             if count
             else "No participants found for the selected inputs."
         )
+
+    def export_excel(self):
+        if not self._export_rows:
+            return
+        category = "Staff Games" if self.participant_type.currentText() == "Staff" else self.event_type.currentText()
+        title = f"{meet_level()} {category}"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export event selection", f"IPSGM {title} Roster.xlsx", "Excel (*.xlsx)")
+        if not path:
+            return
+        if not path.lower().endswith(".xlsx"):
+            path += ".xlsx"
+        headers, rows = self._export_headers, self._export_rows
+        try:
+            run_batch(self, "Export Excel", "Writing event roster…",
+                      lambda: write_workbook(path, title, rows, headers=headers))
+        except Exception as exc:
+            QMessageBox.warning(self, "Export failed", str(exc))
+            return
+        QMessageBox.information(self, "Export complete", f"Saved {len(rows)} participant(s) to {path}")

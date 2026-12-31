@@ -424,16 +424,16 @@ def import_workbooks(db, kind, files):
     return added, skipped, conflicts, unmatched, pending_event_details
 
 
-def write_workbook(path, kind, rows):
+def write_workbook(path, kind, rows, *, headers=None):
     book = Workbook()
     sheet = book.active
     sheet.title = kind
-    sheet.append(HEADERS[kind])
+    sheet.append(headers if headers is not None else HEADERS[kind])
     for cell in sheet[1]:
         cell.fill = PatternFill("solid", fgColor="194C8C")
         cell.font = Font(color="FFFFFF", bold=True)
         sheet.column_dimensions[cell.column_letter].width = 38 if cell.value in {
-            "College Name", "Participant Name", "Staff Name", "Sports", "Games", "State Games"
+            "College Name", "Participant Name", "Student Name", "Staff Name", "Events", "Sports", "Games", "State Games"
         } else 19
     for number, row in enumerate(rows, 2):
         sheet.append(row)
