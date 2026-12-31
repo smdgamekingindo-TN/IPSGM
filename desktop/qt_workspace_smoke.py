@@ -345,7 +345,9 @@ def main() -> None:
             picker = dialog.findChild(ResultsExportDialog)
             assert picker.isVisible() and len(dialog.findChildren(ResultsExportDialog)) == 1
             choices = [b for b in picker.findChildren(QPushButton) if b.property("report")]
-            assert len(choices) == 8 and all(b.isVisible() for b in choices)
+            assert all(b.isVisible() for b in choices)
+            assert sorted(b.property("report") for b in choices) == [
+                "Final", "Games", "Sports", "Winners", "Winners", "Winners"]
             for index, action in enumerate(choices):
                 path = Path(data_dir) / f"{type(dialog).__name__}-{index}-{action.text()}.xlsx"
                 with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")), \
@@ -362,7 +364,7 @@ def main() -> None:
                         assert headers == ("Event", "1st", "2nd")
                 else:
                     assert book.active.cell(1, book.active.max_column).value == "Total"
-                    assert (book.active["A1"].value == "Rank") == (action.text() == "Ranked")
+                    assert book.active["A1"].value != "Rank"
                 book.close()
             picker.close()
         students, staff = dialogs[:2]

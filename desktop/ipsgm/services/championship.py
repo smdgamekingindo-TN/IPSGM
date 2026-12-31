@@ -107,7 +107,7 @@ class Championship:
         return {"Individual sports": winners(athletes), "Sports": winners(sports),
                 "Games": winners(games), "Overall": winners(overall)}
 
-    def export(self, form, path, *, ranked=False):
+    def export(self, form, path):
         sheet = load_workbook(TEMPLATES / FORMS[form]).active
         final = form == "Final"
         start = 6 if form == "Sports" else 7
@@ -129,20 +129,11 @@ class Championship:
             rows = (((*self.colleges[cid], name, pin), self.details[sid])
                     for sid, (cid, name, pin) in self.players.items()
                     if not included.isdisjoint(self.details[sid]))
-        entries = [(identity, [scores.get(key, 0) for key in keys])
-                   for identity, scores in rows]
-        if ranked:
-            sheet["A1"] = "Rank"
-            entries.sort(key=lambda entry: -sum(entry[1]))
-        previous_total = None
-        for index, (identity, points) in enumerate(entries):
+        for index, (identity, scores) in enumerate(rows):
             row = start + index
             sheet.row_dimensions[row].height = sheet.row_dimensions[start].height
-            total = sum(points)
-            if not ranked or total != previous_total:
-                position = index + 1
-            previous_total = total
-            values = [position, *identity, *points, total]
+            points = [scores.get(key, 0) for key in keys]
+            values = [index + 1, *identity, *points, sum(points)]
             for col, value in enumerate(values, 1):
                 cell = sheet.cell(row, col)
                 cell._style = copy(sheet.cell(start, col)._style)

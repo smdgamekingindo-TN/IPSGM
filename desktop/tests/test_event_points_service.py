@@ -72,21 +72,21 @@ class EventPointsServiceTests(unittest.TestCase):
             for cell, expected in cells.items():
                 self.assertEqual(sheet[cell].value, expected, (form, cell))
 
-    def test_category_ranks(self):
+    def test_category_exports_preserve_college_order(self):
         for event, scores in (("ath-b-100m", [1, 5, 5]), ("game-b-chess", [2, 1, 3])):
             for i, score in enumerate(scores):
                 aid = self.add_assignment(self.college_id, event, event[-1] + str(i))
                 self.service.record_score(assignment_id=aid, points=score)
         self.connection.execute("UPDATE students SET approval_status='APPROVED'")
         report = Championship(self.connection, "Regional")
-        for form, start, ranks, totals in (("Sports", 6, [1, 1, 3], [5, 5, 1]),
-                                           ("Games", 7, [1, 2, 3], [3, 2, 1])):
+        for form, start, numbers, totals in (("Sports", 6, [1, 2, 3], [1, 5, 5]),
+                                           ("Games", 7, [1, 2, 3], [2, 1, 3])):
             path = Path(self.temp_dir.name) / FORMS[form]
-            report.export(form, path, ranked=True)
+            report.export(form, path)
             book = load_workbook(path)
-            self.assertEqual(book.active["A1"].value, "Rank")
+            self.assertNotEqual(book.active["A1"].value, "Rank")
             rows = list(book.active.values)[start-1:]
-            self.assertEqual([r[0] for r in rows], ranks)
+            self.assertEqual([r[0] for r in rows], numbers)
             self.assertEqual([r[-1] for r in rows], totals)
             book.close()
 

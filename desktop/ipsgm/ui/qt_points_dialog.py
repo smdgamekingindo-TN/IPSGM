@@ -10,7 +10,7 @@ from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFileDialog, QGridLayout, QSizePolicy,
+    QFileDialog, QSizePolicy,
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QHeaderView,
 )
@@ -79,20 +79,10 @@ class ResultsExportDialog(QDialog):
             return button
 
         section("Participant points")
-        grid = QGridLayout()
-        grid.setSpacing(8)
-        for row, form in enumerate(("Sports", "Games")):
-            grid.addWidget(QLabel(form), row, 0)
-            for col, label in enumerate(("Ranked", "Unranked"), 1):
-                grid.addWidget(choice(label, form, f"{form} - {label}", ranked=col == 1), row, col)
-        grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(2, 1)
-        grid.setColumnMinimumWidth(0, 88)
-        root.addLayout(grid)
-        hint = QLabel("Ranked by total points  ·  Unranked in college order")
-        hint.setObjectName("muted")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
+        participants = QHBoxLayout()
+        for form in ("Sports", "Games"):
+            participants.addWidget(choice(form, form, f"{form} Points"), 1)
+        root.addLayout(participants)
 
         section("College-wise points")
         root.addWidget(choice("All games and sports", "Final", "College-wise points"))
@@ -107,9 +97,9 @@ class ResultsExportDialog(QDialog):
         close.setAutoDefault(False)
         close.clicked.connect(self.close)
         root.addWidget(close, alignment=Qt.AlignRight)
-        self.resize(510, 440)
+        self.resize(510, 370)
 
-    def export(self, form, title, _checked=False, *, ranked=False, category=None):
+    def export(self, form, title, _checked=False, *, category=None):
         from ipsgm.services.winners_export import export_winners
         from ipsgm.ui.qt_batch import run_batch
 
@@ -128,7 +118,7 @@ class ResultsExportDialog(QDialog):
                     export_winners(connection, level, path, category=category)
                     return
                 report = Championship(connection, level)
-            report.export(form, path, ranked=ranked)
+            report.export(form, path)
 
         try:
             run_batch(self, "Export results", f"Writing {title}…", write)
