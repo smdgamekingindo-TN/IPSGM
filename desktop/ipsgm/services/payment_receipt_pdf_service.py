@@ -85,9 +85,6 @@ class PaymentReceiptPDFService:
             y -= 12
             divider()
             y -= 16
-            for name in college:
-                center(name)
-                y -= 13
             y -= 4
             pair("Paid on", row["paid_on"])
             y -= 10
@@ -107,6 +104,9 @@ class PaymentReceiptPDFService:
             y -= 21
             center("PAYMENT COMPLETE" if not remaining else "PARTIAL PAYMENT", 11)
             y -= 17
+            for name in college:
+                center(name)
+                y -= 13
             center("Thank you!", 9, "Courier")
             pdf.showPage()
         pdf.save()

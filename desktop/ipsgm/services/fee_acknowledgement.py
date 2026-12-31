@@ -167,8 +167,6 @@ def write_pages(pages, destination):
         text(right, 516, f"{page.level}   /   {date.today():%d %B %Y}", 11, color=muted, align="right")
         band(483, 1, gold)
         text(width/2, 443, "Payment Receipt", 21, "Times-Bold", align="center")
-        text(width/2, 416, (f"{page.code}  ·  " if page.code else "") + page.college, 14, "Helvetica-Bold",
-             align="center", limit=right-left)
         people = [line for line in page.lines if line.count is not None]
         institution = next((line for line in page.lines if line.count is None), None)
         due = sum(line.due for line in page.lines)
@@ -192,9 +190,9 @@ def write_pages(pages, destination):
             counts = [(f"Total {subject}", count), (f"Paid {subject}", settled),
                       (f"Remaining {subject}", count-settled)]
             for x, (label, value) in zip((185, width/2, width-185), counts):
-                text(x, 365, "—" if unknown and label != counts[0][0] else value,
+                text(x, 382, "—" if unknown and label != counts[0][0] else value,
                      29, "Times-Bold", align="center")
-                text(x, 343, label, 12, color=muted, align="center")
+                text(x, 360, label, 12, color=muted, align="center")
         notes = []
         if unknown:
             notes.append("Payment records do not identify which participants have paid.")
@@ -205,7 +203,7 @@ def write_pages(pages, destination):
         if institution:
             notes.append(f"Institution contribution received: INR {institution.paid/100:,.2f}")
         for index, note in enumerate(notes):
-            text(width/2, 319-index*15, note, 10, color=muted, align="center")
+            text(width/2, 331-index*15, note, 10, color=muted, align="center")
         text(width/2, 274, f"Amount paid   INR {paid/100:,.2f}", 19, "Helvetica-Bold", align="center")
         text(width/2, 250, f"Total fee   INR {due/100:,.2f}      ·      Remaining balance   INR {balance/100:,.2f}",
              13, color=muted, align="center")
