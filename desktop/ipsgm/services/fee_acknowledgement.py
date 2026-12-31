@@ -182,6 +182,9 @@ def write_pages(pages, destination):
         purpose = {"Students only": "student registration fees", "Staff only": "staff participation fees",
                    "Combined": "student and staff participation fees",
                    "Institution": "the institution contribution"}[page.kind]
+        if page.kind == "Students only" and not unknown and settled:
+            noun = "student" if settled == 1 else "students"
+            purpose = f"the registration fee for {settled} {noun}"
         if institution and people:
             purpose += " and the institution contribution"
 
@@ -208,10 +211,10 @@ def write_pages(pages, destination):
              13, color=muted, align="center")
         text(width/2, 226, "PARTIALLY PAID" if balance else "PAYMENT COMPLETED", 11,
              "Helvetica-Bold", "#AA510E" if balance else "#116641", "center")
-        text(width/2, 188, f"{page.college} paid INR {paid/100:,.2f} to the Principal of Andhra Polytechnic, Kakinada,",
+        amount = f"{paid/100:,.2f}" if paid % 100 else f"{paid//100:,}"
+        text(width/2, 188, f"Received an amount of {amount} rupees from the Principal of {page.college}",
              14, "Times-Roman", align="center", limit=right-left)
-        wording = "as full payment of" if not balance else "towards"
-        text(width/2, 168, f"{wording} {purpose} for the IPSGM {year} {page.level} Meet.",
+        text(width/2, 168, f"towards {purpose} for IPSGM {year}.",
              14, "Times-Roman", align="center", limit=right-left)
         if balance and people and not unknown and settled < count:
             remaining = count - settled
