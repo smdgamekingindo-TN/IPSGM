@@ -27,7 +27,7 @@ The official guidelines specify the fee amounts, not a receipt format or payment
 
 ## Stack
 - Python 3.11+
-- PySide6 (Qt 6), with CustomTkinter available in legacy mode
+- PySide6 (Qt 6)
 - openpyxl for `.xlsx` and `.xlsm` workbook reading
 - SQLite via Python's built-in sqlite3 module
 - No remote database or database server
@@ -82,15 +82,10 @@ Set `IPSGM_DATA_DIR` to use another data directory. Local database files are exc
 
 ## Excel entry forms
 
-Choose **Students → Student template** for the current registration sheet. Enter one row per event. Repeat the college, PIN and student name on every row, for example `010 - Andhra Polytechnic`, `24010-EC-061` and `Arun Kumar`. Select **Import Students**. Qt student entries use boys’ eligibility rules. Mobile, date of birth, branch / department and year of study are optional and editable in Student Management. Review the first 50 rows and the distinct student and college counts before importing.
+Choose **Students → Import Students**. Select one or more boys’ Athletics and Games detailed entry forms. The polytechnic heading supplies the college name and code. Enter each participant’s name and PIN and mark events with a tick, X, Yes or 1. Review the preview before confirming. Matching students gain new events when you import another form.
 
-- The required headings are **College Name and Code**, **Event Name**, **Student PIN** and **Student Full Name**. Use **Date of Birth**, **Branch / Department**, **Year of Study** and **Mobile Number** for additional details. The importer ignores **Remarks**. Enter dates as Excel dates, DD/MM/YYYY or YYYY-MM-DD.
-- Multiple events for one college and PIN merge into one student. Selecting that student shows the imported details. Reimport fills missing details without overwriting existing values. Unmatched events remain available for review.
-- The existing registration list export and older event tick sheets remain available. Use **Settings → Enable interface animations** to turn dashboard motion on or off.
+Student exports contain college code, college name, PIN, participant name, sports, games and approval. The college participants window lists ID, name, rooms and payment status. Use a database backup for full transfers.
 
-Open **Students**, **Staff** or **Room allocation**. Choose Import, select one or more Excel files and confirm the row count. Each matching sheet is read automatically. Export saves the visible list. Export an empty list to get a template. These lists are for registration, so importing them does not restore approvals or payments. Use database backup for a full transfer.
-
-- **Students** accepts athletics, games and combined entry forms. The polytechnic line gives the college code. Use a tick under each event. Matching names and PINs can gain new events from another file. Conflicting identities are skipped.
 - **Staff** accepts the same tick layout with staff events, or an exported staff list. Use Staff Code or CFMS ID when available. Games use the active IPSGM level.
 - **Rooms** reads Room Number and Room Limit. Room Type is optional and defaults to mixed. Use the allocation controls after adding rooms.
 
@@ -98,14 +93,14 @@ Open **Students**, **Staff** or **Room allocation**. Choose Import, select one o
 
 The eligibility service currently evaluates the rules that can be represented without inventing missing official policy:
 
-- The guidelines require participants to be under 21 on **2026-06-01**. Check age manually. The software stores DOB when supplied and checks the admission year from the PIN.
+- Admission eligibility uses the first two digits of the PIN.
 - Bona fide regular student status, or industrial training that is part of the academic schedule.
 - Athletics event limits: boys/Male: maximum 3 track and 2 field; girls/Female: maximum 2 track and 2 field.
 - Existing and proposed athletics entries are counted together for the selected competition level.
 
 The service returns `ELIGIBLE`, `INELIGIBLE`, or `NEEDS_REVIEW`, with passed checks, errors, unresolved checks, reference date and rule version. Joining-year eligibility is derived from the first two digits of the PIN, regardless of hyphens or branch-code layout. For an IPSGM year of 2026, joining cohorts 2024, 2025 and 2026 are within the allowed three-year window; 2023 and earlier are outside it. The window is calculated from `EligibilityRules.current_ipsm_year`, so it moves automatically when the configured meet year changes.
 
-**Intentionally not auto-decided:** Regional-to-State qualification, event-specific limits not yet fully transcribed, and unclassified athletics events. Missing DOB or unconfirmed student status produces review rather than a guessed decision. Verify the original official guidelines and confirm interpretations before production use.
+**Intentionally not auto-decided:** Regional-to-State qualification, event-specific limits not yet fully transcribed, and unclassified athletics events. Unconfirmed student status requires review. Verify the original official guidelines and confirm interpretations before production use.
 
 Eligibility checks are available from the Participant Management window and are persisted with their rule version and decision details. The unresolved official rules remain review-only.
 
@@ -134,13 +129,14 @@ python -m unittest discover -s tests -v
 pyinstaller --clean --noconfirm IPSGM.spec
 ```
 
-The PyInstaller spec bundles CustomTkinter resources and the SQL migration directory. The application fails with a clear startup error if migration files are missing instead of silently creating an incomplete database. A Linux-built executable is not a substitute for a Windows build. The Windows executable still requires a real Windows GUI smoke test before release.
+The PyInstaller spec bundles Qt resources and the SQL migration directory. The application fails with a clear startup error if migration files are missing instead of silently creating an incomplete database. A Linux-built executable is not a substitute for a Windows build. The Windows executable still requires a real Windows GUI smoke test before release.
 
 ## Qt desktop
 
+Use **Refresh** or **F5** to reload the current workspace after changes elsewhere. Returning to the dashboard or reopening a hidden workspace keeps its last view. Student and staff searches filter the loaded roster locally. Refreshing a settings or event editor reloads saved values and discards unsaved choices.
+
 Run `python main.py` or open the packaged executable. Search with Ctrl+F, add a college with Ctrl+N and refresh from SQLite with F5. Select a column heading to sort. Double-click a college for participants. Filters affect the directory only. Settings controls the theme and displayed season. Changing the season does not change eligibility rules.
 
-For the earlier gender-specific import forms or legacy workflows, run `python main.py --legacy` or start the packaged Windows executable with `--legacy`. Both interfaces share the same local database. Close one before opening the other.
 
 ### First meet
 
@@ -167,7 +163,7 @@ In Student Management, click a PIN, edit it in the form and choose **Update Stud
 Download the IPSGM-linux artifact, extract the single file and run
 `chmod +x IPSGM && ./IPSGM` from its directory. GitHub ZIP downloads may lose
 the executable permission. Python, Qt and the database migrations are bundled.
-The Linux binary uses Qt only. The legacy launcher remains available from source.
+Windows and Linux both use Qt 6 exclusively.
 
 The build targets x86-64 Linux with glibc 2.35 or newer and a graphical desktop.
 It uses the system display and graphics drivers and needs a writable temporary

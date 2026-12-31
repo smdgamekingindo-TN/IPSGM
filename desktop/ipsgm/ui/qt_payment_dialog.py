@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import WrapRow
 from PySide6.QtWidgets import (
@@ -59,8 +60,7 @@ class QtPaymentManagementDialog(QDialog):
         filters.addWidget(self.college, 2)
         filters.addWidget(QLabel("Competition"))
         filters.addWidget(self.level, 1)
-        refresh = QPushButton("Refresh")
-        refresh.clicked.connect(self.refresh_summary)
+        refresh = refresh_button(self)
         filters.addWidget(refresh)
         pdf = QPushButton("Save receipt PDF")
         pdf.clicked.connect(self.export_receipt)

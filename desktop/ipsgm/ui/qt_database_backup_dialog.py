@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.ui.qt_responsive import WrapRow, context_banner
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -25,6 +26,12 @@ class QtDatabaseBackupDialog(QDialog):
         self.service = DatabaseBackupService()
         self._build()
 
+    def refresh_data(self):
+        path = Path(get_database_path())
+        self.database_path.setText(str(path))
+        self.database_path.setToolTip(str(path))
+        self.status(f"{path.name}  ·  {path.stat().st_size / 1024:,.0f} KB" if path.exists() else "Database unavailable")
+
     def _build(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 14, 18, 14)
@@ -42,6 +49,7 @@ class QtDatabaseBackupDialog(QDialog):
         self.database_path.setAccessibleName("Active database path")
         self.database_path.setToolTip(self.database_path.text())
         path_row.addWidget(self.database_path, 1)
+        path_row.addWidget(refresh_button(self))
         root.addLayout(path_row)
 
         backup_row = WrapRow()
@@ -106,9 +114,7 @@ class QtDatabaseBackupDialog(QDialog):
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
-            from ipsgm.database.connection import notify_data_change
             safety_copy = self.service.restore_backup(source)
-            notify_data_change()
             QMessageBox.information(
                 self, "Database restored",
                 "The selected backup was restored and migrated successfully.\n\n"

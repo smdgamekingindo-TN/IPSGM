@@ -1,14 +1,7 @@
 from __future__ import annotations
 
-import re
 import sqlite3
 from typing import Any
-
-
-def student_mobile(value: Any) -> str | None:
-    """Keep phone numbers as text, dropping only spreadsheet decimal padding."""
-    text = "" if value is None else str(value).strip()
-    return re.sub(r"^([0-9]+)\.0+$", r"\1", text) or None
 
 
 class StudentRepository:
@@ -20,15 +13,15 @@ class StudentRepository:
     def create(self, data: dict[str, Any]) -> int:
         cursor = self.connection.execute(
             """INSERT INTO students (
-                college_id, pin_number, participant_name, gender, date_of_birth,
-                year_or_branch, branch_department, year_of_study, mobile, regular_student, industrial_training,
+                college_id, pin_number, participant_name, gender,
+                regular_student, industrial_training,
                 industrial_training_in_academic_schedule, source_import_batch
             ) VALUES (
-                :college_id, :pin_number, :participant_name, :gender, :date_of_birth,
-                :year_or_branch, :branch_department, :year_of_study, :mobile, :regular_student, :industrial_training,
+                :college_id, :pin_number, :participant_name, :gender,
+                :regular_student, :industrial_training,
                 :industrial_training_in_academic_schedule, :source_import_batch
             )""",
-            {**data, "mobile": student_mobile(data.get("mobile"))},
+            data,
         )
         return int(cursor.lastrowid)
 
@@ -65,14 +58,12 @@ class StudentRepository:
         cursor = self.connection.execute(
             """UPDATE students SET
                 pin_number=:pin_number, participant_name=:participant_name, gender=:gender,
-                date_of_birth=:date_of_birth, year_or_branch=:year_or_branch,
-                branch_department=:branch_department, year_of_study=:year_of_study,
-                mobile=:mobile, regular_student=:regular_student,
+                regular_student=:regular_student,
                 industrial_training=:industrial_training,
                 industrial_training_in_academic_schedule=:industrial_training_in_academic_schedule,
                 updated_at=CURRENT_TIMESTAMP
                WHERE id=:id AND is_active=1""",
-            {**data, "mobile": student_mobile(data.get("mobile")), "id": student_id},
+            {**data, "id": student_id},
         )
         return cursor.rowcount == 1
 

@@ -6,7 +6,6 @@ import uuid
 from typing import Any
 
 from ipsgm.repositories.student_repository import StudentRepository
-from ipsgm.services.participant_eligibility_service import _date_of_birth
 
 
 def same_student(existing, incoming):
@@ -16,17 +15,15 @@ def same_student(existing, incoming):
         new = " ".join(str(incoming.get(key) or "").split()).casefold()
         if old and new and old != new:
             return False
-    old, new = existing["date_of_birth"], incoming.get("date_of_birth")
-    return not old or not new or _date_of_birth(old) == _date_of_birth(new)
-
+    return True
 
 
 class ParticipantImportService:
     """Imports college-submitted participant rows and preserves their event choices."""
 
     STUDENT_FIELDS = {
-        "pin_number", "participant_name", "gender", "date_of_birth",
-        "year_or_branch", "branch_department", "year_of_study", "mobile", "regular_student", "industrial_training",
+        "pin_number", "participant_name", "gender",
+        "regular_student", "industrial_training",
         "industrial_training_in_academic_schedule",
     }
 
@@ -135,7 +132,7 @@ class ParticipantImportService:
             "m": "Male", "male": "Male", "boy": "Male", "boys": "Male",
             "f": "Female", "female": "Female", "girl": "Female", "girls": "Female",
         }.get(gender_key, gender)
-        query = """SELECT id, event_name, event_code, chest_short_code
+        query = """SELECT id, event_name, event_code, chest_short_code, sport_type
                    FROM events WHERE gender_category=? AND is_active=1"""
         params: list[Any] = [gender]
         if sport_type:
@@ -206,8 +203,6 @@ class ParticipantImportService:
                     compatible = same_student(first, record)
                     if compatible:
                         choices.extend(labels)
-                        if not first["date_of_birth"]:
-                            first["date_of_birth"] = record.get("date_of_birth")
                     duplicates.append({"row": index, "pin_number": pin, "student_id": None,
                                        "reason": "duplicate_in_workbook", "identity_conflict": not compatible})
                     continue
@@ -260,6 +255,7 @@ class ParticipantImportService:
                  len(pending_students), len(duplicates), invalid_count),
             )
             event_preference_details = []
+            event_cache = {}
             for student_id, labels, gender in inserted_ids + duplicate_choices:
                 # Re-importing a workbook after an event-matching update must
                 # also repair old combined Singles/Doubles choices that were
@@ -292,7 +288,10 @@ class ParticipantImportService:
                 known_ids = {r["event_id"] for r in saved}
                 resolved = {r["source_event_name"].casefold() for r in saved}
                 for label in dict.fromkeys(labels):
-                    matched = self._match_event(label, gender)
+                    key = (label, gender)
+                    if key not in event_cache:
+                        event_cache[key] = self._match_event(label, gender)
+                    matched = event_cache[key]
                     if label.casefold() in resolved or (matched and matched["id"] in known_ids):
                         continue
                     if matched:

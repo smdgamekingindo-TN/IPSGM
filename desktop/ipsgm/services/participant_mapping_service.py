@@ -11,12 +11,9 @@ FIELD_LABELS = {
     "pin_number": "PIN Number",
     "participant_name": "Participant Name",
     "gender": "Gender",
-    "date_of_birth": "Date of Birth",
-    "year_or_branch": "Year / Branch",
     "college_name": "College Name",
     "college_code": "College Code",
     "event_name": "Event / Game",
-    "mobile": "Mobile Number",
 }
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
 from ipsgm.ui.qt_dropdown import Dropdown
 from ipsgm.ui.qt_receipts import ReceiptHistory
 from ipsgm.database.connection import get_connection
+from ipsgm.ui.qt_batch import run_batch
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.payment_service import PaymentService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
@@ -38,6 +40,7 @@ class QtMoneyCalculatorDialog(QDialog):
             f'{row["college_code"]} · {row["name"]}': int(row["id"])
             for row in self.colleges
         }
+        self._missing_count = 0
         self.people: dict[str, dict[str, Any]] = {}
         self._build()
         self.calculate()
@@ -89,8 +92,7 @@ class QtMoneyCalculatorDialog(QDialog):
         self.payment_filter.setMinimumWidth(120)
         toolbar.addWidget(QLabel("Status"))
         toolbar.addWidget(self.payment_filter, 1)
-        refresh = QPushButton("Calculate / Refresh")
-        refresh.clicked.connect(self.calculate)
+        refresh = refresh_button(self)
         toolbar.addWidget(refresh)
         root.addLayout(toolbar)
 
@@ -181,7 +183,7 @@ class QtMoneyCalculatorDialog(QDialog):
             count += int(matches)
         if hasattr(self.table, "quick_view"):
             self.table.quick_view.sync_rows()
-        missing = sum(key.startswith("STUDENT-") and not person["due"] for key, person in self.people.items())
+        missing = self._missing_count
         self.summary.setText(f"{count} shown  ·  {missing} students without an eligible event")
         self.event_hint.setVisible(bool(missing))
         self.selection_changed()
@@ -307,18 +309,26 @@ class QtMoneyCalculatorDialog(QDialog):
                     "games": row["games"] or "—", "due": due, "paid": paid,
                 }
 
+            if people == self.people and self.table.rowCount() == len(people) and people:
+                return
+            previous = list(self.people.items())
             self.table.clearSelection()
             self.people = people
             self.table.setUpdatesEnabled(False)
             self.table.setRowCount(len(people))
+            self._missing_count = 0
             total_due = total_paid = total_balance = 0
             for row_index, (key, person) in enumerate(people.items()):
                 due = int(person["due"])
                 paid = int(person["paid"])
                 balance = max(due - paid, 0)
+                if not due and key.startswith("STUDENT-"):
+                    self._missing_count += 1
                 total_due += due
                 total_paid += paid
                 total_balance += balance
+                if row_index < len(previous) and previous[row_index] == (key, person):
+                    continue
                 status = "NO EVENT" if due == 0 else "PAID" if balance == 0 else "PARTIAL" if paid else "UNPAID"
                 values = (
                     person["code"], person["name"], person["college"],
@@ -347,6 +357,7 @@ class QtMoneyCalculatorDialog(QDialog):
             self.table.clearSelection()
             self.table.setRowCount(0)
             self.people = {}
+            self._missing_count = 0
             self.selection_changed()
             for label in (self.count_label, self.due_label, self.paid_label, self.balance_label):
                 label.setText("—")
@@ -390,10 +401,10 @@ class QtMoneyCalculatorDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        numbers = set()
-        collected = 0
-        failures = []
-        try:
+        def collect():
+            numbers = set()
+            collected = 0
+            failures = []
             with get_connection() as connection:
                 service = PaymentService(connection)
                 for person in selected_people:
@@ -409,6 +420,11 @@ class QtMoneyCalculatorDialog(QDialog):
                         collected += amount
                     except Exception as exc:
                         failures.append(f'{person["code"]}: {exc}')
+            return numbers, collected, failures
+
+        try:
+            numbers, collected, failures = run_batch(
+                self, "Payments", f"Recording {len(selected_people)} payment(s)…", collect)
             self.calculate()
             message = f"Payments recorded: {len(numbers)}\nCollected: {self._money(collected)}"
             if failures:
@@ -442,11 +458,14 @@ class QtMoneyCalculatorDialog(QDialog):
             QMessageBox.StandardButton.Cancel,
         ) != QMessageBox.StandardButton.Yes:
             return
-        try:
+        def reverse():
             with get_connection() as connection:
                 service = PaymentService(connection)
                 for person in people:
                     service.mark_person_unpaid(person["college_id"], person["marker"])
+
+        try:
+            run_batch(self, "Payments", f"Updating {len(people)} payment(s)…", reverse)
         except Exception as exc:
             QMessageBox.critical(self, "Payment update failed", str(exc))
         self.calculate()

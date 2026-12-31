@@ -6,9 +6,8 @@ from pathlib import Path
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
 from ipsgm.repositories.college_repository import CollegeRepository
+from ipsgm.services.college_import import college_reference, import_colleges
 from ipsgm.services.college_service import CollegeService
-from ipsgm.ui.import_center import ImportCenterWindow
-from ipsgm.ui.import_center import ImportCenterWindow
 
 
 SAMPLE = {
@@ -58,8 +57,8 @@ class CollegeValidationTests(unittest.TestCase):
             "coordinator": "A. Coordinator",
             "coordinator phone": "9876543210",
         }]
-        with patch("ipsgm.ui.import_center.CollegeService", return_value=service):
-            result = ImportCenterWindow._import_colleges(None, records)
+        with patch("ipsgm.services.college_import.CollegeService", return_value=service):
+            result = import_colleges(records)
 
         self.assertEqual(result, {"imported": 1, "skipped": 0})
         self.assertEqual(service.created[0]["contact_person"], "A. Coordinator")
@@ -112,14 +111,14 @@ class CollegeRepositoryTests(unittest.TestCase):
 
     def test_student_staff_import_reference_creates_missing_college_from_code_and_name(self):
         with get_connection(self.db_path) as connection:
-            college = ImportCenterWindow._college_reference(
-                None, "099", "Government Polytechnic, New College", connection,
+            college = college_reference(
+                "099", "Government Polytechnic, New College", connection,
                 create_if_missing=True,
             )
             self.assertEqual(college["college_code"], "099")
             self.assertEqual(college["name"], "Government Polytechnic, New College")
-            again = ImportCenterWindow._college_reference(
-                None, "099", "Government Polytechnic, New College", connection,
+            again = college_reference(
+                "099", "Government Polytechnic, New College", connection,
                 create_if_missing=True,
             )
             self.assertEqual(again["id"], college["id"])
@@ -134,8 +133,8 @@ class CollegeRepositoryTests(unittest.TestCase):
                 **SAMPLE, "college_code": "010", "name": "Existing College"
             }))
             with self.assertRaisesRegex(ValueError, "already belongs to college code"):
-                ImportCenterWindow._college_reference(
-                    None, "011", "Existing College", connection, create_if_missing=True
+                college_reference(
+                    "011", "Existing College", connection, create_if_missing=True
                 )
 
 

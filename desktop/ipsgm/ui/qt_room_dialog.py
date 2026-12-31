@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from openpyxl import Workbook
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
 from PySide6.QtCore import Qt
@@ -79,6 +80,7 @@ class QtRoomAllocationDialog(QDialog):
         inventory_actions.addWidget(edit_room)
         inventory_actions.addStretch(1)
         add_excel_actions(self, inventory_actions, "Rooms")
+        inventory_actions.addWidget(refresh_button(self))
         root.addLayout(inventory_actions)
 
         root.addWidget(QLabel("Registered Rooms"))
@@ -342,16 +344,10 @@ class QtRoomAllocationDialog(QDialog):
             if not rooms:
                 QMessageBox.warning(self, "No rooms", "Add room inventory before allocating participants.")
                 return
-            options = [
-                f'{room["room_number"]} · {room["room_type"]} · {room["host_college"]} '
-                f'· capacity {room["student_capacity"]} · used {room["allocated_students"]}'
-                for room in rooms
-            ]
             dialog = QDialog(self)
             dialog.setWindowTitle("Manual room allocation")
             form = QFormLayout(dialog)
             picker = Dropdown()
-            picker.addItems(options)
             picker.setAccessibleName("Room")
             participants = QSpinBox()
             participants.setRange(1, 100000)
@@ -363,19 +359,43 @@ class QtRoomAllocationDialog(QDialog):
             buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                        QDialogButtonBox.StandardButton.Cancel)
             buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Assign room")
+
+            def populate_rooms(available):
+                selected = picker.currentData()
+                picker.clear()
+                for room in available:
+                    picker.addItem(
+                        f'{room["room_number"]} · {room["room_type"]} · {room["host_college"]} '
+                        f'· capacity {room["student_capacity"]} · used {room["allocated_students"]}',
+                        int(room["id"]),
+                    )
+                if selected is not None:
+                    picker.setCurrentIndex(picker.findData(selected))
+                buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(picker.currentIndex() >= 0)
+
+            def reload_rooms():
+                with get_connection() as connection:
+                    available = RoomAllocationService(connection).list_rooms(
+                        competition_level=self.level_filter.currentText())
+                    populate_rooms(available)
+
+            populate_rooms(rooms)
+            picker.currentIndexChanged.connect(
+                lambda index: buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(index >= 0))
+            buttons.addButton(refresh_button(dialog, reload_rooms), QDialogButtonBox.ButtonRole.ActionRole)
             buttons.accepted.connect(dialog.accept)
             buttons.rejected.connect(dialog.reject)
             form.addRow(buttons)
             fit_dialog(dialog)
             accepted = dialog.exec()
-            room = rooms[picker.currentIndex()]
+            room_id = picker.currentData()
             choice, amount, notes = picker.currentText(), participants.value(), note.text()
             dialog.deleteLater()
             if not accepted:
                 return
             with get_connection() as connection:
                 RoomAllocationService(connection).allocate_room(
-                    room_id=int(room["id"]), participant_college_id=targets[0][1],
+                    room_id=room_id, participant_college_id=targets[0][1],
                     competition_level=self.level_filter.currentText(),
                     allocated_students=amount, notes=notes.strip() or "Manual allocation",
                 )
@@ -458,8 +478,7 @@ class QtCollegeRoomOverviewDialog(QDialog):
         self.level.currentIndexChanged.connect(self.refresh)
         toolbar.addWidget(QLabel("Competition"))
         toolbar.addWidget(self.level)
-        refresh = QPushButton("Refresh")
-        refresh.clicked.connect(self.refresh)
+        refresh = refresh_button(self)
         toolbar.addWidget(refresh)
         toolbar.addStretch(1)
         layout.addLayout(toolbar)
@@ -513,31 +532,6 @@ class QtCollegeRoomOverviewDialog(QDialog):
         college_name = self.table.item(row, 1).text()
         level = self.level.currentText().upper()
         try:
-            with get_connection() as connection:
-                students = connection.execute(
-                    """SELECT pin_number AS person_code, participant_name AS person_name,
-                              approval_status
-                       FROM students WHERE college_id=? AND is_active=1
-                       ORDER BY participant_name COLLATE NOCASE""",
-                    (college_id,),
-                ).fetchall()
-                staff = connection.execute(
-                    """SELECT COALESCE(staff_code,'STAFF-'||id) AS person_code,
-                              full_name AS person_name, approval_status
-                       FROM staff_members WHERE college_id=? AND is_active=1
-                       ORDER BY full_name COLLATE NOCASE""",
-                    (college_id,),
-                ).fetchall()
-                rooms = connection.execute(
-                    """SELECT r.room_number, r.room_type, a.allocated_beds, r.capacity,
-                              a.stay_days, a.notes
-                       FROM room_allocations a
-                       JOIN accommodation_rooms r ON r.id=a.room_id
-                       JOIN competition_levels cl ON cl.id=a.competition_level_id
-                       WHERE a.participant_college_id=? AND cl.code=?
-                       ORDER BY r.room_number""",
-                    (college_id, level),
-                ).fetchall()
             detail = QDialog(self)
             detail.setWindowTitle(f"College Participants & Rooms · {college_name}")
             detail.resize(1100, 720)
@@ -548,25 +542,59 @@ class QtCollegeRoomOverviewDialog(QDialog):
             roster = QTableWidget(0, 4)
             roster.setHorizontalHeaderLabels(("Type", "PIN / Staff ID", "Name", "Approval"))
             QtRoomAllocationDialog._configure_table(roster)
-            for kind, records in (("Student", students), ("Staff", staff)):
-                for person in records:
-                    values = (kind, person["person_code"], person["person_name"],
-                              person["approval_status"] or "PENDING")
-                    QtRoomAllocationDialog._append_row(roster, values, len(values) + roster.rowCount())
-            root.addWidget(QLabel(f"Students: {len(students)} · Staff: {len(staff)}"))
+            counts = QLabel()
+            root.addWidget(counts)
             add_workspace_table(detail, root, roster, 2)
             root.addWidget(QLabel(f"{level.title()} room assignments"))
             room_table = QTableWidget(0, 6)
             room_table.setHorizontalHeaderLabels(("Room", "Type", "Allocated People", "Capacity", "Stay Days", "Notes"))
             QtRoomAllocationDialog._configure_table(room_table)
-            for room in rooms:
-                QtRoomAllocationDialog._append_row(
-                    room_table,
-                    (room["room_number"], room["room_type"], room["allocated_beds"],
-                     room["capacity"], room["stay_days"], room["notes"] or ""),
-                    room_table.rowCount() + 1,
-                )
             add_workspace_table(detail, root, room_table, 1)
+
+            def reload_detail():
+                with get_connection() as connection:
+                    students = connection.execute(
+                        """SELECT pin_number AS person_code, participant_name AS person_name,
+                                  approval_status
+                           FROM students WHERE college_id=? AND is_active=1
+                           ORDER BY participant_name COLLATE NOCASE""",
+                        (college_id,),
+                    ).fetchall()
+                    staff = connection.execute(
+                        """SELECT COALESCE(staff_code,'STAFF-'||id) AS person_code,
+                                  full_name AS person_name, approval_status
+                           FROM staff_members WHERE college_id=? AND is_active=1
+                           ORDER BY full_name COLLATE NOCASE""",
+                        (college_id,),
+                    ).fetchall()
+                    rooms = connection.execute(
+                        """SELECT r.room_number, r.room_type, a.allocated_beds, r.capacity,
+                                  a.stay_days, a.notes
+                           FROM room_allocations a
+                           JOIN accommodation_rooms r ON r.id=a.room_id
+                           JOIN competition_levels cl ON cl.id=a.competition_level_id
+                           WHERE a.participant_college_id=? AND cl.code=?
+                           ORDER BY r.room_number""",
+                        (college_id, level),
+                    ).fetchall()
+                roster.setRowCount(0)
+                room_table.setRowCount(0)
+                counts.setText(f"Students: {len(students)} · Staff: {len(staff)}")
+                for kind, records in (("Student", students), ("Staff", staff)):
+                    for person in records:
+                        values = (kind, person["person_code"], person["person_name"],
+                                  person["approval_status"] or "PENDING")
+                        QtRoomAllocationDialog._append_row(roster, values, len(values) + roster.rowCount())
+                for room in rooms:
+                    QtRoomAllocationDialog._append_row(
+                        room_table,
+                        (room["room_number"], room["room_type"], room["allocated_beds"],
+                         room["capacity"], room["stay_days"], room["notes"] or ""),
+                        room_table.rowCount() + 1,
+                    )
+
+            root.addWidget(refresh_button(detail, reload_detail))
+            reload_detail()
             fit_dialog(detail)
             detail.exec()
         except Exception as exc:

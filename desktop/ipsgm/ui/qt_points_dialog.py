@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import QSignalBlocker
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_dialog
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog, QMenu,
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QMessageBox,
@@ -47,10 +49,6 @@ class QtPointsEntryDialog(QDialog):
             self.staff_events = [dict(row) for row in StaffService(connection).list_staff_events()]
         self._build()
         self.on_category_changed()
-        self._refresh_timer = QTimer(self)
-        self._refresh_timer.setInterval(5000)
-        self._refresh_timer.timeout.connect(lambda: self.refresh_results(silent=True))
-        self._refresh_timer.start()
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
@@ -97,6 +95,7 @@ class QtPointsEntryDialog(QDialog):
             column.addWidget(QLabel(label))
             column.addWidget(widget)
             filters.addLayout(column, 2 if widget in (self.college, self.event_combo) else 1)
+        filters.addWidget(refresh_button(self))
         root.addLayout(filters)
         self.level.currentIndexChanged.connect(self.refresh_all)
         self.category.currentIndexChanged.connect(self.on_category_changed)
@@ -161,17 +160,19 @@ class QtPointsEntryDialog(QDialog):
 
     def on_category_changed(self, *_args) -> None:
         is_sports = self.category.currentText() == "Sports"
-        self.participant_type.clear()
-        self.participant_type.addItems(["Students"] if is_sports else ["Students", "Staff"])
-        self.mode.setEnabled(not is_sports)
-        if is_sports:
-            self.mode.setCurrentText("Individual")
+        with QSignalBlocker(self.participant_type), QSignalBlocker(self.mode):
+            self.participant_type.clear()
+            self.participant_type.addItems(["Students"] if is_sports else ["Students", "Staff"])
+            self.mode.setEnabled(not is_sports)
+            if is_sports:
+                self.mode.setCurrentText("Individual")
         self.on_participant_type_changed()
 
     def on_participant_type_changed(self, *_args) -> None:
         is_staff = self.participant_type.currentText() == "Staff"
         if is_staff:
-            self.mode.setCurrentText("Individual")
+            with QSignalBlocker(self.mode):
+                self.mode.setCurrentText("Individual")
             self.mode.setEnabled(False)
         elif self.category.currentText() == "Games":
             self.mode.setEnabled(True)
@@ -480,9 +481,6 @@ class QtPointsEntryDialog(QDialog):
             if not silent:
                 QMessageBox.critical(self, "Results refresh failed", str(exc))
 
-    def closeEvent(self, event) -> None:
-        self._refresh_timer.stop()
-        super().closeEvent(event)
 
 
 class QtWinningsDialog(QDialog):
@@ -515,10 +513,6 @@ class QtWinningsDialog(QDialog):
             self.event_options[f'STAFF · {row["event_name"]} · {row["gender_category"]}'] = ("STAFF", int(row["id"]))
         self._build()
         self.refresh_results()
-        self._timer = QTimer(self)
-        self._timer.setInterval(5000)
-        self._timer.timeout.connect(lambda: self.refresh_results(silent=True))
-        self._timer.start()
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
@@ -541,6 +535,7 @@ class QtWinningsDialog(QDialog):
         export = QPushButton("Export Points Entry Excel")
         export.clicked.connect(self.export_winnings)
         filters.addWidget(export, alignment=Qt.AlignmentFlag.AlignBottom)
+        filters.addWidget(refresh_button(self))
         root.addLayout(filters)
         self.count = QLabel("0 recorded results")
         self.count.setObjectName("muted")
@@ -686,7 +681,3 @@ class QtWinningsDialog(QDialog):
             )
         except Exception as exc:
             QMessageBox.critical(self, "Export failed", str(exc))
-
-    def closeEvent(self, event) -> None:
-        self._timer.stop()
-        super().closeEvent(event)

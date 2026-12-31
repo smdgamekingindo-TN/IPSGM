@@ -38,7 +38,6 @@ def prepare_workspace(dialog):
         # Hide the workspace while returning to the dashboard. This avoids
         # the stray minimized title-bar window and preserves unsaved form state.
         dialog.hide()
-        dashboard.refresh_dashboard()
         if dashboard.isMinimized():
             dashboard.showNormal()
         else:

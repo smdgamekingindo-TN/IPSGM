@@ -10,7 +10,7 @@ from ipsgm.services.meet_excel import import_workbooks, read_workbook, write_wor
 
 
 class MeetExcelTests(unittest.TestCase):
-    def test_k_only_skips_missing_dob(self):
+    def test_approval_ignores_missing_and_historical_birth_dates(self):
         from ipsgm.services.student_service import StudentService
         path, _ = self.form("Students", ["Kabaddi"], ["D"])
         rows = read_workbook(path, "Students", student_format="K")
@@ -19,9 +19,6 @@ class MeetExcelTests(unittest.TestCase):
         self.assertIsNone(student["date_of_birth"])
         service = StudentService(self.db)
         self.assertTrue(service.approve_student(student["id"]))
-        self.db.execute("UPDATE students SET dob_optional=0")
-        import_workbooks(self.db, "Students", [(path, rows)])
-        self.assertEqual(self.db.execute("SELECT dob_optional FROM students").fetchone()[0], 1)
         self.db.execute("UPDATE students SET date_of_birth='1990-01-01'")
         self.assertTrue(service.approve_student(student["id"]))
         entries = self.entry_sheet([["010 - Example", "Chess", "26010-EC-004", "Ravi"]])
@@ -78,7 +75,7 @@ class MeetExcelTests(unittest.TestCase):
         self.assertEqual(tuple(self.db.execute("""SELECT count(*), count(distinct event_id)
             FROM participant_event_preferences""").fetchone()), (3, 3))
 
-    def test_review_flags_other_college_and_blocks_changed_dob(self):
+    def test_review_flags_other_college_and_ignores_removed_fields(self):
         from ipsgm.services.meet_excel import review_student_rows
         base = ["010 - Andhra Polytechnic", "Chess", "26EC001", "Arun", "01/01/2008"]
         import_workbooks(self.db, "Students", [self.entry_sheet([base])])
@@ -86,11 +83,11 @@ class MeetExcelTests(unittest.TestCase):
                                    ["011 - Another College", *base[1:]]])]
         review_student_rows(self.db, files)
         first, second = files[0][1][0][1]
-        self.assertTrue(first["skip_conflict"])
-        self.assertIn("DOB conflict", first["review"])
+        self.assertFalse(first.get("skip_conflict"))
+        self.assertNotIn("DOB", first["review"])
         self.assertIn("010, 011", second["review"])
-        self.assertEqual(import_workbooks(self.db, "Students", files)[:3], (1, 1, 1))
-        self.assertEqual(self.db.execute("SELECT count(*) FROM participant_event_preferences").fetchone()[0], 2)
+        self.assertEqual(import_workbooks(self.db, "Students", files)[:3], (1, 1, 0))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM participant_event_preferences").fetchone()[0], 3)
         self.assertEqual(self.db.execute("SELECT count(distinct college_id) FROM students").fetchone()[0], 2)
 
     def setUp(self):
@@ -219,12 +216,13 @@ class MeetExcelTests(unittest.TestCase):
         self.assertEqual(import_workbooks(self.db, "Rooms", [file, file]), (1, 1, 0, 0, []))
         self.assertEqual(self.db.execute("SELECT capacity FROM accommodation_rooms").fetchone()[0], 40)
         self.assertFalse(self.db.execute("SELECT * FROM room_allocations").fetchall())
-        write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "0987654321", "2008-03-12", "ECE", "III", "", "Chess", "PENDING"]])
+        write_workbook(path, "Students", [["010", "Example", "001", "Example Name", "", "Chess", "PENDING"]])
         sheets = read_workbook(path, "Students")
         self.assertEqual(sheets[0][1][0]["pin_number"], "001")
         import_workbooks(self.db, "Students", [(path, sheets)])
         saved = self.db.execute("SELECT branch_department, year_of_study FROM students WHERE pin_number='001'").fetchone()
-        self.assertEqual(tuple(saved), ("ECE", "III"))
+        self.assertEqual(tuple(saved), (None, None))
+        self.assertEqual(sheets[0][1][0]["games"], ["Chess"])
 
     def entry_sheet(self, rows):
         from ipsgm.services.meet_excel import write_entry_template
@@ -234,8 +232,10 @@ class MeetExcelTests(unittest.TestCase):
         book = load_workbook(path)
         self.assertEqual(list(next(book.active.values)), [
             "College Name and Code", "Event Name", "Student PIN", "Student Full Name",
-            "Date of Birth", "Branch / Department", "Year of Study", "Mobile Number", "Remarks",
         ])
+        # Older workbooks still arrive with extra headers and values.
+        for col, title in enumerate(("Date of Birth", "Branch / Department", "Year of Study", "Mobile Number", "Remarks"), 5):
+            book.active.cell(1, col, title)
         for row in rows:
             book.active.append(row)
         book.save(path)
@@ -246,7 +246,7 @@ class MeetExcelTests(unittest.TestCase):
                 row["gender"] = "Male"
         return path, sheets
 
-    def test_boys_entry_names_and_mobile_text(self):
+    def test_boys_entry_names_ignore_legacy_contact_details(self):
         events = [
             "Volleyball", "Kabaddi", "Kho-Kho", "Badminton(Single)", "Badminton(Double)",
             "Ball Badminton", "Table Tennis(Single)", "Table Tennis(Double)", "Chess",
@@ -271,7 +271,7 @@ class MeetExcelTests(unittest.TestCase):
             "SELECT COUNT(DISTINCT event_id) FROM participant_event_preferences"
         ).fetchone()[0], 21)
         self.assertEqual({r[0] for r in self.db.execute("SELECT mobile FROM students")},
-                         {"0123456789", "9876543210"})
+                         {None})
 
     def test_one_row_per_event(self):
         from datetime import date
@@ -286,10 +286,9 @@ class MeetExcelTests(unittest.TestCase):
                                   WHERE c.college_code='010'""").fetchone()
         self.assertEqual(row["name"], "Andhra Polytechnic")
         self.assertEqual(row["pin_number"], "24010-EC-061")
-        self.assertEqual(row["date_of_birth"], "2007-02-03")
-        self.assertEqual(row["branch_department"], "ECE")
-        self.assertEqual(row["year_of_study"], "III")
-        self.assertEqual(row["mobile"], "0987654321")
+        for field in ("date_of_birth", "branch_department", "year_of_study", "mobile"):
+            self.assertIsNone(row[field])
+            self.assertNotIn(field, entries[1][0][1][0])
         self.assertNotIn("remarks", row.keys())
         self.assertNotIn("remarks", entries[1][0][1][0])
         labels = self.db.execute("SELECT source_event_name FROM participant_event_preferences WHERE student_id=?",
@@ -298,11 +297,11 @@ class MeetExcelTests(unittest.TestCase):
 
     def test_entry_errors_show_source_row(self):
         row = ["010 - Andhra Polytechnic", "Kabaddi", "24010-CM-001", "Arun"]
-        for invalid in [["Missing code", *row[1:]], [*row, "31/02/2006"], [row[0], "", *row[2:]]]:
+        for invalid in [["Missing code", *row[1:]], [row[0], "", *row[2:]]]:
             with self.subTest(row=invalid), self.assertRaisesRegex(ValueError, "Students, row 2"):
                 self.entry_sheet([invalid])
-        entries = self.entry_sheet([[*row, "01/02/2007"], [*row, "02/02/2007"]])
-        with self.assertRaisesRegex(ValueError, "row 3: conflicting date of birth"):
+        entries = self.entry_sheet([row, [*row[:3], "Other name"]])
+        with self.assertRaisesRegex(ValueError, "row 3: conflicting participant name"):
             import_workbooks(self.db, "Students", [entries])
         self.db.rollback()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM colleges").fetchone()[0], 0)

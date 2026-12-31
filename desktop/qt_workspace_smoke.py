@@ -33,10 +33,8 @@ def main() -> None:
         from ipsgm.ui.qt_room_dialog import QtRoomAllocationDialog
 
         app = QApplication([])
-        from ipsgm.ui.qt_refresh import install_refresh
         from PySide6.QtCore import QTimer
         from PySide6.QtTest import QTest
-        install_refresh(app)
         from PySide6.QtWidgets import QMessageBox
         from ipsgm.services.college_service import CollegeService
         from ipsgm.ui.qt_directory import CollegeEditor
@@ -55,6 +53,8 @@ def main() -> None:
         assert guide.action == dashboard.open_student_management
         key = service.create_college(dict(college_code="C1", name="Example", student_strength=0))
         QTest.qWait(400)
+        assert dashboard.model.rowCount() == 0
+        dashboard.refresh_dashboard()
         assert dashboard.thread_pool.waitForDone(10000)
         app.processEvents()
         assert dashboard.model.rowCount() == 1, errors
@@ -118,7 +118,17 @@ def main() -> None:
         with get_connection() as connection:
             connection.execute("UPDATE students SET participant_name='Renamed' WHERE pin_number='PIN2'")
         QTest.qWait(400)
+        assert not any(students.table.item(i, 1).text() == "Renamed" for i in range(3))
+        refresh = next(b for b in students.findChildren(QPushButton) if b.text() == "Refresh")
+        refresh.click()
         assert students.pin.text() == "new0"
+        with patch("ipsgm.ui.qt_app.get_connection", side_effect=AssertionError("Unexpected DB read")):
+            students.search.setText("Renamed")
+            students._filter_students()
+            assert students.table.rowCount() == 1
+            students.search.clear()
+            students._filter_students()
+            assert students.table.rowCount() == 3
         assert any(students.table.item(i, 1).text() == "Renamed" for i in range(3))
         buttons = students.findChildren(QPushButton)
         assert not any(b.text() == "Student template" for b in buttons)
@@ -127,23 +137,31 @@ def main() -> None:
             launch.click()
             picker.assert_called_once()
             assert "Athletics" in picker.call_args.args[1]
-        # Registration no longer requires DOB, mobile, branch or year.
-        assert students.dob.isHidden() or not students.dob.isVisible()
-        assert students.mobile.isHidden() or not students.mobile.isVisible()
-        assert students.branch.isHidden() or not students.branch.isVisible()
-        assert students.year_of_study.isHidden() or not students.year_of_study.isVisible()
+        assert not any(hasattr(students, key) for key in ("dob", "mobile", "branch", "year_of_study"))
+        assert students.approval_filter.findText("DOB issues") == -1
         back = next(b for b in students.findChildren(QPushButton) if "Dashboard" in b.text())
         back.click()
+        with get_connection() as connection:
+            connection.execute("UPDATE students SET participant_name='Updated' WHERE pin_number='PIN2'")
+        QTest.qWait(350)
         dashboard.open_student_management()
+        assert not any(students.table.item(i, 1).text() == "Updated" for i in range(3))
+        refresh.click()
+        assert any(students.table.item(i, 1).text() == "Updated" for i in range(3))
         assert students.isVisible() and students.pin.text() == "new0"
         assert len(dashboard.findChildren(StudentManagementDialog)) == 1
         with patch.object(QMessageBox, "information"):
             students.save_student()
         with get_connection() as connection:
-            saved = connection.execute("SELECT mobile,date_of_birth,branch_department,year_of_study FROM students WHERE pin_number='NEW0'").fetchone()
-            assert tuple(saved) == (None, None, None, None)
-        assert "DOB issues" not in [students.approval_filter.itemText(i) for i in range(students.approval_filter.count())]
-        students.approval_filter.setCurrentIndex(0)
+            assert connection.execute("SELECT id FROM students WHERE pin_number='NEW0'").fetchone()
+        with patch.object(QMessageBox, "information") as info:
+            students.show_eligibility(0, 0)
+            assert "DOB" not in info.call_args.args[2] and "Age " not in info.call_args.args[2]
+        students.select_all()
+        with patch.object(QMessageBox, "information") as info:
+            students.approve_selected()
+            assert info.call_args.args[1] == "Approval result", errors
+            assert "birth" not in info.call_args.args[2].lower()
         dashboard.open_money_calculator()
         calculator = dashboard.findChild(QtMoneyCalculatorDialog)
         assert calculator.receipt_type.currentText() == "Students only"
@@ -313,6 +331,11 @@ def main() -> None:
         from pathlib import Path
         from openpyxl import load_workbook
 
+        for dialog in dialogs:
+            buttons = [b for b in dialog.findChildren(QPushButton) if b.text() == "Refresh"]
+            assert len(buttons) == 1, type(dialog)
+            buttons[0].click()
+        assert not errors, errors
         students, staff = dialogs[:2]
         assert not hasattr(students, "gender") and "Gender" not in students.HEADERS
         assert not any(hasattr(staff, key) for key in ("designation", "mobile", "category"))
@@ -336,7 +359,7 @@ def main() -> None:
             assert book.active.title == kind
             headers = {cell.value for cell in book.active[1]}
             if kind == "Students":
-                assert "Gender" not in headers and {"Mobile", "Date of Birth", "Branch / Department", "Year of Study"} <= headers
+                assert headers == {"College Code", "College Name", "PIN", "Participant Name", "Sports", "Games", "Approval"}
             else:
                 assert not {"Mobile", "DOB", "Designation", "Staff Category"} & headers
             book.close()
@@ -357,7 +380,13 @@ def main() -> None:
         with patch.object(QFileDialog, "getOpenFileNames", return_value=([str(entry_path)], "")), \
                 patch.object(QMessageBox, "information"):
             for accept in (False, True):
-                QTimer.singleShot(0, lambda: app.activeModalWidget().done(int(accept)))
+                def answer_preview():
+                    dialog = app.activeModalWidget()
+                    if dialog and dialog.windowTitle() == "Review student import":
+                        dialog.done(int(accept))
+                    else:
+                        QTimer.singleShot(10, answer_preview)
+                QTimer.singleShot(0, answer_preview)
                 import_excel(students, "Students")
                 with get_connection() as connection:
                     imported = connection.execute(
@@ -365,7 +394,7 @@ def main() -> None:
                     ).fetchall()
                     assert len(imported) == int(accept), errors
                     if accept:
-                        assert imported[0]["dob_optional"] and not imported[0]["date_of_birth"]
+                        assert not imported[0]["date_of_birth"]
                         assert "remarks" not in imported[0].keys()
                         assert connection.execute(
                             "SELECT COUNT(*) FROM participant_event_preferences WHERE student_id=?",

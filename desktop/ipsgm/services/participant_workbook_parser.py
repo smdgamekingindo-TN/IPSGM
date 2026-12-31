@@ -20,13 +20,10 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "pin_number": ("pin", "pin no", "pin number", "student pin", "roll no", "roll number", "enrollment no", "enrolment no", "admission number", "పిన్ నంబర్"),
     "participant_name": ("name", "student name", "name of student", "name of the student", "participant", "participant name", "competitor name", "పేరు"),
     "gender": ("gender", "sex", "boy girl", "boys/girls", "పురుషుడు స్త్రీ"),
-    "date_of_birth": ("dob", "date of birth", "birth date", "పుట్టిన తేదీ"),
-    "year_or_branch": ("year", "studying year", "class", "course year", "branch", "department", "కోర్సు"),
     "college_name": ("college", "college name", "institution", "institute name", "polytechnic name", "కళాశాల"),
     "college_code": ("college code", "institution code", "college id", "institution id"),
     "sports": ("sports", "sport", "sports events", "sport events"),
     "games": ("games", "game", "games events", "game events"),
-    "mobile": ("mobile", "mobile no", "phone", "contact number", "student mobile"),
     "regular_student": ("regular student", "is regular student", "regular", "bona fide regular student"),
     "industrial_training": ("industrial training", "is industrial trainee", "industrial trainee"),
     "industrial_training_in_academic_schedule": (

@@ -2,6 +2,7 @@
 from collections import Counter
 
 from openpyxl import Workbook
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow
 from PySide6.QtCore import QAbstractTableModel, QItemSelection, QItemSelectionModel, QModelIndex, Qt
@@ -92,8 +93,7 @@ class ChestNumberAllocatorDialog(QDialog):
         title = QLabel("Chest numbers")
         title.setObjectName("pageTitle")
         bar.addWidget(title, 1)
-        reload_button = QPushButton("Refresh")
-        reload_button.clicked.connect(self.refresh_candidates)
+        reload_button = refresh_button(self)
         bar.addWidget(reload_button)
         self.export = QPushButton("Export visible rows")
         self.export.clicked.connect(self.export_allocations)

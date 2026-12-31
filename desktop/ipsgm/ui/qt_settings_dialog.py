@@ -1,5 +1,6 @@
 """Settings dialog for the meet year and application appearance."""
 from __future__ import annotations
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.ui.qt_responsive import WrapRow, context_banner
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QVBoxLayout
@@ -49,6 +50,7 @@ class QtSettingsDialog(QDialog):
         layout.addLayout(form)
         layout.addStretch(1)
         actions = WrapRow()
+        actions.addWidget(refresh_button(self))
         actions.addStretch(1)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -58,6 +60,13 @@ class QtSettingsDialog(QDialog):
         actions.addWidget(cancel)
         actions.addWidget(save)
         layout.addLayout(actions)
+
+    def refresh_data(self):
+        settings = load_app_settings()
+        self.year.setValue(int(settings["meet_year"]))
+        self.level.setCurrentText(settings["meet_level"])
+        self.theme.setCurrentIndex(self.theme.findData(settings["theme"]))
+        self.animations.setChecked(settings["animations"])
 
     def _save(self):
         windows = []
@@ -89,9 +98,6 @@ class StaffEventSettings(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        from ipsgm.database.connection import get_connection
-        from ipsgm.services.staff_service import StaffService
-
         self.setWindowTitle("Staff event rules")
         self.resize(490, 320)
         layout = QVBoxLayout(self)
@@ -102,12 +108,8 @@ class StaffEventSettings(QDialog):
         help_text = QLabel("Choose an event and set how many people each college may enter. Save changes before choosing another event.")
         help_text.setWordWrap(True)
         layout.addWidget(help_text)
-        with get_connection() as connection:
-            self.events = StaffService(connection).list_staff_event_settings()
         form = QFormLayout()
         self.event_combo = Dropdown()
-        for row in self.events:
-            self.event_combo.addItem(f'{row["event_name"]} · {row["gender_category"]}')
         self.format = Dropdown()
         self.format.addItems(["Individual", "Team"])
         self.players = QSpinBox()
@@ -120,20 +122,37 @@ class StaffEventSettings(QDialog):
         form.addRow("Substitutes", self.substitutes)
         layout.addLayout(form)
         actions = WrapRow()
+        actions.addWidget(refresh_button(self))
         actions.addStretch()
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
         actions.addWidget(cancel)
         save = QPushButton("Save event rules")
         save.setObjectName("primaryButton")
-        save.setEnabled(bool(self.events))
+        self.save_button = save
         save.clicked.connect(self.save_event)
         actions.addWidget(save)
         layout.addLayout(actions)
         self.format.currentIndexChanged.connect(self.update_format)
         self.event_combo.currentIndexChanged.connect(self.load_event)
+        self.refresh_data()
+
+    def refresh_data(self):
+        from PySide6.QtCore import QSignalBlocker
+        from ipsgm.database.connection import get_connection
+        from ipsgm.services.staff_service import StaffService
+
+        selected = self.event_combo.currentText()
+        with get_connection() as connection:
+            self.events = StaffService(connection).list_staff_event_settings()
+        with QSignalBlocker(self.event_combo):
+            self.event_combo.clear()
+            for row in self.events:
+                self.event_combo.addItem(f'{row["event_name"]} · {row["gender_category"]}')
+            self.event_combo.setCurrentIndex(max(0, self.event_combo.findText(selected)))
+        self.save_button.setEnabled(bool(self.events))
         if self.events:
-            self.load_event(0)
+            self.load_event(self.event_combo.currentIndex())
 
     def load_event(self, index):
         row = self.events[index]

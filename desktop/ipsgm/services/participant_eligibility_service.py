@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date
 import re
 from typing import Any, Iterable
 
@@ -15,22 +15,6 @@ class EligibilityRules:
     })
     athletics_total_limits: dict[str, int] = field(default_factory=lambda: {"Male": 5, "Female": 4})
     version: str = "IPSGM-2026-27-guidelines-v9"
-
-
-def _date_of_birth(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-    for pattern in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
-        try:
-            return datetime.strptime(raw, pattern).date()
-        except ValueError:
-            continue
-    raise ValueError("Date of birth must use YYYY-MM-DD, DD/MM/YYYY or DD-MM-YYYY.")
 
 
 def _pin_admission_year(pin_number: Any) -> int | None:
@@ -57,20 +41,14 @@ class ParticipantEligibilityService:
         reviews: list[str] = []
         passed: list[str] = []
 
-        # Age eligibility is not evaluated: official college entry forms do
-        # not collect DOB, so missing DOB must never block or flag a student.
-
         admission_year = _pin_admission_year(student.get("pin_number"))
         first_year = self.rules.current_ipsm_year - 2
         if admission_year is None:
             errors.append("PIN format is invalid; the first two digits must identify the admission year.")
-            study_year = None
         elif admission_year < first_year or admission_year > self.rules.current_ipsm_year:
             errors.append(f"PIN admission year {admission_year} is outside the eligible range {first_year}-{self.rules.current_ipsm_year}.")
-            study_year = None
         else:
-            study_year = self.rules.current_ipsm_year - admission_year + 1
-            passed.append(f"PIN admission year {admission_year} identifies a {study_year}-year student.")
+            passed.append("PIN admission year is within the eligible range.")
 
         regular = student.get("regular_student")
         training = student.get("industrial_training")

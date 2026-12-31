@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QMessageBox,
     QVBoxLayout,
 )
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.ui.directory import COLUMNS, visible_rows
 
 
@@ -87,9 +88,20 @@ class CollegeEditor(QDialog):
         layout.addWidget(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
+        if record:
+            buttons.addButton(refresh_button(self), QDialogButtonBox.ButtonRole.ActionRole)
         buttons.accepted.connect(self.save)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def refresh_data(self):
+        record = self.service.get_college(self.record["id"])
+        if not record:
+            raise ValueError("This college no longer exists.")
+        self.record = record
+        for key, field in self.fields.items():
+            field.setText(str(record.get(key) or ""))
+        self.error.clear()
 
     def save(self):
         values = {**self.record, **{key: field.text().strip() for key, field in self.fields.items()}}

@@ -28,7 +28,6 @@ from ipsgm.database.migrations import run_migrations
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.student_service import StudentService
 from ipsgm.services.payment_service import PaymentService
-from ipsgm.services.participant_eligibility_service import _date_of_birth
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
 from ipsgm.services.event_points_service import EventPointsService
 from ipsgm.services.fee_calculation_service import FeeCalculationService
@@ -353,7 +352,7 @@ class IPSGMMobileApp(App):
             mapping_box.clear_widgets()
             mapping_controls.clear()
             suggestions=ParticipantMappingService.suggested_index_mapping(data["source_columns"],data["mappings"])
-            targets=[""]+[f for f in FIELD_LABELS if f not in {"date_of_birth", "year_or_branch", "mobile"}]
+            targets=["", *FIELD_LABELS]
             mapping_box.add_widget(self.line(f"Worksheet: {data['sheet']} • Header row: {data['header_row']} • {len(data['source_rows'])} data rows",52))
             for column in data["source_columns"]:
                 index=column["index"]
@@ -710,9 +709,7 @@ class IPSGMMobileApp(App):
         college = self.line(f"{row['college_code']} · {row['college_name']}") if row else self.picker(choices, next((k for k, v in choices.items() if v == selected_college), "Choose college"))
         fields = {key: self.field(label, row.get(key)) for key, label in (
             ("pin_number", "PIN number"), ("participant_name", "Participant full name"),
-            ("mobile", "Mobile number"), ("date_of_birth", "Date of birth (DD-MM-YYYY)"),
-            ("branch_department", "Branch / Department"), ("year_of_study", "Year of study"))}
-        fields["mobile"].input_type = "tel"
+        )}
         events = self.rows("""SELECT id,event_name FROM events WHERE is_active=1
             AND gender_category IN (?, 'Mixed', 'Open') ORDER BY event_name""", (row.get("gender") or "Male",))
         options = {r["event_name"]:r["id"] for r in events}
@@ -727,8 +724,6 @@ class IPSGMMobileApp(App):
         def save(*_):
             try:
                 data = {key: widget.text.strip() for key, widget in fields.items()}
-                if data["date_of_birth"] and not _date_of_birth(data["date_of_birth"]):
-                    raise ValueError("Enter a valid date of birth as DD-MM-YYYY.")
                 with get_connection() as db:
                     service = StudentService(db)
                     if row:

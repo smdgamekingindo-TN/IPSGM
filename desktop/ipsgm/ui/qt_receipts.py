@@ -1,4 +1,5 @@
 """Search and reprint persisted fee receipts."""
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, fit_window
 from PySide6.QtCore import Qt, QItemSelectionModel
@@ -79,8 +80,7 @@ class ReceiptHistory(QDialog):
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.filter_rows)
         bar.addWidget(self.search)
-        refresh = QPushButton("Refresh")
-        refresh.clicked.connect(lambda: self.reload(college_id=self.college.currentData()))
+        refresh = refresh_button(self)
         bar.addWidget(refresh)
         self.save = QPushButton("Save selected as PDF")
         self.save.setEnabled(False)

@@ -2,18 +2,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date
 from typing import Any
 
 from ipsgm.database.record_deletion import delete_record_tree
 from ipsgm.repositories.participant_assignment_repository import ParticipantAssignmentRepository
 from ipsgm.repositories.student_repository import StudentRepository
-from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService, _date_of_birth
-
-
-def student_age_check(value: Any, *, optional: bool = False, today: date | None = None) -> tuple[int | None, str]:
-    """Legacy compatibility: age and date of birth never restrict registration or approval."""
-    return None, ""
+from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService
 
 
 class StudentService:
@@ -94,9 +88,6 @@ class StudentService:
             "pin_number": str(data["pin_number"]).strip().upper(),
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender,
-            "date_of_birth": self._dob(data.get("date_of_birth")),
-            **self._study_fields(data),
-            "mobile": data.get("mobile") or None,
             "regular_student": regular_value,
             "industrial_training": training_value,
             "industrial_training_in_academic_schedule": schedule_value,
@@ -150,39 +141,34 @@ class StudentService:
         # Count already-approved students from both imported choices and
         # manually assigned events. UNION prevents one student being counted
         # twice for the same event when both records exist.
+        # Restrict both sources to this college before deduplication. One
+        # grouped query supplies event counts and the two athletics totals.
         selected_rows = self.connection.execute(
-            """SELECT selected.event_id, COUNT(DISTINCT selected.student_id) AS approved_count,
-                      COALESCE(l.max_on_field + l.max_substitutes, 0) AS capacity
-               FROM (
+            """WITH peers AS (
+                   SELECT id FROM students
+                   WHERE college_id=? AND gender=? AND is_active=1
+                     AND approval_status='APPROVED' AND id!=?
+               ), selected AS (
                    SELECT a.student_id, a.event_id
-                   FROM event_assignments a
+                   FROM peers CROSS JOIN event_assignments a ON a.student_id=peers.id
                    WHERE a.is_active=1 AND a.competition_level_id=?
                    UNION
                    SELECT p.student_id, p.event_id
-                   FROM participant_event_preferences p
-                   WHERE p.match_status IN ('MATCHED','ASSIGNED')
-                     AND p.event_id IS NOT NULL
-               ) selected
-               JOIN students s ON s.id=selected.student_id
-               LEFT JOIN event_participation_limits l ON l.event_id=selected.event_id
-               WHERE s.college_id=? AND s.gender=? AND s.is_active=1
-                 AND s.approval_status='APPROVED'
-                 AND selected.student_id!=?
-                 AND selected.event_id IN (
-                     SELECT event_id FROM participant_event_preferences
-                     WHERE student_id=? AND match_status IN ('MATCHED','ASSIGNED')
-                     UNION
-                     SELECT event_id FROM event_assignments
-                     WHERE student_id=? AND competition_level_id=? AND is_active=1
-                 )
-               GROUP BY selected.event_id, l.max_on_field, l.max_substitutes""",
-            (level_id, int(student["college_id"]), student["gender"], student_id,
-             student_id, student_id, level_id),
-        ).fetchall()
-        approved_counts = {
-            int(row["event_id"]): int(row["approved_count"])
-            for row in selected_rows
-        }
+                   FROM peers CROSS JOIN participant_event_preferences p ON p.student_id=peers.id
+                   WHERE p.match_status IN ('MATCHED','ASSIGNED') AND p.event_id IS NOT NULL
+               )
+               SELECT e.id, e.sport_type, e.event_code, COUNT(*) AS entries
+               FROM selected JOIN events e ON e.id=selected.event_id
+               GROUP BY e.id""",
+            (student["college_id"], student["gender"], student_id, level_id),
+        )
+        approved_counts = {}
+        athletics_counts = {"RELAY": 0, "INDIVIDUAL": 0}
+        for row in selected_rows:
+            approved_counts[row["id"]] = row["entries"]
+            if row["sport_type"] == "athletics":
+                relay = row["event_code"].lower().endswith(("100x4", "400x4"))
+                athletics_counts["RELAY" if relay else "INDIVIDUAL"] += row["entries"]
         college_counts = {}
         for event in proposed_events:
             event_id = int(event["event_id"])
@@ -225,28 +211,7 @@ class StudentService:
             ).fetchone()
             if limit_row is None:
                 continue
-            approved_other_entries = self.connection.execute(
-                """SELECT COUNT(*) FROM (
-                       SELECT a.student_id, a.event_id
-                       FROM event_assignments a
-                       WHERE a.is_active=1 AND a.competition_level_id=?
-                       UNION
-                       SELECT p.student_id, p.event_id
-                       FROM participant_event_preferences p
-                       WHERE p.match_status IN ('MATCHED','ASSIGNED')
-                         AND p.event_id IS NOT NULL
-                   ) selected
-                   JOIN students s ON s.id=selected.student_id
-                   JOIN events e ON e.id=selected.event_id
-                   WHERE s.college_id=? AND s.gender=? AND s.is_active=1
-                     AND s.approval_status='APPROVED' AND s.id!=?
-                     AND e.sport_type='athletics'
-                     AND CASE WHEN lower(e.event_code) LIKE '%100x4'
-                                   OR lower(e.event_code) LIKE '%400x4'
-                              THEN 'RELAY' ELSE 'INDIVIDUAL' END=?""",
-                (level_id, int(student["college_id"]), student["gender"], student_id, group),
-            ).fetchone()[0]
-            total = int(approved_other_entries) + candidate_entries
+            total = athletics_counts[group] + candidate_entries
             if total > int(limit_row["max_total"]):
                 result["errors"].append(
                     f"College athletics {group.lower()} limit exceeded: "
@@ -272,23 +237,6 @@ class StudentService:
         )
         return result
 
-    @staticmethod
-    def _study_fields(data, existing=None):
-        fields = {}
-        for key in ("branch_department", "year_of_study"):
-            value = data.get(key, existing[key] if existing else None)
-            fields[key] = str(value or "").strip() or None
-        # Preserve older combined values unless the separate fields actually changed.
-        combined = data.get("year_or_branch") or (existing["year_or_branch"] if existing else None)
-        if any(value != (existing[key] if existing else None) for key, value in fields.items()):
-            combined = " · ".join(filter(None, fields.values())) or None
-        return dict(fields, year_or_branch=combined)
-
-    @staticmethod
-    def _dob(value):
-        parsed = _date_of_birth(value)
-        return parsed.isoformat() if parsed else None
-
     def update_student(self, student_id: int, data: dict[str, Any]) -> bool:
         required = ("participant_name",)
         if any(data.get(key) in (None, "") for key in required):
@@ -312,9 +260,6 @@ class StudentService:
             "pin_number": pin,
             "participant_name": " ".join(str(data["participant_name"]).split()),
             "gender": gender if "gender" in data else existing["gender"] or "Male",
-            "date_of_birth": self._dob(data["date_of_birth"]) if "date_of_birth" in data else existing["date_of_birth"],
-            **self._study_fields(data, existing),
-            "mobile": data.get("mobile", existing["mobile"]) or None,
             "regular_student": self._bool_or_none(
                 data.get("regular_student") if data.get("regular_student") not in (None, "")
                 else existing["regular_student"]
@@ -366,7 +311,6 @@ class StudentService:
         student = self.students.get(int(student_id))
         if student is None or not student["is_active"]:
             raise ValueError("Active student record not found.")
-
         result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])

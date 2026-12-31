@@ -2,18 +2,10 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from datetime import date
 
 from ipsgm.database.connection import get_connection
 from ipsgm.database.migrations import run_migrations
-from ipsgm.services.student_service import StudentService, student_age_check
-
-
-class StudentAgeTests(unittest.TestCase):
-    def test_age_is_never_required_or_calculated(self):
-        for value in ("", "11/05/2004", "2004-05-10", "29-02-2008",
-                      "31/02/2008", "202", "2026-05-11"):
-            self.assertEqual(student_age_check(value, today=date(2026, 5, 10)), (None, ""))
+from ipsgm.services.student_service import StudentService
 
 
 class StudentServiceTests(unittest.TestCase):
@@ -112,19 +104,15 @@ class StudentServiceTests(unittest.TestCase):
         self.assertEqual(row["college_id"], self.college_id)
         self.assertEqual(row["regular_student"], 1)
 
-    def test_contact_edits_normalize_dates_and_preserve_category(self):
-        sid = self.create_student()
-        data = dict(participant_name="Student", mobile="0123456789", date_of_birth="29/02/2008")
-        self.service.update_student(sid, data)
+    def test_removed_fields_are_ignored_and_historical_data_is_preserved(self):
+        sid = self.create_student(mobile="123", year_of_study="III")
         row = self.service.students.get(sid)
-        self.assertEqual((row["date_of_birth"], row["mobile"], row["gender"]),
-                         ("2008-02-29", "0123456789", "Male"))
-        with self.assertRaisesRegex(ValueError, "Date of birth"):
-            self.service.update_student(sid, dict(data, date_of_birth="29/02/2007"))
-        self.service.update_student(sid, dict(data, date_of_birth="", mobile=""))
+        for key in ("date_of_birth", "mobile", "year_of_study"):
+            self.assertIsNone(row[key])
+        self.connection.execute("UPDATE students SET mobile='legacy' WHERE id=?", (sid,))
+        self.service.update_student(sid, dict(participant_name="New Name", mobile="123", date_of_birth="invalid"))
         row = self.service.students.get(sid)
-        self.assertIsNone(row["date_of_birth"])
-        self.assertIsNone(row["mobile"])
+        self.assertEqual((row["mobile"], row["participant_name"]), ("legacy", "New Name"))
 
     def add_event_preference(self, student_id, event_id, *, batch_id="ATHLETICS-IMPORT"):
         self.connection.execute(
@@ -300,7 +288,7 @@ class StudentServiceTests(unittest.TestCase):
 
 
     def test_student_without_event_cannot_be_approved(self):
-        from ipsgm.services.student_service import StudentService, student_age_check
+        from ipsgm.services.student_service import StudentService
 
         student_id = self.connection.execute(
             """INSERT INTO students

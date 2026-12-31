@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from ipsgm.database.connection import get_connection
+from ipsgm.ui.qt_batch import run_batch
 from ipsgm.services.college_service import CollegeService
 from ipsgm.services.meet_excel import review_student_rows, read_workbook, import_workbooks, write_workbook
 from ipsgm.ui.qt_dropdown import Dropdown
@@ -141,6 +142,7 @@ def _resolve_student_name_conflicts(parent, db, files):
         str(r["college_code"]).upper(): int(r["id"])
         for r in db.execute("SELECT id, college_code FROM colleges WHERE is_active=1")
     }
+    renames = {}
     known = {}
     visited = []
     for _, sheets in files:
@@ -191,10 +193,7 @@ def _resolve_student_name_conflicts(parent, db, files):
                     row["participant_name"] = existing_name
                 elif choice == "use":
                     if existing_id is not None:
-                        db.execute(
-                            "UPDATE students SET participant_name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                            (incoming_name, existing_id),
-                        )
+                        renames[existing_id] = incoming_name
                     known[(code, pin)] = (existing_id, incoming_name, existing_gender)
                     visited.append((code, pin, row))
                     for prev_code, prev_pin, prev_row in visited:
@@ -202,6 +201,23 @@ def _resolve_student_name_conflicts(parent, db, files):
                             prev_row["participant_name"] = incoming_name
                     continue
                 visited.append((code, pin, row))
+
+    return renames
+
+
+def _read_student_forms(paths):
+    files = [(path, read_workbook(path, "Students", student_format="K")) for path in paths]
+    with get_connection() as db:
+        review_student_rows(db, files)
+    return files
+
+
+def _save_student_forms(files, renames):
+    with get_connection() as db:
+        if renames:
+            db.executemany("UPDATE students SET participant_name=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                           [(name, sid) for sid, name in renames.items()])
+        return import_workbooks(db, "Students", files)
 
 
 def import_excel(parent, kind):
@@ -216,7 +232,10 @@ def import_excel(parent, kind):
     if not paths:
         return
     try:
-        files = [(path, read_workbook(path, kind, student_format=student_format)) for path in paths]
+        if kind == "Students":
+            files = run_batch(parent, title, "Reading student entries…", lambda: _read_student_forms(paths))
+        else:
+            files = [(path, read_workbook(path, kind)) for path in paths]
         if options:
             selected_gender, selected_level = options
             gender_value = "Male" if selected_gender in {"Boys", "Men"} else "Female"
@@ -231,8 +250,6 @@ def import_excel(parent, kind):
                             )
         count = sum(len(rows) for _, sheets in files for _, rows in sheets)
         if kind == "Students":
-            with get_connection() as db:
-                review_student_rows(db, files)
             if not confirm_entries(parent, files, selected_level):
                 return
         else:
@@ -244,10 +261,15 @@ def import_excel(parent, kind):
             if QMessageBox.question(parent, f"Import {kind}",
                                     f"Import {count} rows from {len(files)} workbook(s)?\n\n{note}") != QMessageBox.Yes:
                 return
-        with get_connection() as db:
-            if kind == "Students":
-                _resolve_student_name_conflicts(parent, db, files)
-            added, skipped, conflicts, unmatched, pending_details = import_workbooks(db, kind, files)
+        if kind == "Students":
+            with get_connection() as db:
+                renames = _resolve_student_name_conflicts(parent, db, files)
+            result = run_batch(parent, title, f"Saving {count} entries…",
+                               lambda: _save_student_forms(files, renames))
+        else:
+            with get_connection() as db:
+                result = import_workbooks(db, kind, files)
+        added, skipped, conflicts, unmatched, pending_details = result
     except Exception as exc:
         QMessageBox.warning(parent, "Import cancelled", f"No records were saved.\n\n{exc}")
         return
@@ -319,9 +341,7 @@ def visible_rows(parent, kind):
             events = [table.item(i, parent.HEADERS.index(field)).text()
                       for field in ("Sports", "Games", "Approval")]
             rows.append(prefix + [
-                person["pin_number"], person["participant_name"], person["mobile"] or "",
-                person["date_of_birth"] or "", person["branch_department"] or "",
-                person["year_of_study"] or "", *("" if value == "—" else value for value in events),
+                person["pin_number"], person["participant_name"], *("" if value == "—" else value for value in events),
             ])
         else:
             rows.append(prefix + [person["full_name"], person["staff_code"], person["gender"],

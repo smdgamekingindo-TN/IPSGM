@@ -44,16 +44,13 @@ def main():
             if isinstance(w, Spinner):
                 w.text = "100 Metres" if "100 Metres" in w.values else w.values[0]
             if isinstance(w, TextInput):
-                w.text = {"PIN number": "26AA001", "Participant full name": "Anil Kumar",
-                          "Date of birth (DD-MM-YYYY)": "01-04-2008", "Branch / Department": "CME",
-                          "Year of study": "II", "Mobile number": "9000000000"}[w.hint_text]
+                w.text = {"PIN number": "26AA001", "Participant full name": "Anil Kumar"}[w.hint_text]
         tap("Save student")
         tap("Anil Kumar")
         next(w for w in root.walk() if isinstance(w, TextInput) and w.hint_text == "PIN number").text = "26AA002"
         tap("Save student")
         student, = app.rows("SELECT * FROM students WHERE pin_number='26AA002'")
-        assert student["mobile"] == "9000000000" and student["date_of_birth"] == "2008-04-01"
-        assert student["branch_department"] == "CME" and student["year_of_study"] == "II"
+        assert student["participant_name"] == "Anil Kumar"
         app.show_chest()
         assert any(getattr(w, "text", "") == "Allocate all ready (0)" and w.disabled for w in root.walk())
         app.show_students(state="Pending")

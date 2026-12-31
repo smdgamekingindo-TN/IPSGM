@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow, ScrollBody, fit_window
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Qt, Signal
@@ -28,8 +29,9 @@ from PySide6.QtWidgets import (
 )
 
 from ipsgm.database.connection import get_connection
+from ipsgm.ui.qt_batch import run_batch
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.student_service import StudentService, student_age_check
+from ipsgm.services.student_service import StudentService
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
@@ -48,6 +50,21 @@ from ipsgm.ui.qt_database_backup_dialog import QtDatabaseBackupDialog
 class _WorkerSignals(QObject):
     finished = Signal(object)
     failed = Signal(str)
+
+
+def _approve_students(ids, level):
+    approved, blocked = 0, []
+    with get_connection() as connection:
+        service = StudentService(connection)
+        for student_id in ids:
+            try:
+                service.approve_student(student_id, level)
+                approved += 1
+            except ValueError as exc:
+                row = service.students.get(student_id)
+                pin = row["pin_number"] if row else str(student_id)
+                blocked.append(f"{pin}: {exc}")
+    return approved, blocked
 
 
 class _DashboardLoadWorker(QRunnable):
@@ -649,18 +666,12 @@ class _ParticipantLoadWorker(QRunnable):
                 room_text = ", ".join(str(row["room_number"]) for row in rooms) or "Not allocated"
                 students = connection.execute(
                     """SELECT pin_number AS person_code, participant_name AS full_name,
-                              COALESCE(mobile, '') AS mobile,
-                              COALESCE(date_of_birth, '') AS date_of_birth,
-                              COALESCE(branch_department, '') AS branch,
-                              COALESCE(year_of_study, '') AS year,
                               id, 'STUDENT' AS kind
                        FROM students WHERE college_id=? AND is_active=1""",
                     (self.college_id,),
                 ).fetchall()
                 staff = connection.execute(
                     """SELECT COALESCE(staff_code,'') AS person_code, full_name,
-                              '' AS mobile, '' AS date_of_birth,
-                              '' AS branch, '' AS year,
                               id, 'STAFF' AS kind
                        FROM staff_members
                        WHERE college_id=? AND is_active=1
@@ -698,10 +709,6 @@ class _ParticipantLoadWorker(QRunnable):
                 data.append((
                     person["person_code"] or "—",
                     person["full_name"],
-                    person["mobile"] or "—",
-                    person["date_of_birth"] or "—",
-                    person["branch"] or "—",
-                    person["year"] or "—",
                     room_text,
                     status,
                 ))
@@ -714,8 +721,7 @@ class CollegeParticipantsDialog(QDialog):
     """Searchable combined student and participating-faculty roster."""
 
     HEADERS = (
-        "PIN / CFMS ID", "Name", "Mobile", "Date of Birth",
-        "Branch", "Year", "Assigned Room(s)", "Payment",
+        "PIN / CFMS ID", "Name", "Assigned Room(s)", "Payment",
     )
 
     def refresh_data(self):
@@ -726,6 +732,9 @@ class CollegeParticipantsDialog(QDialog):
         self.college_id = college_id
         self.college_label = college_label
         self.HEADERS = (*self.HEADERS[:-1], f"{meet_level()} Payment")
+        self._worker = None
+        self._reload_pending = False
+        self._visible_rows = []
         self.all_rows: list[tuple[str, ...]] = []
         self.thread_pool = QThreadPool.globalInstance()
         self.setWindowTitle(f"Participants · {college_label}")
@@ -738,7 +747,7 @@ class CollegeParticipantsDialog(QDialog):
         layout.addWidget(heading)
         toolbar = WrapRow()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search ID, name, mobile, branch, year, room or payment…")
+        self.search.setPlaceholderText("Search ID, name, room or payment…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
         toolbar.addWidget(self.search, 1)
@@ -753,6 +762,7 @@ class CollegeParticipantsDialog(QDialog):
         toolbar.addWidget(self.export_button)
         self.count_label = QLabel("Loading participants…")
         toolbar.addWidget(self.count_label)
+        toolbar.addWidget(refresh_button(self))
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(0, len(self.HEADERS))
@@ -766,8 +776,6 @@ class CollegeParticipantsDialog(QDialog):
         self.table.setColumnWidth(0, 150)
         self.table.setColumnWidth(2, 120)
         self.table.setColumnWidth(3, 110)
-        self.table.setColumnWidth(4, 95)
-        self.table.setColumnWidth(5, 70)
         add_workspace_table(self, layout, self.table, 1)
         self.status_label = QLabel("Loading data from the existing IPSGM database…")
         layout.addWidget(self.status_label)
@@ -775,6 +783,9 @@ class CollegeParticipantsDialog(QDialog):
         self._load_participants()
 
     def _load_participants(self, *_args) -> None:
+        if self._worker is not None:
+            self._reload_pending = True
+            return
         self.status_label.setText(f"Loading {self.level_filter.currentText()} participant data…")
         worker = _ParticipantLoadWorker(
             self.college_id, self.level_filter.currentText().upper()
@@ -785,11 +796,21 @@ class CollegeParticipantsDialog(QDialog):
         self.thread_pool.start(worker)
 
     def _on_loaded(self, rows: list[tuple[str, ...]]) -> None:
+        self._worker = None
+        if self._reload_pending:
+            self._reload_pending = False
+            self._load_participants()
+            return
         self.all_rows = rows
         self._apply_filter()
         self.status_label.setText("Participant data loaded.")
 
     def _on_failed(self, message: str) -> None:
+        self._worker = None
+        if self._reload_pending:
+            self._reload_pending = False
+            self._load_participants()
+            return
         self.status_label.setText("Could not load participant data.")
         QMessageBox.critical(self, "Participant list failed", message)
 
@@ -799,13 +820,18 @@ class CollegeParticipantsDialog(QDialog):
             row for row in self.all_rows
             if not query or query in " ".join(str(value) for value in row).casefold()
         ]
+        self.count_label.setText(f"{len(visible)} shown · {len(self.all_rows)} total")
+        if visible == self._visible_rows:
+            return
         self.table.setUpdatesEnabled(False)
         self.table.setRowCount(len(visible))
         for row_index, values in enumerate(visible):
+            if row_index < len(self._visible_rows) and values == self._visible_rows[row_index]:
+                continue
             for column, value in enumerate(values):
                 self.table.setItem(row_index, column, QTableWidgetItem(str(value)))
+        self._visible_rows = visible
         self.table.setUpdatesEnabled(True)
-        self.count_label.setText(f"{len(visible)} shown · {len(self.all_rows)} total")
 
     def export_excel(self) -> None:
         if not self.table.rowCount():
@@ -863,6 +889,17 @@ def registration_fields(fields, *, widths=None):
         widget.setMinimumWidth(175 if caption.startswith("College") else 108)
         grid.addLayout(field, widths[column] if widths else (2 if column == len(fields)-1 else 1))
     return grid
+
+
+def _filtered_roster(window):
+    """Filter the last loaded snapshot without querying SQLite on each keystroke."""
+    college = window.college_ids.get(window.college_filter.currentText())
+    term = window.search.text().strip().casefold()
+    status = window.approval_filter.currentText().upper() if window.approval_filter.currentIndex() else ""
+    return [entry for cid, code, name, entry in window._roster
+            if (college is None or cid == college)
+            and (not term or term in code or term in name)
+            and (not status or entry[1][-1] == status)]
 
 
 class StaffManagementDialog(QDialog):
@@ -953,21 +990,22 @@ class StaffManagementDialog(QDialog):
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
         self.search_timer.setInterval(180)
-        self.search_timer.timeout.connect(self.refresh_staff)
+        self.search_timer.timeout.connect(self._filter_staff)
         self.search.textChanged.connect(lambda: self.search_timer.start())
         filters.addWidget(self.search, 2)
         self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
-        self.college_filter.currentIndexChanged.connect(self.refresh_staff)
+        self.college_filter.currentIndexChanged.connect(self._filter_staff)
         filters.addWidget(self.college_filter, 2)
         self.approval_filter = Dropdown()
         self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected"])
         self.approval_filter.setAccessibleName("Approval status")
-        self.approval_filter.currentIndexChanged.connect(self.refresh_staff)
+        self.approval_filter.currentIndexChanged.connect(self._filter_staff)
         filters.addWidget(self.approval_filter)
         self.count_label = QLabel("0 staff")
         filters.addWidget(self.count_label)
+        filters.addWidget(refresh_button(self))
         root.addLayout(filters)
 
         self.table = QTableWidget(0, len(self.HEADERS))
@@ -995,10 +1033,8 @@ class StaffManagementDialog(QDialog):
 
     def refresh_staff(self, *_args: Any) -> None:
         try:
-            college_id = self.college_ids.get(self.college_filter.currentText())
             with get_connection() as connection:
-                service = StaffService(connection)
-                rows = service.list_staff(college_id=college_id, search=self.search.text().strip())
+                rows = StaffService(connection).list_staff()
                 assignments = connection.execute(
                     """SELECT DISTINCT a.staff_id, e.event_name
                        FROM staff_event_assignments a
@@ -1014,15 +1050,8 @@ class StaffManagementDialog(QDialog):
                 target = game_labels.setdefault(sid, [])
                 if label not in target:
                     target.append(label)
-            if self.approval_filter.currentIndex():
-                target_status = self.approval_filter.currentText().upper()
-                rows = [row for row in rows if (row["approval_status"] or "PENDING").upper() == target_status]
-            self.table.setUpdatesEnabled(False)
-            self.table.clearSelection()
-            if hasattr(self, "roster"):
-                self.table.setRowCount(0)
-            self.table.setRowCount(len(rows))
-            for row_index, row in enumerate(rows):
+            roster = []
+            for row in rows:
                 sid = int(row["id"])
                 status = str(row["approval_status"] or "PENDING").upper()
                 values = (
@@ -1030,6 +1059,28 @@ class StaffManagementDialog(QDialog):
                     row["gender"] or "",
                     ", ".join(game_labels.get(sid, [])) or "—", status,
                 )
+                roster.append((row["college_id"], (row["staff_code"] or "").casefold(),
+                               row["full_name"].casefold(), (sid, values)))
+            self._roster = roster
+            self._filter_staff()
+        except Exception as exc:
+            QMessageBox.critical(self, "Staff list failed", str(exc))
+
+    def _filter_staff(self, *_args):
+        self.search_timer.stop()
+        try:
+            display = _filtered_roster(self)
+            if display == getattr(self, "_display", None):
+                return
+            previous = getattr(self, "_display", [])
+            if [r[0] for r in display] != [r[0] for r in previous]:
+                self.table.clearSelection()
+            self.table.setUpdatesEnabled(False)
+            self.table.setRowCount(len(display))
+            for row_index, (sid, values) in enumerate(display):
+                if row_index < len(previous) and previous[row_index] == (sid, values):
+                    continue
+                status = values[-1]
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
                     if column == 0:
@@ -1042,10 +1093,12 @@ class StaffManagementDialog(QDialog):
                         item.setBackground(QColor(bg))
                         item.setForeground(QColor(fg))
                     self.table.setItem(row_index, column, item)
-            self.table.setUpdatesEnabled(True)
-            self.count_label.setText(f"{len(rows)} staff")
+            self._display = display
+            self.count_label.setText(f"{len(display)} staff")
         except Exception as exc:
             QMessageBox.critical(self, "Staff list failed", str(exc))
+        finally:
+            self.table.setUpdatesEnabled(True)
 
     def _selected_ids(self) -> list[int]:
         ids = []
@@ -1196,7 +1249,9 @@ class StaffManagementDialog(QDialog):
         if len(ids) != 1:
             QMessageBox.warning(self, "Select one staff member", "Select exactly one staff member to edit games.")
             return
-        staff_id = ids[0]
+        self._open_games(ids[0])
+
+    def _open_games(self, staff_id):
         try:
             with get_connection() as connection:
                 staff = connection.execute(
@@ -1247,6 +1302,11 @@ class StaffManagementDialog(QDialog):
             buttons = QHBoxLayout()
             save = QPushButton("Save Games")
             cancel = QPushButton("Cancel")
+            def reload_choices():
+                dialog.reject()
+                self._open_games(staff_id)
+
+            buttons.addWidget(refresh_button(dialog, reload_choices))
             buttons.addWidget(save)
             buttons.addWidget(cancel)
             layout.addLayout(buttons)
@@ -1295,7 +1355,6 @@ class StaffManagementDialog(QDialog):
                     QMessageBox.critical(dialog, "Game update failed", str(exc))
 
             save.clicked.connect(save_games)
-            cancel.clicked.connect(dialog.reject)
             show_window(dialog)
         except Exception as exc:
             QMessageBox.critical(self, "Could not edit staff games", str(exc))
@@ -1341,14 +1400,6 @@ class StudentManagementDialog(QDialog):
         self.pin.setPlaceholderText("PIN number")
         self.name = QLineEdit()
         self.name.setPlaceholderText("Participant name")
-        self.mobile = QLineEdit()
-        self.mobile.setPlaceholderText("Mobile number")
-        self.dob = QLineEdit()
-        self.dob.setPlaceholderText("DD/MM/YYYY")
-        self.branch = QLineEdit()
-        self.branch.setPlaceholderText("e.g. ECE")
-        self.year_of_study = QLineEdit()
-        self.year_of_study.setPlaceholderText("e.g. III")
         self.college = Dropdown()
         self.college.addItems(list(self.college_ids))
         self.college.setSizeAdjustPolicy(Dropdown.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -1365,10 +1416,8 @@ class StudentManagementDialog(QDialog):
         self.entry_info.setWordWrap(True)
         self.entry_info.setObjectName("muted")
         self._pin_index = {}
-        self.pin.textChanged.connect(self._preview_age)
-        self.college.currentIndexChanged.connect(self._preview_age)
-        self._dob_optional = False
-        self._saved_dob = ""
+        self.pin.textChanged.connect(self._preview_pin)
+        self.college.currentIndexChanged.connect(self._preview_pin)
         entry_actions.addWidget(self.entry_info, 1)
         reset = QPushButton("Clear Form")
         reset.clicked.connect(self.clear_form)
@@ -1403,13 +1452,13 @@ class StudentManagementDialog(QDialog):
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
         self.search_timer.setInterval(180)
-        self.search_timer.timeout.connect(self.refresh_students)
+        self.search_timer.timeout.connect(self._filter_students)
         self.search.textChanged.connect(lambda: self.search_timer.start())
         filters.addWidget(self.search, 2)
         self.college_filter = Dropdown()
         self.college_filter.addItem("All Colleges")
         self.college_filter.addItems(list(self.college_ids))
-        self.college_filter.currentIndexChanged.connect(self.refresh_students)
+        self.college_filter.currentIndexChanged.connect(self._filter_students)
         filters.addWidget(self.college_filter, 2)
         self.level = Dropdown()
         self.level.addItem(meet_level())
@@ -1419,10 +1468,11 @@ class StudentManagementDialog(QDialog):
         self.approval_filter = Dropdown()
         self.approval_filter.addItems(["All statuses", "Pending", "Approved", "Rejected", "No Event"])
         self.approval_filter.setAccessibleName("Approval status")
-        self.approval_filter.currentIndexChanged.connect(self.refresh_students)
+        self.approval_filter.currentIndexChanged.connect(self._filter_students)
         filters.addWidget(self.approval_filter)
         self.count_label = QLabel("0 participants")
         filters.addWidget(self.count_label)
+        filters.addWidget(refresh_button(self))
         root.addLayout(filters)
 
         self.table = QTableWidget(0, len(self.HEADERS))
@@ -1453,8 +1503,8 @@ class StudentManagementDialog(QDialog):
 
     def refresh_students(self, *_args: Any) -> None:
         try:
-            college_id = self.college_ids.get(self.college_filter.currentText())
             with get_connection() as connection:
+                rows = StudentRepository(connection).list()
                 self._pin_index = {}
                 for person in connection.execute(
                     """SELECT s.id, s.college_id, s.pin_number, c.college_code FROM students s
@@ -1462,9 +1512,6 @@ class StudentManagementDialog(QDialog):
                 ):
                     key = "".join(person["pin_number"].split()).upper()
                     self._pin_index.setdefault(key, []).append(person)
-                rows = StudentRepository(connection).list(
-                    college_id=college_id, search=self.search.text().strip()
-                )
                 assignments = connection.execute(
                     """SELECT a.student_id, e.event_name, e.sport_type
                        FROM event_assignments a
@@ -1508,15 +1555,8 @@ class StudentManagementDialog(QDialog):
                 if status == "APPROVED" and int(row["id"]) not in participants_with_events:
                     return "NO EVENT"
                 return status
-            if self.approval_filter.currentIndex():
-                target_status = "NO EVENT" if self.approval_filter.currentText() == "No Event" else self.approval_filter.currentText().upper()
-                rows = [row for row in rows if displayed_status(row) == target_status]
-            self.table.setUpdatesEnabled(False)
-            self.table.clearSelection()
-            if hasattr(self, "roster"):
-                self.table.setRowCount(0)
-            self.table.setRowCount(len(rows))
-            for row_index, row in enumerate(rows):
+            roster = []
+            for row in rows:
                 sid = int(row["id"])
                 status = displayed_status(row)
                 values = (
@@ -1524,6 +1564,28 @@ class StudentManagementDialog(QDialog):
                     ", ".join(labels.get(sid, {}).get("sports", [])) or "—",
                     ", ".join(labels.get(sid, {}).get("games", [])) or "—", status,
                 )
+                roster.append((row["college_id"], row["pin_number"].casefold(),
+                               row["participant_name"].casefold(), (sid, values)))
+            self._roster = roster
+            self._filter_students()
+        except Exception as exc:
+            QMessageBox.critical(self, "Student list failed", str(exc))
+
+    def _filter_students(self, *_args):
+        self.search_timer.stop()
+        try:
+            display = _filtered_roster(self)
+            if display == getattr(self, "_display", None):
+                return
+            previous = getattr(self, "_display", [])
+            if [r[0] for r in display] != [r[0] for r in previous]:
+                self.table.clearSelection()
+            self.table.setUpdatesEnabled(False)
+            self.table.setRowCount(len(display))
+            for row_index, (sid, values) in enumerate(display):
+                if row_index < len(previous) and previous[row_index] == (sid, values):
+                    continue
+                status = values[-1]
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
                     if column == 0:
@@ -1537,10 +1599,12 @@ class StudentManagementDialog(QDialog):
                         item.setBackground(QColor(bg))
                         item.setForeground(QColor(fg))
                     self.table.setItem(row_index, column, item)
-            self.table.setUpdatesEnabled(True)
-            self.count_label.setText(f"{len(rows)} participants")
+            self._display = display
+            self.count_label.setText(f"{len(display)} participants")
         except Exception as exc:
             QMessageBox.critical(self, "Student list failed", str(exc))
+        finally:
+            self.table.setUpdatesEnabled(True)
 
     def _selected_ids(self) -> list[int]:
         result = []
@@ -1564,19 +1628,13 @@ class StudentManagementDialog(QDialog):
                 return
             self.editor.reveal()
             self.selected_student_id = student_id
-            self.branch.setText(row["branch_department"] or "")
-            self.year_of_study.setText(row["year_of_study"] or "")
-            self._dob_optional = bool(row["dob_optional"])
-            self._saved_dob = row["date_of_birth"] or ""
             self.pin.setText(str(row["pin_number"]))
             if _column == 0:
                 self.pin.setFocus()
                 self.pin.selectAll()
             self.college.setEnabled(False)
             self.name.setText(str(row["participant_name"] or ""))
-            self.mobile.setText(row["mobile"] or "")
-            self.dob.setText(self._saved_dob)
-            self._preview_age()
+            self._preview_pin()
             self.college.setCurrentText(next(
                 (label for label, cid in self.college_ids.items() if cid == int(row["college_id"])), ""
             ))
@@ -1584,31 +1642,30 @@ class StudentManagementDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Student load failed", str(exc))
 
-    def _preview_age(self, *_):
-        """Only validate duplicate PINs; DOB and age are not collected."""
+    def _preview_pin(self, *_):
+        issue = ""
+        text = "Select a row to edit the student. Double-click to check eligibility."
         pin = "".join(self.pin.text().split()).upper()
         cid = self.college_ids.get(self.college.currentText())
         others = [r for r in self._pin_index.get(pin, ()) if r["id"] != self.selected_student_id]
-        issue = ""
         if others:
             if any(r["college_id"] == cid for r in others):
                 issue = "PIN already registered here. Use Edit Sports / Games to add events."
             else:
                 codes = ", ".join(r["college_code"] for r in others)
                 issue = f"Verify PIN · Also registered at {codes}"
-        self.entry_info.setText(issue or "Ready to save participant.")
-        self.entry_info.setToolTip(issue)
-        self.entry_info.setStyleSheet("color: #d97706; font-weight: 600;" if issue else "")
+            text = issue
+        self.entry_info.setText(text)
+        self.entry_info.setToolTip(issue or text)
+        self.entry_info.setStyleSheet(
+            "color: #d97706; font-weight: 600;" if issue else ""
+        )
 
     def save_student(self, *, notify=True) -> bool:
         try:
             payload = {
                 "participant_name": self.name.text().strip(),
                 "pin_number": "".join(self.pin.text().split()).upper(),
-                "mobile": self.mobile.text().strip(),
-                "date_of_birth": self.dob.text().strip(),
-                "branch_department": self.branch.text().strip(),
-                "year_of_study": self.year_of_study.text().strip(),
             }
             with get_connection() as connection:
                 service = StudentService(connection)
@@ -1640,19 +1697,13 @@ class StudentManagementDialog(QDialog):
 
     def clear_form(self) -> None:
         self.selected_student_id = None
-        self._dob_optional = False
-        self._saved_dob = ""
         self.pin.setEnabled(True)
         self.college.setEnabled(True)
         for field in (self.pin, self.name):
             field.clear()
-        self.mobile.clear()
-        self.dob.clear()
         self.entry_info.setStyleSheet("")
         self.entry_info.setToolTip("")
         self.entry_info.setText("Select a row to edit the student. Double-click to check eligibility.")
-        self.branch.clear()
-        self.year_of_study.clear()
         self.save_button.setText("Add Student")
         self.table.clearSelection()
 
@@ -1664,18 +1715,12 @@ class StudentManagementDialog(QDialog):
         if not ids:
             QMessageBox.warning(self, "Select students", "Select one or more students first.")
             return
-        approved, blocked = 0, []
+        level = self.level.currentText()
         try:
-            with get_connection() as connection:
-                service = StudentService(connection)
-                for student_id in ids:
-                    try:
-                        service.approve_student(student_id, self.level.currentText())
-                        approved += 1
-                    except ValueError as exc:
-                        row = StudentRepository(connection).get(student_id)
-                        pin = row["pin_number"] if row else str(student_id)
-                        blocked.append(f"{pin}: {exc}")
+            approved, blocked = run_batch(
+                self, "Student approval", f"Checking {len(ids)} student(s)…",
+                lambda: _approve_students(ids, level),
+            )
             self.refresh_students()
             summary = f"Approved {approved} student(s)."
             if blocked:
@@ -1730,7 +1775,6 @@ class StudentManagementDialog(QDialog):
         student_id = int(item.data(Qt.ItemDataRole.UserRole))
         try:
             with get_connection() as connection:
-                saved = StudentRepository(connection).get(student_id)
                 result = StudentService(connection).evaluate_eligibility(
                     student_id, self.level.currentText()
                 )
@@ -1749,7 +1793,9 @@ class StudentManagementDialog(QDialog):
         if len(ids) != 1:
             QMessageBox.warning(self, "Select one student", "Select exactly one student to edit sports and games.")
             return
-        student_id = ids[0]
+        self._open_events(ids[0])
+
+    def _open_events(self, student_id):
         try:
             with get_connection() as connection:
                 student = StudentRepository(connection).get(student_id)
@@ -1827,6 +1873,11 @@ class StudentManagementDialog(QDialog):
             save = QPushButton("Save Choices")
             cancel = QPushButton("Cancel")
             buttons = QHBoxLayout()
+            def reload_choices():
+                dialog.reject()
+                self._open_events(student_id)
+
+            buttons.addWidget(refresh_button(dialog, reload_choices))
             buttons.addWidget(save)
             buttons.addWidget(cancel)
             layout.addLayout(buttons)
@@ -1880,8 +1931,6 @@ class StudentManagementDialog(QDialog):
 
 def create_application() -> QApplication:
     app = QApplication.instance() or QApplication([])
-    from ipsgm.ui.qt_refresh import install_refresh
-    install_refresh(app)
     app.setApplicationName("IPSGM Management")
     app.setOrganizationName("IPSGM")
     apply_theme()

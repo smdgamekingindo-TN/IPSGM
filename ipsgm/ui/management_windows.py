@@ -119,21 +119,16 @@ class StudentManagementWindow(WorkspaceWindow):
         self.college_var = tk.StringVar(value=next(iter(self.college_lookup), ""))
         self.pin_entry = ctk.CTkEntry(form, placeholder_text="PIN number")
         self.name_entry = ctk.CTkEntry(form, placeholder_text="Participant name")
-        self.dob_entry = ctk.CTkEntry(form, placeholder_text="DOB (YYYY-MM-DD)")
-        self.branch_entry = ctk.CTkEntry(form, placeholder_text="Year / Branch")
-        self.mobile_entry = ctk.CTkEntry(form, placeholder_text="Mobile")
         self.gender_var = tk.StringVar(value="Male")
 
         ctk.CTkLabel(form, text="College").grid(row=0, column=0, sticky="w", padx=8, pady=(10, 2))
         self.college_menu = ctk.CTkOptionMenu(form, values=list(self.college_lookup) or ["No colleges added"], variable=self.college_var, width=270, state="normal" if self.college_lookup else "disabled")
         self.college_menu.grid(row=1, column=0, padx=8, pady=(0, 8), sticky="ew")
-        for col, widget in enumerate((self.pin_entry, self.name_entry, self.dob_entry), start=1):
+        for col, widget in enumerate((self.pin_entry, self.name_entry), start=1):
             widget.grid(row=1, column=col, padx=8, pady=(22, 8), sticky="ew")
-        self.branch_entry.grid(row=1, column=4, padx=8, pady=(22, 8), sticky="ew")
-        self.mobile_entry.grid(row=1, column=5, padx=8, pady=(22, 8), sticky="ew")
         ctk.CTkLabel(form, text="Gender").grid(row=2, column=1, sticky="w", padx=8, pady=(0, 2))
         ctk.CTkOptionMenu(form, values=["Male", "Female", "Other"], variable=self.gender_var, width=110).grid(row=3, column=1, padx=8, pady=(0, 8), sticky="w")
-        for col in range(6):
+        for col in range(3):
             form.grid_columnconfigure(col, weight=1)
 
         actions = ctk.CTkFrame(self, fg_color="transparent")
@@ -166,9 +161,9 @@ class StudentManagementWindow(WorkspaceWindow):
 
         frame = ctk.CTkFrame(self)
         frame.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        columns = ("pin", "name", "college", "gender", "dob", "branch", "mobile", "sports", "games", "approval")
+        columns = ("pin", "name", "college", "gender", "sports", "games", "approval")
         self.table = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
-        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "dob": ("Date of birth", 120), "branch": ("Year / Branch", 130), "mobile": ("Mobile", 120), "sports": ("Sports", 180), "games": ("Games", 180), "approval": ("Approval", 110)}
+        headings = {"pin": ("PIN", 150), "name": ("Participant", 220), "college": ("College", 260), "gender": ("Gender", 90), "sports": ("Sports", 180), "games": ("Games", 180), "approval": ("Approval", 110)}
         for key, (label, width) in headings.items():
             self.table.heading(key, text=label)
             self.table.column(key, width=width, minwidth=70)
@@ -187,9 +182,6 @@ class StudentManagementWindow(WorkspaceWindow):
             payload = {
                 "participant_name": self.name_entry.get(),
                 "gender": self.gender_var.get(),
-                "date_of_birth": self.dob_entry.get(),
-                "year_or_branch": self.branch_entry.get(),
-                "mobile": self.mobile_entry.get(),
             }
             with get_connection() as connection:
                 service = StudentService(connection)
@@ -232,9 +224,6 @@ class StudentManagementWindow(WorkspaceWindow):
             self.pin_entry.configure(state="disabled")
             for entry, value in (
                 (self.name_entry, row["participant_name"]),
-                (self.dob_entry, row["date_of_birth"]),
-                (self.branch_entry, row["year_or_branch"]),
-                (self.mobile_entry, row["mobile"]),
             ):
                 entry.delete(0, "end")
                 entry.insert(0, value or "")
@@ -306,7 +295,7 @@ class StudentManagementWindow(WorkspaceWindow):
         self.pin_entry.configure(state="normal")
         self.save_button.configure(text="Add Student", state="normal")
         self.approve_button.configure(state="disabled")
-        for entry in (self.pin_entry, self.name_entry, self.dob_entry, self.branch_entry, self.mobile_entry):
+        for entry in (self.pin_entry, self.name_entry):
             entry.delete(0, "end")
         for item in self.table.selection():
             self.table.selection_remove(item)
@@ -333,8 +322,7 @@ class StudentManagementWindow(WorkspaceWindow):
             for row in rows:
                 self.table.insert("", "end", iid=str(row["id"]), values=(
                     row["pin_number"], row["participant_name"], row["college_name"],
-                    row["gender"] or "", row["date_of_birth"] or "",
-                    row["year_or_branch"] or "", row["mobile"] or "",
+                    row["gender"] or "",
                     ", ".join(sport_labels.get(int(row["id"]), [])) or "—",
                     ", ".join(game_labels.get(int(row["id"]), [])) or "—",
                     row["approval_status"],
@@ -698,16 +686,16 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.output.pack(fill="x", padx=20, pady=(0, 8))
         person_toolbar = ctk.CTkFrame(self, fg_color="transparent")
         person_toolbar.pack(fill="x", padx=20, pady=(0, 5))
-        ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection · PIN / Staff ID, name, college, mobile and amount", font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
+        ctk.CTkLabel(person_toolbar, text="Student & Staff Money Collection · PIN / Staff ID, name, college and amount", font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
         self.person_total_label = ctk.CTkLabel(person_toolbar, text="Total: ₹0.00", font=ctk.CTkFont(size=15, weight="bold"))
         self.person_total_label.pack(side="right", padx=14)
         person_frame = ctk.CTkFrame(self)
         person_frame.pack(fill="both", expand=True, padx=20, pady=(0, 8))
-        columns = ("id_label", "name", "college", "mobile", "event", "amount", "status")
+        columns = ("id_label", "name", "college", "event", "amount", "status")
         self.person_table = ttk.Treeview(person_frame, columns=columns, show="headings", selectmode="browse", height=9)
         for key, label, width in (
             ("id_label", "PIN / Staff ID", 130), ("name", "Name", 170),
-            ("college", "College", 220), ("mobile", "Mobile", 115),
+            ("college", "College", 220),
             ("event", "Event(s)", 210), ("amount", "Amount (₹)", 100),
             ("status", "Payment", 90),
         ):
@@ -742,7 +730,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             faculty_rate = int(connection.execute("SELECT amount_paise FROM fee_rules WHERE charge_code='FACULTY_EVENT'").fetchone()["amount_paise"])
             students = connection.execute(
                 """SELECT s.id, s.pin_number AS person_code, s.participant_name AS person_name,
-                          s.mobile, c.name AS college_name, GROUP_CONCAT(e.event_name, ', ') AS events
+                          c.name AS college_name, GROUP_CONCAT(e.event_name, ', ') AS events
                    FROM event_assignments a JOIN students s ON s.id=a.student_id
                    JOIN colleges c ON c.id=s.college_id JOIN events e ON e.id=a.event_id
                    WHERE s.college_id=? AND s.is_active=1 AND a.is_active=1 AND a.competition_level_id=?
@@ -751,7 +739,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             ).fetchall()
             staff = connection.execute(
                 """SELECT f.id, COALESCE(f.staff_code, 'STAFF-' || f.id) AS person_code,
-                          f.full_name AS person_name, f.mobile, c.name AS college_name,
+                          f.full_name AS person_name, c.name AS college_name,
                           COUNT(*) AS event_count, GROUP_CONCAT(e.event_name, ', ') AS events
                    FROM staff_event_assignments a JOIN staff_members f ON f.id=a.staff_id
                    JOIN colleges c ON c.id=f.college_id JOIN staff_events e ON e.id=a.staff_event_id
@@ -771,7 +759,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             people.append({
                 "iid": f"STUDENT-{row['id']}", "charge": f"STUDENT_{level}",
                 "code": row["person_code"], "name": row["person_name"],
-                "college": row["college_name"], "mobile": row["mobile"] or "",
+                "college": row["college_name"],
                 "events": row["events"] or "", "amount": student_rate,
                 "marker": marker, "paid": marker in paid_markers,
             })
@@ -780,7 +768,7 @@ class FeeSummaryWindow(WorkspaceWindow):
             people.append({
                 "iid": f"STAFF-{row['id']}", "charge": "FACULTY_EVENT",
                 "code": row["person_code"], "name": row["person_name"],
-                "college": row["college_name"], "mobile": row["mobile"] or "",
+                "college": row["college_name"],
                 "events": row["events"] or "", "amount": faculty_rate * int(row["event_count"]),
                 "marker": marker, "paid": marker in paid_markers,
             })
@@ -788,7 +776,7 @@ class FeeSummaryWindow(WorkspaceWindow):
         self.person_table.delete(*self.person_table.get_children())
         for person in people:
             self.person_table.insert("", "end", iid=person["iid"], values=(
-                person["code"], person["name"], person["college"], person["mobile"],
+                person["code"], person["name"], person["college"],
                 person["events"], f"{person['amount'] / 100:,.2f}",
                 "PAID" if person["paid"] else "UNPAID",
             ))

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime
 import re
 from typing import Any
 
@@ -29,22 +28,6 @@ def _normalize_pin(value: Any) -> str:
     return re.sub(r"\s+", "", _clean_text(value)).upper()
 
 
-def _parse_date(value: Any) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = _clean_text(value)
-    if not text:
-        return None
-    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y", "%m/%d/%Y"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
 class ParticipantDataValidator:
     """Normalizes extracted participant rows and reports row-level issues.
 
@@ -66,7 +49,7 @@ class ParticipantDataValidator:
                 # A student may occupy one row for each event in a college sheet.
                 if all(len({str(normalized[i]["record"].get(field) or "").casefold()
                             for i in indexes if normalized[i]["record"].get(field)}) <= 1
-                       for field in ("participant_name", "date_of_birth", "gender")):
+                       for field in ("participant_name", "gender")):
                     continue
                 for index in indexes:
                     normalized[index]["status"] = "invalid"
@@ -88,7 +71,8 @@ class ParticipantDataValidator:
         }
 
     def _normalize_record(self, source: dict[str, Any]) -> dict[str, Any]:
-        record = dict(source)
+        from ipsgm.services.participant_workbook_parser import FIELD_ALIASES
+        record = {key: value for key, value in source.items() if key in FIELD_ALIASES}
         errors: list[str] = []
         warnings: list[str] = []
 
@@ -113,22 +97,5 @@ class ParticipantDataValidator:
                 # value into the database.
                 record["gender"] = None
                 warnings.append(f"Unrecognized gender value '{raw_gender}'; review manually.")
-
-        raw_dob = record.get("date_of_birth")
-        if raw_dob not in (None, ""):
-            parsed = _parse_date(raw_dob)
-            if parsed:
-                record["date_of_birth"] = parsed.isoformat()
-            else:
-                # Do not persist arbitrary workbook text into the DOB column.
-                record["date_of_birth"] = None
-                warnings.append(f"Could not parse date of birth '{raw_dob}'; review manually.")
-
-        mobile = _clean_text(record.get("mobile"))
-        if mobile:
-            record["mobile"] = mobile
-            digits = re.sub(r"\D", "", mobile)
-            if len(digits) < 10 or len(digits) > 15:
-                warnings.append("Mobile number should contain 10 to 15 digits.")
 
         return {"record": record, "errors": errors, "warnings": warnings, "status": "invalid" if errors else "valid"}

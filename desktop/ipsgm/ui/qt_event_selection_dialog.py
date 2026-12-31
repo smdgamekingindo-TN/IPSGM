@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ipsgm.ui.qt_refresh import refresh_button
 from ipsgm.app_settings import meet_level
 from ipsgm.ui.qt_responsive import add_workspace_table, WrapRow
 from PySide6.QtWidgets import (
@@ -73,8 +74,7 @@ class QtEventSelectionDialog(QDialog):
         event_column.addWidget(self.event_combo)
         filters.addLayout(event_column, 2)
 
-        refresh = QPushButton("Refresh")
-        refresh.clicked.connect(self.reload_options)
+        refresh = refresh_button(self)
         filters.addWidget(refresh)
         root.addLayout(filters)
 

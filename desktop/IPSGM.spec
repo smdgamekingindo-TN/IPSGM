@@ -2,24 +2,21 @@
 #   pyinstaller --clean --noconfirm IPSGM.spec
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH)
 linux = sys.platform.startswith("linux")
-# Windows keeps the legacy switch. Linux ships the Qt entry point only.
-ctk_datas, ctk_binaries, ctk_hiddenimports = ([], [], []) if linux else collect_all("customtkinter")
 
 a = Analysis(
-    [str(ROOT / ("qt_main.py" if linux else "main.py"))],
+    [str(ROOT / "qt_main.py")],
     pathex=[str(ROOT)],
-    binaries=ctk_binaries,
-    datas=ctk_datas + [(str(ROOT / "assets" / "points"), "assets/points"), (str(ROOT / "ipsgm/ui/qml"), "ipsgm/ui/qml"), (str(ROOT / "assets" / "andhra_polytechnic.jpg"), "assets"), (str(ROOT / "migrations"), "migrations"), (str(ROOT / "assets" / "ipsgm_icon.png"), "assets"), (str(ROOT / "assets" / "ipsgm_icon.ico"), "assets")],
-    hiddenimports=ctk_hiddenimports,
+    binaries=[],
+    datas=[(str(ROOT / "assets" / "points"), "assets/points"), (str(ROOT / "ipsgm/ui/qml"), "ipsgm/ui/qml"), (str(ROOT / "assets" / "andhra_polytechnic.jpg"), "assets"), (str(ROOT / "migrations"), "migrations"), (str(ROOT / "assets" / "ipsgm_icon.png"), "assets"), (str(ROOT / "assets" / "ipsgm_icon.ico"), "assets")],
+    hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "_tkinter", "customtkinter", "darkdetect", "PIL.ImageTk",
-              "PIL.AvifImagePlugin", "PIL._avif"] if linux else [],
+    excludes=["tkinter", "_tkinter", "customtkinter", "darkdetect", "PIL.ImageTk"]
+             + (["PIL.AvifImagePlugin", "PIL._avif"] if linux else []),
     noarchive=False,
 )
 
