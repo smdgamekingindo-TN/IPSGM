@@ -169,60 +169,31 @@ def write_pages(pages, destination):
         text(width/2, 443, "Payment Receipt", 21, "Times-Bold", align="center")
         people = [line for line in page.lines if line.count is not None]
         institution = next((line for line in page.lines if line.count is None), None)
-        due = sum(line.due for line in page.lines)
         paid = sum(line.paid for line in page.lines)
         balance = sum(line.remaining for line in page.lines)
-        unknown = any(line.paid_count is None for line in people)
         count = sum(line.count for line in people)
-        settled = sum(line.paid_count or 0 for line in people)
         subject = {"Students only": "students", "Staff only": "staff",
                    "Combined": "participants"}.get(page.kind)
         purpose = {"Students only": "student registration fees", "Staff only": "staff participation fees",
                    "Combined": "student and staff participation fees",
                    "Institution": "the institution contribution"}[page.kind]
-        if page.kind == "Students only" and not unknown and settled:
-            noun = "student" if settled == 1 else "students"
-            purpose = f"the registration fee for {settled} {noun}"
+        if page.kind == "Students only" and count:
+            noun = "student" if count == 1 else "students"
+            purpose = f"the registration fee for {count} {noun}"
         if institution and people:
             purpose += " and the institution contribution"
 
-        if subject:
-            counts = [(f"Total {subject}", count), (f"Paid {subject}", settled),
-                      (f"Remaining {subject}", count-settled)]
-            for x, (label, value) in zip((185, width/2, width-185), counts):
-                text(x, 382, "—" if unknown and label != counts[0][0] else value,
-                     29, "Times-Bold", align="center")
-                text(x, 360, label, 12, color=muted, align="center")
-        notes = []
-        if unknown:
-            notes.append("Payment records do not identify which participants have paid.")
-        elif len(people) > 1:
-            notes.append("     ·     ".join(
-                f"{item.name} paid in full: {item.paid_count} of {item.count}" for item in people
-            ))
-        if institution:
-            notes.append(f"Institution contribution received: INR {institution.paid/100:,.2f}")
-        for index, note in enumerate(notes):
-            text(width/2, 331-index*15, note, 10, color=muted, align="center")
-        text(width/2, 274, f"Amount paid   INR {paid/100:,.2f}", 19, "Helvetica-Bold", align="center")
-        text(width/2, 250, f"Total fee   INR {due/100:,.2f}      ·      Remaining balance   INR {balance/100:,.2f}",
-             13, color=muted, align="center")
-        text(width/2, 226, "PARTIALLY PAID" if balance else "PAYMENT COMPLETED", 11,
-             "Helvetica-Bold", "#AA510E" if balance else "#116641", "center")
         amount = f"{paid/100:,.2f}" if paid % 100 else f"{paid//100:,}"
-        text(width/2, 188, f"Received an amount of {amount} rupees from the Principal of {page.college}",
-             14, "Times-Roman", align="center", limit=right-left)
-        text(width/2, 168, f"towards {purpose} for IPSGM {year}.",
-             14, "Times-Roman", align="center", limit=right-left)
-        if balance and people and not unknown and settled < count:
-            remaining = count - settled
-            noun = {"students": "student", "staff": "staff member", "participants": "participant"}[subject]
-            group = noun if count == 1 else noun + "s"
-            outstanding = noun if remaining == 1 else noun + "s"
-            fees_due = sum(line.remaining for line in people)
-            message = (f"Fees for {settled} of {count} {group} have been paid in full. "
-                       f"INR {fees_due/100:,.2f} remains due for {remaining} {outstanding}.")
-            text(width/2, 146, message, 13, "Times-Bold", align="center", limit=right-left)
+        payment = "as part payment towards" if balance else "towards"
+        text(width/2, 338, f"Received an amount of {amount} rupees from the Principal of",
+             19, "Times-Roman", align="center", limit=right-left)
+        text(width/2, 303, page.college, 21, "Times-Bold", align="center", limit=right-left)
+        text(width/2, 269, f"{payment} {purpose} for IPSGM {year}.",
+             19, "Times-Roman", align="center", limit=right-left)
+
+        if subject:
+            text(left+26, 158, f"Total {subject}: {count}", 13, "Helvetica-Bold")
+        text(right, 158, f"Amount paid: INR {paid/100:,.2f}", 13, "Helvetica-Bold", align="right")
         pdf.line(left+26, 81, left+176, 81)
         text(left+101, 62, "Official seal", 10, color=muted, align="center")
         pdf.line(right-202, 88, right, 88)
