@@ -7,6 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.utils import simpleSplit
 
 from ipsgm.app_settings import get_current_meet_year
 from ipsgm.services.payment_service import PaymentService
@@ -185,17 +186,21 @@ def write_pages(pages, destination):
 
         amount = f"{paid/100:,.2f}" if paid % 100 else f"{paid//100:,}"
         payment = "as part payment towards" if balance else "towards"
-        text(width/2, 338, f"Received an amount of {amount} rupees from the Principal of",
-             19, "Times-Roman", align="center", limit=right-left)
-        text(width/2, 303, page.college, 21, "Times-Bold", align="center", limit=right-left)
-        text(width/2, 269, f"{payment} {purpose} for IPSGM {year}.",
-             19, "Times-Roman", align="center", limit=right-left)
+        acknowledgement = (
+            f"Received an amount of {amount} rupees",
+            f"from the Principal of {page.college}",
+            f"{payment} {purpose} for IPSGM {year}.",
+        )
+        lines = [line for phrase in acknowledgement
+                 for line in simpleSplit(phrase, "Times-Roman", 22, right-left)]
+        spacing = min(34, 196 / max(1, len(lines)-1))
+        top = 302 + spacing * (len(lines)-1) / 2
+        for index, line in enumerate(lines):
+            text(width/2, top-index*spacing, line, 22, "Times-Roman", align="center")
 
         if subject:
-            text(left+26, 158, f"Total {subject}: {count}", 13, "Helvetica-Bold")
-        text(right, 158, f"Amount paid: INR {paid/100:,.2f}", 13, "Helvetica-Bold", align="right")
-        pdf.line(left+26, 81, left+176, 81)
-        text(left+101, 62, "Official seal", 10, color=muted, align="center")
+            text(left, 158, f"Total {subject}: {count}", 15, "Helvetica-Bold")
+        text(right, 158, f"Amount paid: INR {paid/100:,.2f}", 15, "Helvetica-Bold", align="right")
         pdf.line(right-202, 88, right, 88)
         text(right-101, 71, "Principal's signature", 11, "Helvetica-Bold", align="center")
         text(right-101, 55, "Andhra Polytechnic, Kakinada", 10, color=muted, align="center")
