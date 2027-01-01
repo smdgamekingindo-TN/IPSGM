@@ -187,16 +187,19 @@ def write_pages(pages, destination):
         amount = f"{paid/100:,.2f}" if paid % 100 else f"{paid//100:,}"
         payment = "as part payment towards" if balance else "towards"
         acknowledgement = (
-            f"Received an amount of {amount} rupees",
-            f"from the Principal of {page.college}",
-            f"{payment} {purpose} for IPSGM {year}.",
+            f"Received an amount of {amount} rupees from the Principal of "
+            f"{page.college} {payment} {purpose} for IPSGM {year}."
         )
-        lines = [line for phrase in acknowledgement
-                 for line in simpleSplit(phrase, "Times-Roman", 22, right-left)]
-        spacing = min(34, 196 / max(1, len(lines)-1))
-        top = 302 + spacing * (len(lines)-1) / 2
+        # Keep the first line fixed below the title and balance the wrapped lines.
+        lines = simpleSplit(acknowledgement, "Times-Roman", 22, right-left)
+        for span in range(int(right-left)-10, 480, -10):
+            wrapped = simpleSplit(acknowledgement, "Times-Roman", 22, span)
+            if len(wrapped) > len(lines):
+                break
+            lines = wrapped
+        spacing = min(34, 185 / max(1, len(lines)-1))
         for index, line in enumerate(lines):
-            text(width/2, top-index*spacing, line, 22, "Times-Roman", align="center")
+            text(width/2, 388-index*spacing, line, 22, "Times-Roman", align="center")
 
         if subject:
             text(left, 158, f"Total {subject}: {count}", 15, "Helvetica-Bold")
