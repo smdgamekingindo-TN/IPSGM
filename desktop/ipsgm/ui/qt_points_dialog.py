@@ -331,7 +331,9 @@ class QtPointsEntryDialog(QDialog):
                     rows = [dict(row) for row in connection.execute(
                         """SELECT a.id, COALESCE(cn.chest_number, s.chest_number) AS chest_number,
                                   s.pin_number, s.participant_name, c.id AS college_id,
-                                  c.college_code, c.name AS college_name, rr.points, rr.place, rr.tied
+                                  c.college_code, c.name AS college_name, rr.points,
+                                  CASE WHEN rr.placement_confirmed=1 THEN rr.place END AS place,
+                                  CASE WHEN rr.placement_confirmed=1 THEN rr.tied END AS tied
                            FROM event_assignments a
                            JOIN students s ON s.id=a.student_id
                            JOIN colleges c ON c.id=s.college_id
@@ -340,6 +342,7 @@ class QtPointsEntryDialog(QDialog):
                            WHERE a.event_id=? AND a.competition_level_id=?
                              AND (? IS NULL OR s.college_id=?)
                              AND a.is_active=1 AND s.is_active=1
+                             AND s.approval_status='APPROVED' AND c.is_active=1
                              AND EXISTS (
                                  SELECT 1 FROM payment_records pr
                                  JOIN fee_rules fr ON fr.charge_code=pr.charge_code

@@ -289,6 +289,12 @@ class StudentService:
         if level not in {"REGIONAL", "STATE"}:
             raise ValueError("Competition level must be Regional or State.")
         level_id = self._competition_level_id(level)
+        student = self.students.get(int(student_id))
+        if student is None or not student["is_active"]:
+            raise ValueError("Active student record not found.")
+        # Accept reopens a rejected application even if eligibility still blocks it.
+        if student["approval_status"] == "REJECTED":
+            self.students.set_approval_status(student_id, "PENDING")
         has_event = self.connection.execute(
             """SELECT EXISTS (
                    SELECT 1 FROM event_assignments a
@@ -308,9 +314,6 @@ class StudentService:
             raise ValueError(
                 "At least one valid event must be selected before this student can be approved."
             )
-        student = self.students.get(int(student_id))
-        if student is None or not student["is_active"]:
-            raise ValueError("Active student record not found.")
         result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])

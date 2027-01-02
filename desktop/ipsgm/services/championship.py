@@ -4,6 +4,7 @@ from copy import copy
 from pathlib import Path
 
 from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
 
 TEMPLATES = Path(__file__).resolve().parents[2] / "assets" / "points"
 FORMS = {
@@ -28,6 +29,7 @@ class Championship:
         self.players = {}
         self.scores = {}
         self.details = {}
+        self.positions = {}
         self.fourths = Counter()
         self.events = {"Sports": list(SPORTS), "Games": list(GAMES)}
         self.extra = {}
@@ -45,7 +47,7 @@ class Championship:
             WITH results AS (
                 SELECT s.college_id, s.id AS student_id, s.participant_name, s.pin_number,
                        e.event_code, e.event_name, e.sport_type, r.points,
-                       r.placement_confirmed, r.place
+                       r.placement_confirmed, r.place, r.tied
                 FROM event_result_entries r
                 JOIN event_assignments a ON a.id=r.assignment_id
                 JOIN students s ON s.id=a.student_id
@@ -70,6 +72,10 @@ class Championship:
             games = row["sport_type"] == "games"
             self.players[sid] = (cid, row["participant_name"], row["pin_number"])
             self.details.setdefault(sid, {})[code] = points
+            if row["placement_confirmed"]:
+                self.positions[sid, code] = "Tie" if row["tied"] else (
+                    "1st", "2nd", "3rd", "4th"
+                )[row["place"] - 1]
             # One entry per college in a game or relay, even with multiple players.
             if games or code in RELAYS:
                 scores[code] = max(scores.get(code, 0), points)
@@ -122,14 +128,29 @@ class Championship:
                 header._style = copy(sheet.cell(1, offset)._style)
                 sheet.column_dimensions[header.column_letter].width = 10
                 sheet.cell(start, col)._style = copy(sheet.cell(start, offset)._style)
+            if not final and key != "Total":
+                dimension = sheet.column_dimensions[sheet.cell(start, col).column_letter]
+                dimension.min = dimension.max = col
+                dimension.width = 16
+        # Templates include coloured headings and a styled example row.
+        for rule in list(sheet.conditional_formatting):
+            del sheet.conditional_formatting[str(rule.sqref)]
+        for cells in sheet.iter_rows(max_row=start):
+            for cell in cells:
+                cell.fill = PatternFill()
+                font = copy(cell.font)
+                font.color = "000000"
+                if cell.row == start and cell.column >= offset:
+                    font.size = 11
+                cell.font = font
         if final:
-            rows = ((self.colleges[cid], scores) for cid, scores in self.scores.items())
+            rows = ((None, self.colleges[cid], scores) for cid, scores in self.scores.items())
         else:
             included = set(keys)
-            rows = (((*self.colleges[cid], name, pin), self.details[sid])
+            rows = ((sid, (*self.colleges[cid], name, pin), self.details[sid])
                     for sid, (cid, name, pin) in self.players.items()
                     if not included.isdisjoint(self.details[sid]))
-        for index, (identity, scores) in enumerate(rows):
+        for index, (sid, identity, scores) in enumerate(rows):
             row = start + index
             sheet.row_dimensions[row].height = sheet.row_dimensions[start].height
             points = [scores.get(key, 0) for key in keys]
@@ -138,6 +159,10 @@ class Championship:
                 cell = sheet.cell(row, col)
                 cell._style = copy(sheet.cell(start, col)._style)
                 cell.value = value
+                # Keep scores numeric. Reset each format because styles copy the first row.
+                if not final and offset <= col < offset + len(keys):
+                    position = self.positions.get((sid, columns[col - offset]))
+                    cell.number_format = f'"{position} · "0" pts"' if position else '0" pts";-0" pts";0'
                 if isinstance(value, str):
                     cell.data_type = "s"
         sheet.freeze_panes = sheet.cell(start, offset)

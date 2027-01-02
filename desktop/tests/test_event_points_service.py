@@ -25,12 +25,13 @@ class EventPointsServiceTests(unittest.TestCase):
         path = Path(self.temp_dir.name) / "results.xlsx"
         export_winners(self.connection, "Regional", path)
         book = load_workbook(path)
+        self.assertFalse(any(c.fill.patternType for sheet in book for row in sheet for c in row))
         sports = next(r for r in book["Sports"].values if "Player 01" in str(r))
         self.assertEqual(sports[1:], ("1st", "Test College", "010", "01", "Player 01"))
         runner = next(r for r in book["Sports"].values if "Player 02" in str(r))
         self.assertEqual(runner[1], "2nd")
         self.assertEqual(runner[3:], ("020", "02", "Player 02"))
-        self.assertNotIn("Player 03", str(sports))
+        self.assertNotIn("Player 03", str(list(book["Sports"].values)))
         self.assertEqual(tuple(book["Games"].values)[1], ("Event", "1st", "2nd"))
         games = {r[0]: r[1:] for r in book["Games"].values}
         self.assertEqual(games["Kabaddi"], ("Test College", "—"))
@@ -40,6 +41,34 @@ class EventPointsServiceTests(unittest.TestCase):
         book = load_workbook(path)
         self.assertFalse(any("Player" in str(r) for sheet in book for r in sheet.values))
         book.close()
+
+    def test_corrected_places_and_manual_scores(self):
+        from ipsgm.services.winners_export import export_winners
+        path = Path(self.temp_dir.name) / "places.xlsx"
+        for form, event, start, points in (
+            ("Sports", "ath-b-100m", 6, [3, 2]),
+            ("Games", "game-b-volleyball", 7, [5, 3]),
+        ):
+            ids = [self.add_assignment(cid, event, form + str(i))
+                   for i, cid in enumerate((self.college_id, self.other_college_id))]
+            self.connection.execute("UPDATE students SET approval_status='APPROVED'")
+            for aid, place in zip(ids, (2, 3)):
+                self.service.record_placements(assignment_ids=[aid], place=place)
+            Championship(self.connection, "Regional").export(form, path)
+            book = load_workbook(path)
+            cells = [book.active.cell(start+i, 6) for i in range(2)]
+            self.assertEqual([cell.value for cell in cells], points)
+            for cell, place in zip(cells, ("2nd", "3rd")):
+                self.assertIn(place, cell.number_format)
+            book.close()
+            self.service.record_placements(assignment_ids=[ids[0]], place=3)
+            self.service.record_score(assignment_id=ids[1], points=points[0])
+            export_winners(self.connection, "Regional", path)
+            book = load_workbook(path)
+            self.assertNotIn("College", str(list(book[form].values)[2:]))
+            book.close()
+            results = {r["assignment_id"]: r for r in self.service.list_event_results()}
+            self.assertIsNone(results[ids[1]]["place"])
 
     def test_championship_forms(self):
         for cid, event, pin, points in (
@@ -64,6 +93,8 @@ class EventPointsServiceTests(unittest.TestCase):
             path = Path(self.temp_dir.name) / FORMS[form]
             report.export(form, path)
             sheet = load_workbook(path).active
+            self.assertFalse(any(c.fill.patternType for row in sheet for c in row))
+            self.assertFalse(len(sheet.conditional_formatting))
             self.assertEqual(sheet.cell(1, sheet.max_column).value, "Total")
             start = 6 if form == "Sports" else 7
             for row in sheet.iter_rows(min_row=start, values_only=True):

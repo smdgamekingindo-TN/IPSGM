@@ -147,6 +147,7 @@ class StudentServiceTests(unittest.TestCase):
             self.add_event_preference(student_id, event_id)
         self.assertTrue(self.service.approve_student(students[0], "Regional"))
         self.assertTrue(self.service.approve_student(students[1], "Regional"))
+        self.service.reject_student(students[2])
         with self.assertRaisesRegex(ValueError, "College event capacity exceeded for 100 Metres:"):
             self.service.approve_student(students[2], "Regional")
         status = self.connection.execute(
@@ -297,8 +298,10 @@ class StudentServiceTests(unittest.TestCase):
                VALUES (?, 'NO-EVENT-001', 'No Event Student', 'Male', 1, 0, 0)""",
             (self.college_id,),
         ).lastrowid
+        self.service.reject_student(student_id)
         with self.assertRaisesRegex(ValueError, "valid event must be selected"):
             StudentService(self.connection).approve_student(student_id, "Regional")
+        self.assertEqual(self.service.students.get(student_id)["approval_status"], "PENDING")
 
 if __name__ == "__main__":
     unittest.main()

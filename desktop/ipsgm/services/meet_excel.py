@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Font
 
 from ipsgm.services.participant_data_validator import GENDER_ALIASES
 from ipsgm.services.participant_import_service import ParticipantImportService
@@ -432,8 +432,7 @@ def write_workbook(path, kind, rows, *, headers=None):
     sheet.append(columns)
     wrap = Alignment(wrap_text=True, vertical="center")
     for cell in sheet[1]:
-        cell.fill = PatternFill("solid", fgColor="194C8C")
-        cell.font = Font(color="FFFFFF", bold=True)
+        cell.font = Font(bold=True)
         sheet.column_dimensions[cell.column_letter].width = 38 if cell.value in {
             "College Name", "Participant Name", "Student Name", "Staff Name", "Events", "Other Events", "Sports", "Games", "State Games"
         } else 19
@@ -463,8 +462,7 @@ def write_entry_template(path):
     sheet.freeze_panes = "A2"
     sheet.row_dimensions[1].height = 38
     for cell, width in zip(sheet[1], (40, 30, 22, 34)):
-        cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="153451")
+        cell.font = Font(name="Calibri", size=11, bold=True)
         cell.alignment = Alignment(vertical="center", indent=1)
         column = sheet.column_dimensions[cell.column_letter]
         column.width = width

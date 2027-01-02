@@ -2,7 +2,7 @@
 from collections import defaultdict
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Font
 
 
 def export_winners(connection, level, path, *, category=None):
@@ -94,15 +94,13 @@ def export_winners(connection, level, path, *, category=None):
                 cell = sheet.cell(index, column, value)
                 cell.data_type = "s"
                 cell.alignment = Alignment(wrap_text=True, vertical="top")
-                cell.font = Font(name="Calibri", size=11, bold=column == 1, color="19334D")
-                cell.fill = PatternFill("solid", fgColor="EFF5FB" if index % 2 else "FFFFFF")
+                cell.font = Font(name="Calibri", size=11, bold=column == 1)
             lines = max(sum(1 + len(line) // 34 for line in value.splitlines()) for value in cells)
             sheet.row_dimensions[index].height = min(405, max(36, 16 * lines + 8))
-        for i, color in ((1, "17365D"), (2, "126C79")):
+        for i in (1, 2):
             sheet.row_dimensions[i].height = 28
             for cell in sheet[i]:
-                cell.font = Font(bold=True, color="FFFFFF", size=13 if i == 1 else 11)
-                cell.fill = PatternFill("solid", fgColor=color)
+                cell.font = Font(bold=True, size=13 if i == 1 else 11)
                 cell.alignment = Alignment(vertical="center", indent=1)
         sheet.freeze_panes = "B3"
         sheet.print_title_rows = "1:2"

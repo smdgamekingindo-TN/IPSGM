@@ -351,7 +351,9 @@ class EventPointsService:
             params.append(int(college_id))
         where = " WHERE " + " AND ".join(clauses)
         rows = self.connection.execute(
-            """SELECT rr.id, rr.assignment_id, rr.place, rr.tied, rr.points,
+            """SELECT rr.id, rr.assignment_id, rr.points,
+                      CASE WHEN rr.placement_confirmed=1 THEN rr.place END AS place,
+                      CASE WHEN rr.placement_confirmed=1 THEN rr.tied END AS tied,
                       rr.result_note, rr.recorded_at, s.id AS student_id,
                       s.pin_number, s.participant_name, c.id AS college_id,
                       c.college_code, c.name AS college_name, e.id AS event_id,

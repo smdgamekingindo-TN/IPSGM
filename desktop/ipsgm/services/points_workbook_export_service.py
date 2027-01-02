@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Font
 
 
 class PointsWorkbookExportService:
@@ -155,8 +155,7 @@ class PointsWorkbookExportService:
             headers = identity + event_names
             for column, header in enumerate(headers, 1):
                 cell = sheet.cell(7, column, header)
-                cell.fill = PatternFill("solid", fgColor="194C8C")
-                cell.font = Font(color="FFFFFF", bold=True)
+                cell.font = Font(bold=True)
                 cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             sheet.row_dimensions[7].height = 34
 

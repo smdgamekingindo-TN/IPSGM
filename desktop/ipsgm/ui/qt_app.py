@@ -63,6 +63,8 @@ def _approve_students(ids, level):
             except ValueError as exc:
                 row = service.students.get(student_id)
                 pin = row["pin_number"] if row else str(student_id)
+                if row and row["approval_status"] == "PENDING":
+                    pin += " (Pending)"
                 blocked.append(f"{pin}: {exc}")
     return approved, blocked
 

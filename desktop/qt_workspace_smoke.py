@@ -271,7 +271,8 @@ def main() -> None:
         event_selection.event_combo.setCurrentIndex(event_selection.event_combo.findData(event_id))
         assert event_selection.table.rowCount() == 3, errors
         assert not event_selection.table.isColumnHidden(0)
-        assert event_selection.table.columnCount() == 6
+        assert event_selection.table.columnCount() == 7
+        assert event_selection.table.horizontalHeaderItem(6).text() == "Other Events"
         assert event_selection.table.horizontalHeaderItem(1).text() == "PIN"
         with get_connection() as connection:
             pending_id = connection.execute(
