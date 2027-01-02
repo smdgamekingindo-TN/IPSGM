@@ -155,6 +155,14 @@ class StudentServiceTests(unittest.TestCase):
         ).fetchone()["approval_status"]
         self.assertEqual(status, "PENDING")
 
+        sid = students[2]
+        pin = self.service.students.get(sid)["pin_number"]
+        self.assertFalse(self.service.approve_pending_override(sid, "wrong-pin"))
+        self.assertTrue(self.service.approve_pending_override(sid, pin))
+        self.assertEqual(self.service.students.get(sid)["approval_status"], "APPROVED")
+        self.service.reject_student(sid)
+        self.assertFalse(self.service.approve_pending_override(sid, pin))
+
     def test_approval_applies_boys_athletics_track_and_field_limits_to_imported_choices(self):
         student_id = self.create_student()
         event_specs = [

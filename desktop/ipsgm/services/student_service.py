@@ -10,6 +10,10 @@ from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.participant_eligibility_service import ParticipantEligibilityService
 
 
+class ApprovalBlocked(ValueError):
+    """A registration rule that an operator can explicitly override."""
+
+
 class StudentService:
     """Coordinates imported participant records and eligibility history."""
 
@@ -311,20 +315,28 @@ class StudentService:
             (int(student_id), level_id, int(student_id)),
         ).fetchone()[0]
         if not has_event:
-            raise ValueError(
+            raise ApprovalBlocked(
                 "At least one valid event must be selected before this student can be approved."
             )
         result = self.evaluate_eligibility(student_id, competition_level)
         if result["status"] != "ELIGIBLE":
             reasons = result.get("errors", []) + result.get("reviews", [])
             explanation = "; ".join(reasons[:3]) or result["status"]
-            raise ValueError(
+            raise ApprovalBlocked(
                 f"This student is {result['status'].replace('_', ' ').lower()} and cannot be approved. "
                 + explanation
             )
         if not self.students.set_approval_status(student_id, "APPROVED"):
             raise ValueError("Active student record not found.")
         return True
+
+    def approve_pending_override(self, student_id: int, pin: str) -> bool:
+        """Apply a confirmed exception only to the pending record shown."""
+        return self.connection.execute(
+            """UPDATE students SET approval_status='APPROVED', updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND pin_number=? AND is_active=1 AND approval_status='PENDING'""",
+            (student_id, pin),
+        ).rowcount == 1
 
     def reject_student(self, student_id: int) -> bool:
         if not self.students.set_approval_status(student_id, "REJECTED"):

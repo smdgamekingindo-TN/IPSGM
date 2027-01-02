@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from ipsgm.database.connection import get_connection
 from ipsgm.ui.qt_batch import run_batch
 from ipsgm.services.college_service import CollegeService
-from ipsgm.services.student_service import StudentService
+from ipsgm.services.student_service import ApprovalBlocked, StudentService
 from ipsgm.repositories.student_repository import StudentRepository
 from ipsgm.services.staff_service import StaffService
 from ipsgm.services.participant_assignment_service import ParticipantAssignmentService
@@ -53,7 +53,7 @@ class _WorkerSignals(QObject):
 
 
 def _approve_students(ids, level):
-    approved, blocked = 0, []
+    approved, blocked, retry = 0, [], {}
     with get_connection() as connection:
         service = StudentService(connection)
         for student_id in ids:
@@ -63,10 +63,37 @@ def _approve_students(ids, level):
             except ValueError as exc:
                 row = service.students.get(student_id)
                 pin = row["pin_number"] if row else str(student_id)
-                if row and row["approval_status"] == "PENDING":
-                    pin += " (Pending)"
-                blocked.append(f"{pin}: {exc}")
-    return approved, blocked
+                if (isinstance(exc, ApprovalBlocked) and row and row["is_active"]
+                        and row["approval_status"] == "PENDING"):
+                    retry[student_id] = (pin, f"{pin} — {row['participant_name']}: {exc}")
+                else:
+                    blocked.append(f"{pin}: {exc}")
+    return approved, blocked, retry
+
+
+def _confirm_override(parent, retry):
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Warning)
+    box.setWindowTitle("Approve again")
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(f"Ignore registration rules and approve {len(retry)} pending student(s)?")
+    reasons = [message for _, message in retry.values()]
+    box.setInformativeText("\n".join(reasons[:3]))
+    if len(reasons) > 3:
+        box.setDetailedText("\n".join(reasons))
+    cancel = box.addButton("Keep pending", QMessageBox.ButtonRole.RejectRole)
+    approve = box.addButton("Ignore rules and approve", QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is approve
+
+
+def _apply_override(retry):
+    with get_connection() as connection:
+        service = StudentService(connection)
+        return [pin for sid, (pin, _) in retry.items()
+                if not service.approve_pending_override(sid, pin)]
 
 
 class _DashboardLoadWorker(QRunnable):
@@ -1720,10 +1747,18 @@ class StudentManagementDialog(QDialog):
             return
         level = self.level.currentText()
         try:
-            approved, blocked = run_batch(
+            approved, blocked, retry = run_batch(
                 self, "Student approval", f"Checking {len(ids)} student(s)…",
                 lambda: _approve_students(ids, level),
             )
+            if retry:
+                if _confirm_override(self, retry):
+                    skipped = run_batch(self, "Approve again", "Applying approvals…",
+                                        lambda: _apply_override(retry))
+                    approved += len(retry) - len(skipped)
+                    blocked.extend(f"{pin}: record changed, please review." for pin in skipped)
+                else:
+                    blocked.extend(f"Pending — {msg}" for _, msg in retry.values())
             self.refresh_students()
             summary = f"Approved {approved} student(s)."
             if blocked:

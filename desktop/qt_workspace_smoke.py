@@ -158,7 +158,9 @@ def main() -> None:
             students.show_eligibility(0, 0)
             assert "DOB" not in info.call_args.args[2] and "Age " not in info.call_args.args[2]
         students.select_all()
-        with patch.object(QMessageBox, "information") as info:
+        with patch.object(QMessageBox, "information") as info, patch(
+            "ipsgm.ui.qt_app._confirm_override", return_value=False
+        ):
             students.approve_selected()
             assert info.call_args.args[1] == "Approval result", errors
             assert "birth" not in info.call_args.args[2].lower()
