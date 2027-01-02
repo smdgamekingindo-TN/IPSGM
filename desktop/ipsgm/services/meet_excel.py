@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 
 from ipsgm.services.participant_data_validator import GENDER_ALIASES
 from ipsgm.services.participant_import_service import ParticipantImportService
@@ -428,12 +428,14 @@ def write_workbook(path, kind, rows, *, headers=None):
     book = Workbook()
     sheet = book.active
     sheet.title = kind
-    sheet.append(headers if headers is not None else HEADERS[kind])
+    columns = headers if headers is not None else HEADERS[kind]
+    sheet.append(columns)
+    wrap = Alignment(wrap_text=True, vertical="center")
     for cell in sheet[1]:
         cell.fill = PatternFill("solid", fgColor="194C8C")
         cell.font = Font(color="FFFFFF", bold=True)
         sheet.column_dimensions[cell.column_letter].width = 38 if cell.value in {
-            "College Name", "Participant Name", "Student Name", "Staff Name", "Events", "Sports", "Games", "State Games"
+            "College Name", "Participant Name", "Student Name", "Staff Name", "Events", "Other Events", "Sports", "Games", "State Games"
         } else 19
     for number, row in enumerate(rows, 2):
         sheet.append(row)
@@ -441,6 +443,8 @@ def write_workbook(path, kind, rows, *, headers=None):
             cell = sheet.cell(number, col)
             if isinstance(cell.value, str):
                 cell.data_type = "s"
+            if col <= len(columns) and columns[col-1] == "Other Events":
+                cell.alignment = wrap
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
     book.save(path)
